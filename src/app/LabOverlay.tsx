@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { LabDefinition, LabGradeReport } from '../labs';
+import { getLessonForLab, type LabDefinition, type LabGradeReport } from '../labs';
 
 interface LabOverlayProps {
   lab: LabDefinition;
@@ -10,6 +10,8 @@ interface LabOverlayProps {
 
 export function LabOverlay({ lab, report, onCheck, onReset }: LabOverlayProps) {
   const [hintsShown, setHintsShown] = useState(0);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const lesson = getLessonForLab(lab.id);
 
   return (
     <>
@@ -36,6 +38,14 @@ export function LabOverlay({ lab, report, onCheck, onReset }: LabOverlayProps) {
               Hint ({hintsShown}/{lab.hints.length})
             </button>
           )}
+          {lesson && (
+            <button
+              className={notesOpen ? 'active' : ''}
+              onClick={() => setNotesOpen((v) => !v)}
+            >
+              {notesOpen ? 'Hide notes' : 'Lesson notes'}
+            </button>
+          )}
           <button
             className="danger"
             onClick={() => {
@@ -49,6 +59,31 @@ export function LabOverlay({ lab, report, onCheck, onReset }: LabOverlayProps) {
           </button>
         </div>
       </div>
+
+      {notesOpen && lesson && (
+        <div className="card">
+          <strong>
+            Lesson {lesson.code}: {lesson.title}
+          </strong>
+          <ul style={{ margin: '2px 0', paddingLeft: 18 }}>
+            {lesson.keyPoints.map((pt, i) => (
+              <li key={i} className="muted" style={{ marginBottom: 4 }}>
+                {pt}
+              </li>
+            ))}
+          </ul>
+          {lesson.commands.length > 0 && (
+            <div className="cmd-table">
+              {lesson.commands.map((c, i) => (
+                <div key={i} className="cmd-row">
+                  <code className="mono">{c.cmd}</code>
+                  <span className="muted">{c.note}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {hintsShown > 0 && (
         <div className="card">

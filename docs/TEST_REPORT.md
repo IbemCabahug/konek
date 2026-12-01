@@ -177,3 +177,26 @@
 - **Remaining measurement items for M3+:**
   - Install & smoke-test the shared `Exit full` APK build on phone
   - Signed release APK startup/memory profiling, 20-device/30-link sustained pan/zoom FPS check, 30-minute stability soak, and testing on a 3–4 GB RAM baseline Android device
+
+---
+
+## 10. Milestone M3 — Slices 1 & 2: Branding, Device Icons & Course Track (2026-12-01)
+
+- **Scope implemented:**
+  - **Slice 1 (Icons & Branding):**
+    - Original KONEK Android adaptive launcher icon (`values/ic_launcher_background.xml` `#2563EB`, `drawable/ic_launcher_foreground.xml`, Android 13+ monochrome `drawable/ic_launcher_monochrome.xml`, `mipmap-anydpi-v26/ic_launcher*.xml`, and crisp raster fallback PNGs across `mipmap-mdpi`..`xxxhdpi`); removed default Capacitor Android robot `drawable-v24/ic_launcher_foreground.xml`.
+    - Matching inline SVG favicon (`index.html`) and `<KonekLogo />` + upgraded Minimal Whiteboard `DeviceGlyph` silhouettes (`host`, `switch` with port slots, `router`, `server`, `firewall`, `ap`) in `src/app/DeviceNode.tsx`.
+  - **Slice 2 (Structured Offline Course):**
+    - Added `src/labs/course.ts` (`COURSE_MODULES`, `getLessonForLab`) organizing `L01`–`L05` into **Module 1: Network Fundamentals & Static Routing** with 5 original concept lessons + CLI command cheat sheets, plus honest `Planned · M3` previews for **Module 2 (VLANs & STP)** and **Module 3 (Traceroute, DHCP & DNS/HTTP)**.
+    - Updated `HomeView.tsx` (course progress bar, track filter pills, aligned `Lesson` + `Start lab`/`Investigate` buttons, Lesson Concept Card modal) and `LabOverlay.tsx` (collapsible in-lab `Lesson notes` toggle).
+    - Added unit test `tests/course-catalog.test.ts`.
+- **Verification after final edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `7` test files, **`31` passed, `0` failed**
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`280.25ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.06 kB`), `dist/assets/index-B7DaRkoi.css` (`27.66 kB` / `5.10 kB` gzip), `dist/assets/index-U2C7DwZe.js` (`445.36 kB` / `140.59 kB` gzip)
+  - Playwright visual check (`390x844`): verified `<KonekLogo />` header, course progress track, aligned `.lesson-actions` buttons, Lesson Concept Card modal, `L01` canvas with upgraded PC/Switch glyphs (`0` console errors; followed by single-line `.pill` CSS polish + full re-build).
+  - Clean Android Gradle build (`gradlew.bat clean assembleDebug assembleRelease`): **BUILD SUCCESSFUL** (`3m 48s`)
+    - `app-debug.apk`: `4,233,834` bytes (**`4.04 MB`**)
+    - `app-release-unsigned.apk`: `3,243,913` bytes (**`3.09 MB`**)
+  - Note: Physical phone install was skipped (`ADB_SKIPPED_NO_DEVICE`) as USB was unplugged; pending on-device verification of the new launcher icon, `Exit full` shared button, and Course Track UI on next USB connection.

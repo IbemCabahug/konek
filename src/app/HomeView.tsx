@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { MVP_LABS, type LabProgressRecord } from '../labs';
+import { COURSE_MODULES, MVP_LABS, type CourseLesson, type LabProgressRecord } from '../labs';
 import type { StoredProject } from '../storage';
+import { KonekLogo } from './DeviceNode';
 
 interface HomeViewProps {
   projects: StoredProject[];
@@ -13,6 +14,8 @@ interface HomeViewProps {
   onDeleteProject: (id: string) => void;
   onImportJsonText: (raw: string) => string | null;
 }
+
+type TrackFilter = 'all' | 'learning' | 'troubleshooting';
 
 export function HomeView({
   projects,
@@ -29,17 +32,23 @@ export function HomeView({
   const [importText, setImportText] = useState('');
   const [importErr, setImportErr] = useState<string | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
+  const [trackFilter, setTrackFilter] = useState<TrackFilter>('all');
+  const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
 
-  const learningLabs = MVP_LABS.filter((l) => l.mode === 'learning');
-  const troubleLabs = MVP_LABS.filter((l) => l.mode === 'troubleshooting');
+  const completedCount = MVP_LABS.filter((l) => progress[l.id]?.completed).length;
+  const totalLabs = MVP_LABS.length;
+  const pct = totalLabs > 0 ? Math.round((completedCount / totalLabs) * 100) : 0;
 
   return (
     <div className="home-scroll">
       <div className="home-wrap">
         <header className="home-header">
-          <div className="home-brand">
-            <h1>KONEK</h1>
-            <p>Build. Connect. Simulate. Learn.</p>
+          <div className="home-brand-row">
+            <KonekLogo size={38} />
+            <div className="home-brand">
+              <h1>KONEK</h1>
+              <p>Build. Connect. Simulate. Learn.</p>
+            </div>
           </div>
           <div className="row">
             <button onClick={() => setImportOpen(true)}>Import JSON</button>
@@ -81,45 +90,109 @@ export function HomeView({
         </section>
 
         <section className="home-section">
-          <h2>Learning labs</h2>
-          <div className="home-grid">
-            {learningLabs.map((lab) => {
-              const p = progress[lab.id];
-              return (
-                <div key={lab.id} className="mode-card">
-                  <div className="mode-card-head">
-                    <span className="mode-card-title">
-                      {lab.id}: {lab.title}
-                    </span>
-                    {p?.completed && <span className="pill ok">Done</span>}
-                  </div>
-                  <p className="mode-card-desc">{lab.objectives[0]}</p>
-                  <button className="primary" onClick={() => onOpenLab(lab.id)}>
-                    Start lab
-                  </button>
-                </div>
-              );
-            })}
+          <div className="course-head">
+            <div>
+              <h2 style={{ marginBottom: 2 }}>Networking course</h2>
+              <div className="muted">
+                Progressive concept lessons, guided labs, and troubleshooting challenges
+              </div>
+            </div>
+            <span className={`pill ${completedCount === totalLabs ? 'ok' : ''}`}>
+              {completedCount}/{totalLabs} completed
+            </span>
           </div>
-        </section>
 
-        <section className="home-section">
-          <h2>Troubleshooting labs</h2>
-          <div className="home-grid">
-            {troubleLabs.map((lab) => {
-              const p = progress[lab.id];
+          <div className="course-progress" aria-label={`Course progress ${completedCount} of ${totalLabs}`}>
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+
+          <div className="row" style={{ marginBottom: 10 }}>
+            <button
+              className={trackFilter === 'all' ? 'active' : ''}
+              onClick={() => setTrackFilter('all')}
+            >
+              All ({totalLabs})
+            </button>
+            <button
+              className={trackFilter === 'learning' ? 'active' : ''}
+              onClick={() => setTrackFilter('learning')}
+            >
+              Learning (3)
+            </button>
+            <button
+              className={trackFilter === 'troubleshooting' ? 'active' : ''}
+              onClick={() => setTrackFilter('troubleshooting')}
+            >
+              Troubleshooting (2)
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {COURSE_MODULES.map((mod) => {
+              const isAvailable = mod.status === 'available';
+              const lessons =
+                isAvailable && trackFilter !== 'all'
+                  ? mod.lessons.filter((l) => l.mode === trackFilter)
+                  : mod.lessons;
+
+              if (lessons.length === 0) return null;
+
               return (
-                <div key={lab.id} className="mode-card">
+                <div
+                  key={mod.id}
+                  className={`module-card${isAvailable ? '' : ' upcoming'}`}
+                >
                   <div className="mode-card-head">
-                    <span className="mode-card-title">
-                      {lab.id}: {lab.title}
+                    <span className="mode-card-title">{mod.title}</span>
+                    <span className={`pill ${isAvailable ? '' : 'muted-pill'}`}>
+                      {mod.badge}
                     </span>
-                    {p?.completed && <span className="pill ok">Solved</span>}
                   </div>
-                  <p className="mode-card-desc">{lab.objectives[0]}</p>
-                  <button className="primary" onClick={() => onOpenLab(lab.id)}>
-                    Investigate
-                  </button>
+                  <p className="mode-card-desc">{mod.subtitle}</p>
+
+                  <div className="lesson-list">
+                    {lessons.map((lesson) => {
+                      const p = lesson.labId ? progress[lesson.labId] : undefined;
+                      const done = Boolean(p?.completed);
+                      const isTrouble = lesson.mode === 'troubleshooting';
+
+                      return (
+                        <div key={lesson.id} className="lesson-row">
+                          <div className="lesson-info">
+                            <div className="lesson-title-row">
+                              <span className="lesson-code">{lesson.code}</span>
+                              <span className="lesson-title">{lesson.title}</span>
+                              {lesson.mode && (
+                                <span className="pill">
+                                  {isTrouble ? 'Troubleshoot' : 'Learning'}
+                                </span>
+                              )}
+                              {done && (
+                                <span className="pill ok">{isTrouble ? 'Solved' : 'Done'}</span>
+                              )}
+                            </div>
+                            <div className="muted">
+                              {lesson.summary} · ~{lesson.durationMin} min
+                            </div>
+                          </div>
+
+                          {isAvailable && lesson.labId && (
+                            <div className="lesson-actions">
+                              <button onClick={() => setActiveLesson(lesson)}>Lesson</button>
+                              <button
+                                className="primary"
+                                onClick={() => onOpenLab(lesson.labId!)}
+                              >
+                                {isTrouble ? 'Investigate' : 'Start lab'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               );
             })}
@@ -163,6 +236,68 @@ export function HomeView({
           )}
         </section>
       </div>
+
+      {activeLesson && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Lesson ${activeLesson.code}: ${activeLesson.title}`}
+        >
+          <div className="modal-box">
+            <div className="mode-card-head">
+              <strong>
+                Lesson {activeLesson.code}: {activeLesson.title}
+              </strong>
+              <span className="pill">~{activeLesson.durationMin} min</span>
+            </div>
+            <p className="muted" style={{ margin: 0 }}>
+              {activeLesson.summary}
+            </p>
+
+            <div>
+              <strong style={{ fontSize: 13 }}>Key concepts</strong>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                {activeLesson.keyPoints.map((pt, idx) => (
+                  <li key={idx} style={{ marginBottom: 4, fontSize: 13 }}>
+                    {pt}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {activeLesson.commands.length > 0 && (
+              <div>
+                <strong style={{ fontSize: 13 }}>KONEK CLI quick reference</strong>
+                <div className="cmd-table">
+                  {activeLesson.commands.map((c, idx) => (
+                    <div key={idx} className="cmd-row">
+                      <code className="mono">{c.cmd}</code>
+                      <span className="muted">{c.note}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="row" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
+              <button onClick={() => setActiveLesson(null)}>Close</button>
+              {activeLesson.labId && (
+                <button
+                  className="primary"
+                  onClick={() => {
+                    const id = activeLesson.labId!;
+                    setActiveLesson(null);
+                    onOpenLab(id);
+                  }}
+                >
+                  {activeLesson.mode === 'troubleshooting' ? 'Open lab to investigate' : 'Launch lab'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {importOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Import project JSON">
