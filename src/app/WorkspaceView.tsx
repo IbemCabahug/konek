@@ -9,6 +9,7 @@ import {
   type NodeChange,
 } from '@xyflow/react';
 import {
+  ApDevice,
   Network,
   SwitchDevice,
   createDevice,
@@ -59,7 +60,16 @@ function projectNodes(
 ): WbNode[] {
   return [...net.devices.values()].map((d) => {
     const firstIp = d.interfaces.find((i) => i.ip);
-    const allUp = d.interfaces.every((i) => i.up);
+    const allUp =
+      d instanceof ApDevice
+        ? d.wifiEnabled && d.interfaces.every((i) => i.up)
+        : d.interfaces.every((i) => i.up);
+    const ipLabel =
+      d instanceof ApDevice
+        ? `Wi-Fi: ${d.ssid}`
+        : firstIp?.ip
+          ? `${(firstIp.ip.addr >>> 24) & 255}.${(firstIp.ip.addr >>> 16) & 255}.${(firstIp.ip.addr >>> 8) & 255}.${firstIp.ip.addr & 255}/${firstIp.ip.prefix}`
+          : '';
     return {
       id: d.id,
       type: 'wb',
@@ -67,9 +77,7 @@ function projectNodes(
       data: {
         kind: d.kind,
         label: d.name,
-        ipLabel: firstIp?.ip
-          ? `${(firstIp.ip.addr >>> 24) & 255}.${(firstIp.ip.addr >>> 16) & 255}.${(firstIp.ip.addr >>> 8) & 255}.${firstIp.ip.addr & 255}/${firstIp.ip.prefix}`
-          : '',
+        ipLabel,
         allUp,
         connectSrc: d.id === connectFrom,
       },
@@ -80,6 +88,33 @@ function projectNodes(
 function projectEdges(net: Network, selectedEdgeId: string | null): Edge[] {
   return [...net.links.values()].map((l) => {
     const up = l.a.up && l.b.up;
+    const isSel = l.id === selectedEdgeId;
+
+    if (l.medium === 'wifi') {
+      const assoc = l.associationStatus;
+      const ap =
+        l.a.device instanceof ApDevice
+          ? l.a.device
+          : l.b.device instanceof ApDevice
+            ? l.b.device
+            : null;
+      const ok = up && assoc.ok;
+      const baseLabel = ok ? `Wi-Fi · ${ap?.ssid ?? '802.11'}` : `Wi-Fi · ${!up ? 'Off' : assoc.reason}`;
+      return {
+        id: l.id,
+        type: 'straight',
+        source: l.a.device.id,
+        target: l.b.device.id,
+        label: isSel ? `${baseLabel} (${l.a.name} ↔ ${l.b.name})` : baseLabel,
+        style: {
+          stroke: isSel ? '#2563eb' : ok ? '#0284c7' : '#b91c1c',
+          strokeWidth: isSel ? 3 : 2.5,
+          strokeDasharray: '2 5',
+          strokeLinecap: 'round',
+        },
+      };
+    }
+
     const blocked =
       up &&
       ((l.a.device instanceof SwitchDevice &&
@@ -88,7 +123,6 @@ function projectEdges(net: Network, selectedEdgeId: string | null): Edge[] {
         (l.b.device instanceof SwitchDevice &&
           l.b.device.stpEnabled &&
           l.b.device.getStpPort(l.b.name).state === 'blocking'));
-    const isSel = l.id === selectedEdgeId;
     return {
       id: l.id,
       type: 'straight',
@@ -258,8 +292,17 @@ function WorkspaceInner({
     const devA = netRef.current.devices.get(connectFrom);
     const devB = netRef.current.devices.get(node.id);
     if (!devA || !devB) return;
-    const freeA = devA.freeInterface()?.name ?? devA.interfaces[0]?.name ?? '';
-    const freeB = devB.freeInterface()?.name ?? devB.interfaces[0]?.name ?? '';
+    const preferWifi =
+      (devA instanceof ApDevice && devB.interfaces.some((i) => i.medium === 'wifi' && !i.link)) ||
+      (devB instanceof ApDevice && devA.interfaces.some((i) => i.medium === 'wifi' && !i.link));
+    const freeA =
+      (preferWifi ? devA.freeInterface('wifi') : devA.freeInterface())?.name ??
+      devA.interfaces[0]?.name ??
+      '';
+    const freeB =
+      (preferWifi ? devB.freeInterface('wifi') : devB.freeInterface())?.name ??
+      devB.interfaces[0]?.name ??
+      '';
     setPortPicker({ aId: devA.id, bId: devB.id, aPort: freeA, bPort: freeB });
   };
 
@@ -361,6 +404,7 @@ function WorkspaceInner({
           <button onClick={() => addDevice('switch')}>+ Switch</button>
           <button onClick={() => addDevice('router')}>+ Router</button>
           <button onClick={() => addDevice('server')}>+ Server</button>
+          <button onClick={() => addDevice('ap')}>+ AP</button>
           <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
             {connectMode ? 'Cancel link' : 'Connect'}
           </button>
@@ -431,6 +475,7 @@ function WorkspaceInner({
           <button onClick={() => addDevice('switch')}>+ Switch</button>
           <button onClick={() => addDevice('router')}>+ Router</button>
           <button onClick={() => addDevice('server')}>+ Server</button>
+          <button onClick={() => addDevice('ap')}>+ AP</button>
         </div>
       )}
 
@@ -631,7 +676,7 @@ function WorkspaceInner({
                         .filter((i) => !i.parent)
                         .map((i) => (
                           <option key={i.name} value={i.name} disabled={Boolean(i.link)}>
-                            {i.name} {i.link ? '(in use)' : '(free)'}
+                            {i.name} [{i.medium === 'wifi' ? 'Wi-Fi' : 'Eth'}] {i.link ? '(in use)' : '(free)'}
                           </option>
                         ))}
                     </select>
@@ -651,7 +696,7 @@ function WorkspaceInner({
                         .filter((i) => !i.parent)
                         .map((i) => (
                           <option key={i.name} value={i.name} disabled={Boolean(i.link)}>
-                            {i.name} {i.link ? '(in use)' : '(free)'}
+                            {i.name} [{i.medium === 'wifi' ? 'Wi-Fi' : 'Eth'}] {i.link ? '(in use)' : '(free)'}
                           </option>
                         ))}
                     </select>

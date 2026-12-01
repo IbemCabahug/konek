@@ -6,9 +6,11 @@ import { runDhcpRenew, runHttpCurl, runNslookup } from './service-runners';
 import type { CliMode, CliSession, Running, TermIO } from './types';
 
 const PC_HELP = `Supported PC commands:
-  ipconfig                  Show interface IPv4, mask, gateway, and DNS server
+  ipconfig                  Show interface IPv4, mask, gateway, DNS, and Wi-Fi state
   ipconfig /renew           Request an IPv4 lease via simulated DHCP
   ipconfig /release         Release DHCP lease, gateway, and DNS server
+  wifi status               Show wlan0 SSID, passphrase mode, and AP association
+  wifi connect <ssid> [pw]  Set Wi-Fi SSID and optional WPA2 passphrase on wlan0
   ping [-c N] [-t TTL] <IP> Send simulated ICMP echo probes
   tracert [-m N] <IP>       Trace hops using incrementing IPv4 TTL probes
   nslookup <host> [<dns>]   Query local simulated DNS server (A record)
@@ -81,6 +83,10 @@ export class HostCliSession implements CliSession {
         }
         break;
 
+      case 'wifi':
+        io.write(this.execWifi(args));
+        break;
+
       default:
         io.write(`% Unknown command "${cmd}" (type "help")\n`);
         break;
@@ -90,13 +96,61 @@ export class HostCliSession implements CliSession {
     return null;
   }
 
+  private execWifi(args: string[]): string {
+    const wlan = this.device.getInterface('wlan0');
+    if (!wlan) return '% Device has no Wi-Fi interface (wlan0)\n';
+    const sub = args[0]?.toLowerCase();
+    if (!sub || (sub === 'status' && args.length === 1)) {
+      const linkState = !wlan.link
+        ? 'not linked to an AP'
+        : wlan.link.associationStatus.reason;
+      return (
+        `Interface: wlan0 (${wlan.operationalUp ? 'up' : 'down'})\n` +
+        `Configured SSID : ${this.device.wifiClient.ssid || '(none)'}\n` +
+        `WPA2 Passphrase : ${this.device.wifiClient.passphrase ? '(set)' : '(open)'}\n` +
+        `Status          : ${linkState}\n`
+      );
+    }
+    if (sub === 'connect' && args.length >= 2) {
+      const ssid = args[1];
+      const passphrase = args.slice(2).join(' ');
+      this.device.wifiClient = { ssid, passphrase };
+      const status = wlan.link ? wlan.link.associationStatus : { ok: false, reason: 'not linked to an AP' };
+      if (wlan.link) {
+        this.device.network.emitTrace({
+          deviceId: this.device.id,
+          deviceName: this.device.name,
+          iface: 'wlan0',
+          protocol: 'wifi',
+          action: status.ok ? 'associate' : 'auth-fail',
+          medium: 'wifi',
+          ssid,
+          reason: status.reason,
+        });
+      }
+      return `Wi-Fi configured for SSID "${ssid}": ${status.reason}\n`;
+    }
+    return '% Usage: wifi status | wifi connect <ssid> [passphrase]\n';
+  }
+
   private formatIpconfig(): string {
     const lines: string[] = [`Host: ${this.device.name}`];
     const defRoute = this.device.staticRoutes.find((r) => r.prefix === 0);
     for (const iface of this.device.interfaces) {
-      const state = !iface.up ? 'admin-down' : iface.operationalUp ? 'up' : 'down (no link)';
-      lines.push(`Interface ${iface.name} [${state}]`);
+      const linkReason =
+        iface.medium === 'wifi' && iface.link && !iface.link.associationStatus.ok
+          ? `down (${iface.link.associationStatus.reason})`
+          : !iface.up
+            ? 'admin-down'
+            : iface.operationalUp
+              ? 'up'
+              : 'down (no link)';
+      const medLabel = iface.medium === 'wifi' ? 'Wi-Fi' : 'Ethernet';
+      lines.push(`Interface ${iface.name} (${medLabel}) [${linkReason}]`);
       lines.push(`  MAC Address . . . : ${iface.mac}`);
+      if (iface.medium === 'wifi') {
+        lines.push(`  Wi-Fi SSID  . . . : ${this.device.wifiClient.ssid || '(none)'}`);
+      }
       if (iface.ip) {
         lines.push(`  IPv4 Address. . . : ${ipToString(iface.ip.addr)}/${iface.ip.prefix}`);
         lines.push(`  Subnet Mask . . . : ${prefixToMaskString(iface.ip.prefix)}`);

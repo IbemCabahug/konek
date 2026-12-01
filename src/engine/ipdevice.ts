@@ -177,6 +177,7 @@ export abstract class IpDevice extends Device {
   dnsServer: DnsServerConfig | null = null;
   httpServer: HttpServerConfig | null = null;
   dhcpListeners = new Set<(app: DhcpApp) => void>();
+  wifiClient: { ssid: string; passphrase: string } = { ssid: 'KONEK-WiFi', passphrase: '' };
   ripEnabled = false;
   private ripRoutes: RipRoute[] = [];
   private ripScheduled = false;
@@ -202,9 +203,15 @@ export abstract class IpDevice extends Device {
     this.ripScheduled = false;
   }
 
-  releaseDhcp(ifaceName = 'eth0'): void {
-    const iface = this.getInterface(ifaceName);
-    if (iface) iface.ip = null;
+  releaseDhcp(ifaceName?: string): void {
+    if (ifaceName) {
+      const iface = this.getInterface(ifaceName);
+      if (iface) iface.ip = null;
+    } else {
+      for (const iface of this.interfaces) {
+        if (!iface.parent) iface.ip = null;
+      }
+    }
     this.delRoute(0, 0);
     this.nameserver = null;
   }
@@ -1395,7 +1402,8 @@ export class Host extends IpDevice {
 
   constructor(network: Network, id: string, name: string) {
     super(network, id, name);
-    this.addInterfaces('eth', 1);
+    this.addInterfaces('eth', 1, 0, 'ethernet');
+    this.addInterfaces('wlan', 1, 0, 'wifi');
   }
 }
 

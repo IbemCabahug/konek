@@ -273,6 +273,36 @@ export const COURSE_MODULES: CourseModule[] = [
       },
     ],
   },
+  {
+    id: 'MOD-4',
+    number: 4,
+    title: 'Module 4: Wireless, Dynamic Routing & Security',
+    subtitle: '802.11 Wi-Fi AP association alongside upcoming dynamic routing, security, and IPv6 labs.',
+    status: 'available',
+    badge: '1 Hands-On Lab',
+    lessons: [
+      {
+        id: '4.1',
+        code: '4.1',
+        title: 'Wireless AP Association & Bridged Wi-Fi LAN',
+        durationMin: 4,
+        mode: 'learning',
+        summary: 'Associate a host wlan0 interface to a WPA2 Access Point and lease DHCP from the wired LAN.',
+        keyPoints: [
+          'Wireless links require matching SSID and WPA2 passphrase (plus enabled AP radio) before Layer 2 frames pass.',
+          'An Access Point bridges associated 802.11 clients seamlessly onto its wired Ethernet uplink broadcast domain.',
+          'Wired links use solid green cables on canvas while wireless associations appear as dotted cyan Wi-Fi links.',
+        ],
+        commands: [
+          { cmd: 'wifi status', note: 'Inspect wlan0 SSID and AP association state' },
+          { cmd: 'wifi connect KONEK-Lab konek2026', note: 'Configure SSID & WPA2 key on host' },
+          { cmd: 'ipconfig /renew', note: 'Lease IPv4 via DHCP across Wi-Fi to wired SRV1' },
+          { cmd: 'show wireless', note: 'View AP radio, SSID, and client status on AP CLI' },
+        ],
+        labId: 'L12',
+      },
+    ],
+  },
 ];
 
 export function getLessonForLab(labId: string): CourseLesson | undefined {

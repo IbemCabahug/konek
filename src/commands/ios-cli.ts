@@ -1,6 +1,6 @@
 import type { Device } from '../engine/device';
 import { IpDevice } from '../engine/ipdevice';
-import { SwitchDevice, isValidVlanId } from '../engine/switch';
+import { ApDevice, SwitchDevice, isValidVlanId } from '../engine/switch';
 import {
   ipToString,
   isValidHostAddress,
@@ -211,6 +211,14 @@ export class IosCliSession implements CliSession {
         return;
       }
       io.write(this.formatSpanningTree(this.device));
+      return;
+    }
+    if (sub === 'wireless') {
+      if (!(this.device instanceof ApDevice)) {
+        io.write('% show wireless is only supported on Access Points\n');
+        return;
+      }
+      io.write(this.formatWireless(this.device));
       return;
     }
     io.write(`% Unsupported show command: "show ${sub}"\n`);
@@ -579,6 +587,29 @@ export class IosCliSession implements CliSession {
     return lines.join('\n') + '\n';
   }
 
+  private formatWireless(ap: ApDevice): string {
+    const uplink = ap.getInterface('eth0');
+    const lines = [
+      `Access Point: ${ap.name}`,
+      `  Radio    : ${ap.wifiEnabled ? 'ENABLED' : 'DISABLED'} (Channel ${ap.wifiChannel})`,
+      `  SSID     : ${ap.ssid}`,
+      `  Security : ${ap.wifiSecurity.toUpperCase()}`,
+      `  Uplink   : eth0 (${uplink?.operationalUp ? 'up' : 'down'})`,
+      'Radio Port  Client           Status',
+    ];
+    const clients = ap.associatedClients();
+    if (clients.length === 0) {
+      lines.push('(no wireless links connected)');
+    } else {
+      for (const c of clients) {
+        lines.push(
+          `${c.iface.padEnd(12)}${(c.device.name + ':' + c.peerIface).padEnd(17)}${c.status.ok ? 'ASSOCIATED' : c.status.reason}`,
+        );
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
   private renderRunningConfig(): string {
     const lines: string[] = ['!', `hostname ${this.device.name}`, '!'];
     if (this.device instanceof SwitchDevice) {
@@ -645,6 +676,7 @@ export class IosCliSession implements CliSession {
               '  show vlan brief\n' +
               '  show interfaces trunk\n' +
               '  show spanning-tree\n' +
+              (this.device instanceof ApDevice ? '  show wireless\n' : '') +
               '  show mac address-table\n' +
               '  show ip interface brief\n' +
               '  show running-config\n' +

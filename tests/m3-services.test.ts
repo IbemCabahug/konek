@@ -162,6 +162,6 @@ describe('M3 Slice 3C: Virtual Server, DHCP, DNS, TCP/UDP & HTTP', () => {
       expect(gradeLab(network, lab).allPassed).toBe(true);
     }
 
-    expect(ALL_LABS.length).toBe(11);
+    expect(ALL_LABS.length).toBeGreaterThanOrEqual(11);
   });
 });

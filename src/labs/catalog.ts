@@ -1,9 +1,9 @@
-import { IpDevice, Network, SwitchDevice, createDevice, parseIp } from '../engine';
+import { ApDevice, IpDevice, Network, SwitchDevice, createDevice, parseIp } from '../engine';
 import type { BaseTopologyKey, LabDefinition } from './types';
 
 interface TopoDeviceDef {
   id: string;
-  kind: 'host' | 'switch' | 'router' | 'server';
+  kind: 'host' | 'switch' | 'router' | 'server' | 'ap';
   x: number;
   y: number;
   ports: { id: string; ipv4: string | null; prefix: number | null; adminUp: boolean }[];
@@ -14,6 +14,8 @@ interface TopoDeviceDef {
   dhcpServer?: { enabled: boolean; rangeStart: string; rangeEnd: string; router: string | null; dns: string | null };
   dnsServer?: { enabled: boolean; records: [string, string][] };
   httpServer?: { enabled: boolean; port: number; body: string };
+  wifiAp?: { ssid: string; security: 'open' | 'wpa2'; passphrase: string; channel: number; enabled: boolean };
+  wifiClient?: { ssid: string; passphrase: string };
 }
 
 interface TopoLinkDef {
@@ -475,6 +477,83 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'SRV1:eth0-S1:p2', a: { device: 'SRV1', port: 'eth0' }, b: { device: 'S1', port: 'p2' } },
     ],
   },
+  WIFI_LAN: {
+    devices: [
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 35,
+        y: 35,
+        ports: [{ id: 'eth0', ipv4: '192.168.30.2', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+        dhcpServer: {
+          enabled: true,
+          rangeStart: '192.168.30.50',
+          rangeEnd: '192.168.30.60',
+          router: null,
+          dns: null,
+        },
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 165,
+        y: 95,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'AP1',
+        kind: 'ap',
+        x: 295,
+        y: 35,
+        ports: [
+          { id: 'eth0', ipv4: null, prefix: null, adminUp: true },
+          { id: 'wlan1', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        wifiAp: {
+          ssid: 'KONEK-Lab',
+          security: 'wpa2',
+          passphrase: 'konek2026',
+          channel: 6,
+          enabled: true,
+        },
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 35,
+        y: 215,
+        ports: [{ id: 'eth0', ipv4: '192.168.30.20', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 295,
+        y: 215,
+        ports: [{ id: 'wlan0', ipv4: null, prefix: null, adminUp: true }],
+        gateway: null,
+        routes: [],
+        wifiClient: { ssid: 'WrongNet', passphrase: '' },
+      },
+    ],
+    links: [
+      { id: 'SRV1:eth0-S1:p3', a: { device: 'SRV1', port: 'eth0' }, b: { device: 'S1', port: 'p3' } },
+      { id: 'S1:p1-H2:eth0', a: { device: 'S1', port: 'p1' }, b: { device: 'H2', port: 'eth0' } },
+      { id: 'S1:p2-AP1:eth0', a: { device: 'S1', port: 'p2' }, b: { device: 'AP1', port: 'eth0' } },
+      { id: 'AP1:wlan1-H1:wlan0', a: { device: 'AP1', port: 'wlan1' }, b: { device: 'H1', port: 'wlan0' } },
+    ],
+  },
 };
 
 export const MVP_LABS: LabDefinition[] = [
@@ -736,7 +815,32 @@ export const M3_LABS: LabDefinition[] = [
   },
 ];
 
-export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS];
+export const M4_LABS: LabDefinition[] = [
+  {
+    id: 'L12',
+    mode: 'learning',
+    base: 'WIFI_LAN',
+    title: 'Wireless AP association & Wi-Fi DHCP',
+    objectives: [
+      'Inspect AP1 Wi-Fi settings (SSID: KONEK-Lab, WPA2 passphrase: konek2026) and configure H1 wlan0 to associate.',
+      'Run `ipconfig /renew` on H1 (or tap Renew DHCP in Configure) so wlan0 leases an IP from wired SRV1.',
+      'Verify bidirectional ping between wireless host H1 and wired host H2 (192.168.30.20).',
+    ],
+    hints: [
+      'In H1 Terminal: `wifi connect KONEK-Lab konek2026`, then `ipconfig /renew` (or configure H1 Wi-Fi in Configure).',
+      'Watch the canvas link turn from dotted red to dotted cyan (`Wi-Fi · KONEK-Lab`) once associated.',
+    ],
+    checks: [
+      { check: 'wifiAssociated', client: 'H1', ap: 'AP1', ssid: 'KONEK-Lab' },
+      { check: 'ipInRange', device: 'H1', port: 'wlan0', start: '192.168.30.50', end: '192.168.30.60', prefix: 24 },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+      { check: 'ping', source: 'H2', destination: 'H1', success: true },
+    ],
+    explanation: 'An Access Point bridges associated 802.11 wireless clients directly into the wired Ethernet LAN broadcast domain.',
+  },
+];
+
+export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS, ...M4_LABS];
 
 export function buildBaseTopology(key: BaseTopologyKey): {
   network: Network;
@@ -753,8 +857,16 @@ export function buildBaseTopology(key: BaseTopologyKey): {
       dev.setStpPriority(d.stp.priority);
       if (d.stp.enabled) dev.enableStp(true);
     }
+    if (d.wifiAp && dev instanceof ApDevice) {
+      dev.ssid = d.wifiAp.ssid;
+      dev.wifiSecurity = d.wifiAp.security;
+      dev.wifiPassphrase = d.wifiAp.passphrase;
+      dev.wifiChannel = d.wifiAp.channel;
+      dev.wifiEnabled = d.wifiAp.enabled;
+    }
     if (dev instanceof IpDevice) {
       if (d.nameserver) dev.nameserver = ip(d.nameserver);
+      if (d.wifiClient) dev.wifiClient = { ...d.wifiClient };
       if (d.dhcpServer) {
         dev.dhcpServer = {
           enabled: d.dhcpServer.enabled,

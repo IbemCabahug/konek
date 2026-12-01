@@ -3,6 +3,7 @@ import type { EthernetFrame } from './types';
 import type { U32 } from './ip';
 
 export type DeviceKind = 'host' | 'switch' | 'router' | 'firewall' | 'server' | 'ap';
+export type LinkMedium = 'ethernet' | 'wifi';
 
 export class NetInterface {
   link: Link | null = null;
@@ -15,13 +16,14 @@ export class NetInterface {
     public device: Device,
     public name: string,
     public mac: string,
+    public medium: LinkMedium = 'ethernet',
   ) {}
 
   get operationalUp(): boolean {
     if (this.parent) {
       return this.up && this.parent.operationalUp && this.vlanId !== null;
     }
-    return this.up && this.link !== null && this.link.other(this).up;
+    return this.up && this.link !== null && this.link.other(this).up && this.link.associationStatus.ok;
   }
 
   send(frame: EthernetFrame): void {
@@ -47,9 +49,16 @@ export abstract class Device {
     public name: string,
   ) {}
 
-  protected addInterfaces(prefix: string, count: number, startIndex = 0): void {
+  protected addInterfaces(
+    prefix: string,
+    count: number,
+    startIndex = 0,
+    medium: LinkMedium = 'ethernet',
+  ): void {
     for (let i = 0; i < count; i++) {
-      this.interfaces.push(new NetInterface(this, `${prefix}${startIndex + i}`, this.network.nextMac()));
+      this.interfaces.push(
+        new NetInterface(this, `${prefix}${startIndex + i}`, this.network.nextMac(), medium),
+      );
     }
   }
 
@@ -57,23 +66,40 @@ export abstract class Device {
     return this.interfaces.find((i) => i.name === name) ?? null;
   }
 
-  freeInterface(): NetInterface | null {
-    return this.interfaces.find((i) => !i.link && !i.parent) ?? null;
+  freeInterface(preferredMedium?: LinkMedium): NetInterface | null {
+    if (preferredMedium) {
+      return (
+        this.interfaces.find((i) => !i.link && !i.parent && i.medium === preferredMedium) ?? null
+      );
+    }
+    return (
+      this.interfaces.find((i) => !i.link && !i.parent && i.medium === 'ethernet') ??
+      this.interfaces.find((i) => !i.link && !i.parent) ??
+      null
+    );
   }
 
   abstract receiveFrame(iface: NetInterface, frame: EthernetFrame): void;
 }
 
 export class Link {
+  associationCheck: (() => { ok: boolean; reason: string }) | null = null;
+
   constructor(
     public network: Network,
     public id: string,
     public a: NetInterface,
     public b: NetInterface,
     public latency = 80,
+    public medium: LinkMedium = 'ethernet',
   ) {
     a.link = this;
     b.link = this;
+  }
+
+  get associationStatus(): { ok: boolean; reason: string } {
+    if (this.medium !== 'wifi') return { ok: true, reason: 'wired' };
+    return this.associationCheck ? this.associationCheck() : { ok: true, reason: 'associated' };
   }
 
   other(i: NetInterface): NetInterface {
@@ -81,10 +107,17 @@ export class Link {
   }
 
   transmit(from: NetInterface, frame: EthernetFrame): void {
+    if (!this.associationStatus.ok) return;
     const to = this.other(from);
     this.network.emitWire(this, from.device, to.device, frame);
     this.network.scheduler.schedule(this.latency, () => {
-      if (from.up && to.up && from.link === this && to.link === this) {
+      if (
+        from.up &&
+        to.up &&
+        from.link === this &&
+        to.link === this &&
+        this.associationStatus.ok
+      ) {
         to.device.receiveFrame(to, frame);
       }
     });

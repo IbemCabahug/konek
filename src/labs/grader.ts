@@ -1,4 +1,5 @@
 import {
+  ApDevice,
   IpDevice,
   Network,
   SwitchDevice,
@@ -166,6 +167,8 @@ function checkLabel(c: LabCheck): string {
       return `${c.source} resolves ${c.hostname} -> ${c.expectedIp}`;
     case 'httpGetCheck':
       return `HTTP GET ${c.url} -> ${c.expectedStatus}`;
+    case 'wifiAssociated':
+      return `${c.client} associated to ${c.ap} (${c.ssid})`;
   }
 }
 
@@ -404,6 +407,27 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass: status === c.expectedStatus,
           detail: status !== null ? `HTTP ${status}` : `failed: ${errDetail}`,
+        };
+      }
+      case 'wifiAssociated': {
+        const client = findByIdOrName(net, c.client);
+        const ap = findByIdOrName(net, c.ap);
+        if (!client || !(ap instanceof ApDevice)) {
+          return { index, label, pass: false, detail: 'client or AP not found' };
+        }
+        const link = [...net.links.values()].find(
+          (l) =>
+            l.medium === 'wifi' &&
+            ((l.a.device === client && l.b.device === ap) || (l.b.device === client && l.a.device === ap)),
+        );
+        if (!link) return { index, label, pass: false, detail: 'no wireless link to AP' };
+        const st = link.associationStatus;
+        const pass = st.ok && ap.ssid === c.ssid;
+        return {
+          index,
+          label,
+          pass,
+          detail: ap.ssid !== c.ssid ? `AP SSID is "${ap.ssid}" (expected "${c.ssid}")` : st.reason,
         };
       }
     }

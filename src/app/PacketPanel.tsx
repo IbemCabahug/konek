@@ -17,6 +17,7 @@ const SVC_PROTOCOLS = new Set<TraceProtocol>(['dhcp', 'dns', 'tcp', 'http']);
 
 const FILTERS: { id: 'all' | 'svc' | TraceProtocol; label: string }[] = [
   { id: 'all', label: 'All' },
+  { id: 'wifi', label: 'Wi-Fi' },
   { id: 'arp', label: 'ARP' },
   { id: 'icmp', label: 'ICMP' },
   { id: 'ipv4', label: 'IPv4' },
@@ -126,6 +127,16 @@ export function PacketPanel({
                     <>
                       <span>802.1Q VLAN</span>
                       <span>{ev.vlan}</span>
+                    </>
+                  )}
+                  {ev.medium && (
+                    <>
+                      <span>L2 Medium</span>
+                      <span>
+                        {ev.medium === 'wifi'
+                          ? `802.11 Wi-Fi${ev.ssid ? ` (${ev.ssid})` : ''}`
+                          : '802.3 Ethernet'}
+                      </span>
                     </>
                   )}
                   {ev.srcMac && (

@@ -102,7 +102,7 @@ export class SwitchDevice extends Device {
   constructor(network: Network, id: string, name: string, kind: 'switch' | 'ap' = 'switch', ports = 8) {
     super(network, id, name);
     this.kind = kind;
-    this.addInterfaces('p', ports, 1);
+    if (ports > 0) this.addInterfaces('p', ports, 1);
     this.stpRootMac = this.bridgeMac;
   }
 
@@ -554,6 +554,9 @@ export class SwitchDevice extends Device {
 
   receiveFrame(iface: NetInterface, frame: EthernetFrame): void {
     if (!iface.up) return;
+    if (this instanceof ApDevice && iface.medium === 'wifi' && !this.wifiEnabled) return;
+    const isWifi = this instanceof ApDevice && iface.medium === 'wifi';
+    const wifiMeta = isWifi ? { medium: 'wifi' as const, ssid: this.ssid } : {};
     if (frame.payload.kind === 'bpdu') {
       if (this.stpEnabled) this.handleBpdu(iface, frame.payload);
       return;
@@ -568,6 +571,7 @@ export class SwitchDevice extends Device {
         action: 'drop',
         srcMac: frame.srcMac,
         dstMac: frame.dstMac,
+        ...wifiMeta,
         reason: `frame dropped on STP blocking port ${iface.name}`,
       });
       return;
@@ -587,6 +591,7 @@ export class SwitchDevice extends Device {
           srcMac: frame.srcMac,
           dstMac: frame.dstMac,
           vlan: frame.vlanTag,
+          ...wifiMeta,
           reason: `tagged frame VLAN ${frame.vlanTag} dropped on access port (VLAN ${cfg.accessVlan})`,
         });
         return;
@@ -604,6 +609,7 @@ export class SwitchDevice extends Device {
           srcMac: frame.srcMac,
           dstMac: frame.dstMac,
           vlan,
+          ...wifiMeta,
           reason: `VLAN ${vlan} not in trunk allowed list on ${iface.name}`,
         });
         return;
@@ -617,11 +623,12 @@ export class SwitchDevice extends Device {
       deviceId: this.id,
       deviceName: this.name,
       iface: iface.name,
-      protocol: 'ethernet',
+      protocol: isWifi ? 'wifi' : 'ethernet',
       action: 'mac-learn',
       srcMac: frame.srcMac,
       dstMac: frame.dstMac,
       vlan,
+      ...wifiMeta,
       reason: `learned ${frame.srcMac} on ${iface.name} (VLAN ${vlan})`,
     });
 
@@ -643,15 +650,17 @@ export class SwitchDevice extends Device {
       (!this.stpEnabled || this.getStpPort(freshOut.iface.name).state === 'forwarding')
     ) {
       if (freshOut.iface !== iface) {
+        const outWifi = this instanceof ApDevice && (isWifi || freshOut.iface.medium === 'wifi');
         this.network.emitTrace({
           deviceId: this.id,
           deviceName: this.name,
           iface: freshOut.iface.name,
-          protocol: 'ethernet',
+          protocol: outWifi ? 'wifi' : 'ethernet',
           action: 'forward',
           srcMac: frame.srcMac,
           dstMac: frame.dstMac,
           vlan,
+          ...(outWifi ? { medium: 'wifi' as const, ssid: this.ssid } : {}),
           reason: `known unicast (VLAN ${vlan}) forwarded to ${freshOut.iface.name}`,
         });
         this.sendOnPort(freshOut.iface, vlan, frame);
@@ -683,6 +692,7 @@ export class SwitchDevice extends Device {
 
   private flood(vlan: number, except: NetInterface, frame: EthernetFrame, reason: string): void {
     const targets: string[] = [];
+    let anyWifi = this instanceof ApDevice && except.medium === 'wifi';
     for (const p of this.interfaces) {
       if (
         p !== except &&
@@ -690,28 +700,79 @@ export class SwitchDevice extends Device {
         this.isVlanAllowed(p.name, vlan) &&
         (!this.stpEnabled || this.getStpPort(p.name).state === 'forwarding')
       ) {
+        if (p.medium === 'wifi') anyWifi = true;
         targets.push(p.name);
         this.sendOnPort(p, vlan, frame);
       }
     }
+    const wifiTag = this instanceof ApDevice && anyWifi;
     this.network.emitTrace({
       deviceId: this.id,
       deviceName: this.name,
       iface: except.name,
-      protocol: 'ethernet',
+      protocol: wifiTag ? 'wifi' : 'ethernet',
       action: 'flood',
       srcMac: frame.srcMac,
       dstMac: frame.dstMac,
       vlan,
+      ...(wifiTag ? { medium: 'wifi' as const, ssid: this.ssid } : {}),
       reason: `${reason} (VLAN ${vlan}) flooded to [${targets.join(', ')}]`,
     });
   }
 }
 
-export class ApDevice extends SwitchDevice {
-  ssid = 'konek-wifi';
+export type WifiSecurity = 'open' | 'wpa2';
 
-  constructor(network: Network, id: string, name: string, ports = 8) {
-    super(network, id, name, 'ap', ports);
+export class ApDevice extends SwitchDevice {
+  ssid = 'KONEK-WiFi';
+  wifiSecurity: WifiSecurity = 'open';
+  wifiPassphrase = '';
+  wifiChannel = 6;
+  wifiEnabled = true;
+
+  constructor(network: Network, id: string, name: string) {
+    super(network, id, name, 'ap', 0);
+    this.addInterfaces('eth', 1, 0, 'ethernet');
+    this.addInterfaces('wlan', 6, 1, 'wifi');
+    this.stpRootMac = this.bridgeMac;
+  }
+
+  checkWifiAssociation(clientDev: Device): { ok: boolean; reason: string } {
+    if (!this.wifiEnabled) return { ok: false, reason: 'AP radio disabled' };
+    const cfg = (
+      clientDev as unknown as { wifiClient?: { ssid: string; passphrase: string } }
+    ).wifiClient;
+    if (cfg) {
+      if (cfg.ssid.trim() !== this.ssid.trim()) {
+        return { ok: false, reason: `SSID mismatch (${cfg.ssid || 'unset'} != ${this.ssid})` };
+      }
+      if (this.wifiSecurity === 'wpa2' && cfg.passphrase !== this.wifiPassphrase) {
+        return { ok: false, reason: 'WPA2 passphrase mismatch' };
+      }
+    }
+    return {
+      ok: true,
+      reason: `Associated (${this.ssid}, ${this.wifiSecurity.toUpperCase()}, Ch ${this.wifiChannel})`,
+    };
+  }
+
+  associatedClients(): { device: Device; iface: string; peerIface: string; status: { ok: boolean; reason: string } }[] {
+    const list: {
+      device: Device;
+      iface: string;
+      peerIface: string;
+      status: { ok: boolean; reason: string };
+    }[] = [];
+    for (const i of this.interfaces) {
+      if (i.medium !== 'wifi' || !i.link) continue;
+      const peer = i.link.other(i);
+      list.push({
+        device: peer.device,
+        iface: i.name,
+        peerIface: peer.name,
+        status: i.link.associationStatus,
+      });
+    }
+    return list;
   }
 }

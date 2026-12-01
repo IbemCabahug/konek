@@ -3,7 +3,7 @@ import { Link } from './device';
 import type { Device, DeviceKind, NetInterface } from './device';
 import type { EthernetFrame } from './types';
 import type { TraceEvent } from './trace';
-import { SwitchDevice } from './switch';
+import { ApDevice, SwitchDevice } from './switch';
 import { IpDevice } from './ipdevice';
 
 export interface WireTransfer {
@@ -160,12 +160,42 @@ export class Network {
         throw new Error('L2 loop rejected: enable STP on all switches before creating a switch cycle');
       }
     }
-    const ia = opts.aIface ? a.getInterface(opts.aIface) : a.freeInterface();
-    const ib = opts.bIface ? b.getInterface(opts.bIface) : b.freeInterface();
+    const preferWifi =
+      !opts.aIface &&
+      !opts.bIface &&
+      ((a instanceof ApDevice && b.interfaces.some((i) => i.medium === 'wifi' && !i.link)) ||
+        (b instanceof ApDevice && a.interfaces.some((i) => i.medium === 'wifi' && !i.link)));
+    const ia = opts.aIface
+      ? a.getInterface(opts.aIface)
+      : a.freeInterface(preferWifi ? 'wifi' : 'ethernet');
+    const ib = opts.bIface
+      ? b.getInterface(opts.bIface)
+      : b.freeInterface(preferWifi ? 'wifi' : 'ethernet');
     if (!ia) throw new Error(`${a.name}: no free interface`);
     if (!ib) throw new Error(`${b.name}: no free interface`);
     if (ia.link || ib.link) throw new Error('interface already connected');
-    const link = new Link(this, opts.id ?? this.allocId('link-'), ia, ib);
+    if (ia.medium !== ib.medium) {
+      throw new Error('Cannot connect Ethernet port to Wi-Fi interface');
+    }
+    const link = new Link(this, opts.id ?? this.allocId('link-'), ia, ib, 80, ia.medium);
+    if (link.medium === 'wifi') {
+      const ap = a instanceof ApDevice ? a : b instanceof ApDevice ? b : null;
+      const peer = ap === a ? b : a;
+      link.associationCheck = ap
+        ? () => ap.checkWifiAssociation(peer)
+        : () => ({ ok: false, reason: 'Wi-Fi link requires an Access Point' });
+      const status = link.associationStatus;
+      this.emitTrace({
+        deviceId: peer.id,
+        deviceName: peer.name,
+        iface: (peer === a ? ia : ib).name,
+        protocol: 'wifi',
+        action: status.ok ? 'associate' : 'auth-fail',
+        medium: 'wifi',
+        ssid: ap?.ssid,
+        reason: status.reason,
+      });
+    }
     this.links.set(link.id, link);
     this.notifyTopologyChange();
     return link;
@@ -192,10 +222,27 @@ export class Network {
   }
 
   emitTrace(ev: Omit<TraceEvent, 'id' | 't'>): TraceEvent {
+    let medium = ev.medium;
+    let ssid = ev.ssid;
+    if (ev.iface && (!medium || !ssid)) {
+      const dev = this.devices.get(ev.deviceId);
+      const iface = dev?.getInterface(ev.iface);
+      if (iface) {
+        if (!medium) medium = iface.medium;
+        if (!ssid && iface.medium === 'wifi') {
+          if (dev instanceof ApDevice) ssid = dev.ssid;
+          else if (iface.link?.other(iface).device instanceof ApDevice) {
+            ssid = (iface.link.other(iface).device as ApDevice).ssid;
+          }
+        }
+      }
+    }
     const full: TraceEvent = {
       id: ++this.traceCounter,
       t: this.scheduler.now,
       ...ev,
+      ...(medium ? { medium } : {}),
+      ...(ssid ? { ssid } : {}),
     };
     this.traceLog.push(full);
     if (this.traceLog.length > this.maxTraceEvents) {

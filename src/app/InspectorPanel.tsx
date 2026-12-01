@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ApDevice,
   IpDevice,
   SwitchDevice,
   cidrToString,
@@ -11,6 +12,7 @@ import {
   parseIp,
   parseMask,
   type Device,
+  type WifiSecurity,
 } from '../engine';
 import { runDhcpRenew } from '../commands';
 
@@ -75,6 +77,14 @@ export function InspectorPanel({
   const [httpPortDraft, setHttpPortDraft] = useState('80');
   const [httpBodyDraft, setHttpBodyDraft] = useState('<h1>Welcome to KONEK</h1>');
 
+  // Wi-Fi drafts (AP + Host wlan0)
+  const [apSsidDraft, setApSsidDraft] = useState('KONEK-WiFi');
+  const [apSecDraft, setApSecDraft] = useState<WifiSecurity>('open');
+  const [apPassDraft, setApPassDraft] = useState('');
+  const [apChannelDraft, setApChannelDraft] = useState('6');
+  const [wifiClientSsidDraft, setWifiClientSsidDraft] = useState('KONEK-WiFi');
+  const [wifiClientPassDraft, setWifiClientPassDraft] = useState('');
+
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -128,9 +138,19 @@ export function InspectorPanel({
         nd[iface.name] = String(cfg.nativeVlan);
         ad[iface.name] = cfg.allowedVlans === 'all' ? 'all' : cfg.allowedVlans.join(',');
       }
+      if (device instanceof ApDevice) {
+        setApSsidDraft(device.ssid);
+        setApSecDraft(device.wifiSecurity);
+        setApPassDraft(device.wifiPassphrase);
+        setApChannelDraft(String(device.wifiChannel));
+      }
       setVlanDrafts(vd);
       setTrunkNativeDrafts(nd);
       setTrunkAllowedDrafts(ad);
+    }
+    if (device instanceof IpDevice) {
+      setWifiClientSsidDraft(device.wifiClient.ssid);
+      setWifiClientPassDraft(device.wifiClient.passphrase);
     }
   }, [device?.id, device?.name, device?.interfaces.length]);
 
@@ -144,6 +164,7 @@ export function InspectorPanel({
 
   const ipDev = device instanceof IpDevice ? device : null;
   const swDev = device instanceof SwitchDevice ? device : null;
+  const apDev = device instanceof ApDevice ? device : null;
   const isRouter = device.kind === 'router' || device.kind === 'firewall';
   const isServer = device.kind === 'server';
   const physicalPorts = device.interfaces.filter((i) => !i.parent);
@@ -395,6 +416,14 @@ export function InspectorPanel({
           const peer = iface.link ? iface.link.other(iface) : null;
           const isSub = iface.parent !== null;
           const swCfg = swDev ? swDev.getPortConfig(iface.name) : null;
+          const statusLabel =
+            iface.medium === 'wifi' && iface.link && !iface.link.associationStatus.ok
+              ? iface.link.associationStatus.reason
+              : !iface.up
+                ? 'Admin DOWN'
+                : iface.operationalUp
+                  ? 'UP'
+                  : 'No link';
 
           return (
             <div
@@ -406,6 +435,9 @@ export function InspectorPanel({
                   <span className="mono" style={{ fontWeight: 700 }}>
                     {iface.name}
                   </span>
+                  {!isSub && (
+                    <span className="pill">{iface.medium === 'wifi' ? 'Wi-Fi' : 'Eth'}</span>
+                  )}
                   {isSub && (
                     <span className="pill">
                       {iface.vlanId !== null ? `dot1Q ${iface.vlanId}` : 'no VLAN'}
@@ -413,7 +445,7 @@ export function InspectorPanel({
                   )}
                 </div>
                 <span className={`pill ${iface.operationalUp ? 'ok' : !iface.up ? 'fail' : ''}`}>
-                  {!iface.up ? 'Admin DOWN' : iface.operationalUp ? 'UP' : 'No link'}
+                  {statusLabel}
                 </span>
                 <div className="row">
                   <button
@@ -442,7 +474,12 @@ export function InspectorPanel({
 
               <div className="muted mono">
                 {isSub ? `Parent ${iface.parent!.name}` : `MAC ${iface.mac}`}
-                {!isSub && (peer ? ` · ↔ ${peer.device.name}:${peer.name}` : ' · unplugged')}
+                {!isSub &&
+                  (peer
+                    ? ` · ${iface.medium === 'wifi' ? 'Wi-Fi ↔' : '↔'} ${peer.device.name}:${peer.name}`
+                    : iface.medium === 'wifi'
+                      ? ' · disconnected'
+                      : ' · unplugged')}
                 {iface.link && (
                   <>
                     {' '}
@@ -450,7 +487,7 @@ export function InspectorPanel({
                       style={{ minHeight: 32, padding: '2px 8px', fontSize: 12 }}
                       onClick={() => onDisconnectLink(iface.link!.id)}
                     >
-                      Unplug
+                      {iface.medium === 'wifi' ? 'Disconnect' : 'Unplug'}
                     </button>
                   </>
                 )}
@@ -635,11 +672,13 @@ export function InspectorPanel({
                     () => {
                       const lines = out.trim().split('\n');
                       setDhcpMsg(lines[lines.length - 1] ?? 'DHCP finished');
-                      const eth = ipDev.getInterface('eth0');
-                      setIpDrafts((p) => ({
-                        ...p,
-                        eth0: eth?.ip ? cidrToString(eth.ip.addr, eth.ip.prefix) : '',
-                      }));
+                      const updatedDrafts: Record<string, string> = {};
+                      for (const iface of ipDev.interfaces) {
+                        updatedDrafts[iface.name] = iface.ip
+                          ? cidrToString(iface.ip.addr, iface.ip.prefix)
+                          : '';
+                      }
+                      setIpDrafts((p) => ({ ...p, ...updatedDrafts }));
                       const def = ipDev.staticRoutes.find((r) => r.prefix === 0);
                       setGwDraft(def && def.via !== null ? ipToString(def.via) : '');
                       setDnsClientDraft(ipDev.nameserver !== null ? ipToString(ipDev.nameserver) : '');
@@ -653,7 +692,9 @@ export function InspectorPanel({
               <button
                 onClick={() => {
                   ipDev.releaseDhcp();
-                  setIpDrafts((p) => ({ ...p, eth0: '' }));
+                  const clearedDrafts: Record<string, string> = {};
+                  for (const iface of ipDev.interfaces) clearedDrafts[iface.name] = '';
+                  setIpDrafts((p) => ({ ...p, ...clearedDrafts }));
                   setGwDraft('');
                   setDnsClientDraft('');
                   setDhcpMsg('DHCP lease released');
@@ -664,6 +705,150 @@ export function InspectorPanel({
               </button>
               {dhcpMsg && <span className="muted">{dhcpMsg}</span>}
             </div>
+          )}
+        </div>
+      )}
+
+      {ipDev && device.kind === 'host' && (() => {
+        const wlan = ipDev.getInterface('wlan0');
+        const assoc = wlan?.link ? wlan.link.associationStatus : null;
+        return (
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>Wi-Fi Client (wlan0)</strong>
+              <span className={`pill ${assoc?.ok ? 'ok' : wlan?.link ? 'fail' : ''}`}>
+                {!wlan?.link ? 'Not linked to AP' : assoc?.ok ? 'Associated' : assoc?.reason}
+              </span>
+            </div>
+            <div className="row">
+              <input
+                type="text"
+                value={wifiClientSsidDraft}
+                onChange={(e) => setWifiClientSsidDraft(e.target.value)}
+                placeholder="Target SSID"
+                aria-label="Host Wi-Fi SSID"
+              />
+              <input
+                type="text"
+                value={wifiClientPassDraft}
+                onChange={(e) => setWifiClientPassDraft(e.target.value)}
+                placeholder="WPA2 passphrase (optional)"
+                aria-label="Host Wi-Fi passphrase"
+              />
+              <button
+                onClick={() => {
+                  const ssid = wifiClientSsidDraft.trim();
+                  if (!ssid) {
+                    setErr('Enter a Wi-Fi SSID.');
+                    return;
+                  }
+                  setErr(null);
+                  ipDev.wifiClient = { ssid, passphrase: wifiClientPassDraft };
+                  if (wlan?.link) {
+                    const st = wlan.link.associationStatus;
+                    ipDev.network.emitTrace({
+                      deviceId: ipDev.id,
+                      deviceName: ipDev.name,
+                      iface: 'wlan0',
+                      protocol: 'wifi',
+                      action: st.ok ? 'associate' : 'auth-fail',
+                      medium: 'wifi',
+                      ssid,
+                      reason: st.reason,
+                    });
+                  }
+                  onStateChanged();
+                }}
+              >
+                Apply Wi-Fi
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {apDev && (
+        <div className="card">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong>Wireless Access Point</strong>
+            <button
+              className={apDev.wifiEnabled ? 'active' : ''}
+              onClick={() => {
+                apDev.wifiEnabled = !apDev.wifiEnabled;
+                onStateChanged();
+              }}
+            >
+              {apDev.wifiEnabled ? 'Radio ON' : 'Radio OFF'}
+            </button>
+          </div>
+          <div className="row">
+            <input
+              type="text"
+              value={apSsidDraft}
+              onChange={(e) => setApSsidDraft(e.target.value)}
+              placeholder="SSID (e.g. KONEK-Lab)"
+              aria-label="AP SSID"
+            />
+            <select
+              value={apSecDraft}
+              onChange={(e) => setApSecDraft(e.target.value === 'wpa2' ? 'wpa2' : 'open')}
+              aria-label="AP Security"
+            >
+              <option value="open">Open</option>
+              <option value="wpa2">WPA2-PSK</option>
+            </select>
+            <select
+              value={apChannelDraft}
+              onChange={(e) => setApChannelDraft(e.target.value)}
+              aria-label="AP Channel"
+            >
+              {[1, 6, 11, 36, 44].map((ch) => (
+                <option key={ch} value={String(ch)}>
+                  Ch {ch}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="row">
+            {apSecDraft === 'wpa2' && (
+              <input
+                type="text"
+                value={apPassDraft}
+                onChange={(e) => setApPassDraft(e.target.value)}
+                placeholder="WPA2 passphrase"
+                aria-label="AP Passphrase"
+              />
+            )}
+            <button
+              onClick={() => {
+                const ssid = apSsidDraft.trim();
+                if (!ssid) {
+                  setErr('AP SSID cannot be empty.');
+                  return;
+                }
+                if (apSecDraft === 'wpa2' && apPassDraft.length < 4) {
+                  setErr('WPA2 passphrase must be at least 4 characters.');
+                  return;
+                }
+                setErr(null);
+                apDev.ssid = ssid;
+                apDev.wifiSecurity = apSecDraft;
+                apDev.wifiPassphrase = apSecDraft === 'wpa2' ? apPassDraft : '';
+                apDev.wifiChannel = Number(apChannelDraft) || 6;
+                onStateChanged();
+              }}
+            >
+              Apply Wi-Fi
+            </button>
+          </div>
+          {apDev.associatedClients().length === 0 ? (
+            <span className="muted">No wireless clients connected.</span>
+          ) : (
+            apDev.associatedClients().map((c) => (
+              <div key={c.iface} className="mono">
+                {c.iface} ↔ {c.device.name}:{c.peerIface} · {c.status.ok ? 'ASSOCIATED' : c.status.reason}
+              </div>
+            ))
           )}
         </div>
       )}

@@ -8,7 +8,8 @@ export type BaseTopologyKey =
   | 'ROAS'
   | 'STP_RING'
   | 'SVC_DHCP'
-  | 'SVC_WEB';
+  | 'SVC_WEB'
+  | 'WIFI_LAN';
 
 export type LabCheck =
   | {
@@ -107,6 +108,12 @@ export type LabCheck =
       source: string;
       url: string;
       expectedStatus: number;
+    }
+  | {
+      check: 'wifiAssociated';
+      client: string;
+      ap: string;
+      ssid: string;
     };
 
 export interface LabDefinition {

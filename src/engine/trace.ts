@@ -1,5 +1,6 @@
 export type TraceProtocol =
   | 'ethernet'
+  | 'wifi'
   | 'arp'
   | 'ipv4'
   | 'icmp'
@@ -25,5 +26,7 @@ export interface TraceEvent {
   dstMac?: string;
   ttl?: number;
   vlan?: number;
+  medium?: 'ethernet' | 'wifi';
+  ssid?: string;
   reason: string;
 }

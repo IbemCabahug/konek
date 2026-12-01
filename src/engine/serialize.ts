@@ -55,6 +55,11 @@ export interface SavedDevice {
   createdVlans?: number[];
   stp?: { enabled: boolean; priority: number };
   ssid?: string;
+  wifiSecurity?: 'open' | 'wpa2';
+  wifiPassphrase?: string;
+  wifiChannel?: number;
+  wifiEnabled?: boolean;
+  wifiClient?: { ssid: string; passphrase: string };
 }
 
 export interface SavedLink {
@@ -123,6 +128,9 @@ export function serializeNetwork(
         saved.httpServer = { ...ipd.httpServer };
       }
       if (ipd.ripEnabled) saved.ripEnabled = true;
+      if (ipd.kind === 'host') {
+        saved.wifiClient = { ...ipd.wifiClient };
+      }
     }
     if (d instanceof SwitchDevice) {
       const vlans: Record<string, number> = {};
@@ -145,7 +153,13 @@ export function serializeNetwork(
       if (d.stpEnabled || d.stpPriority !== 32768) {
         saved.stp = { enabled: d.stpEnabled, priority: d.stpPriority };
       }
-      if (d instanceof ApDevice) saved.ssid = d.ssid;
+      if (d instanceof ApDevice) {
+        saved.ssid = d.ssid;
+        saved.wifiSecurity = d.wifiSecurity;
+        saved.wifiPassphrase = d.wifiPassphrase;
+        saved.wifiChannel = d.wifiChannel;
+        saved.wifiEnabled = d.wifiEnabled;
+      }
     }
     return saved;
   });
@@ -262,6 +276,12 @@ export function restoreNetwork(data: SaveFile): {
         d.dnsServer = { enabled: sd.dnsServer.enabled, records };
       }
       if (sd.httpServer) d.httpServer = { ...sd.httpServer };
+      if (sd.wifiClient && typeof sd.wifiClient.ssid === 'string') {
+        d.wifiClient = {
+          ssid: sd.wifiClient.ssid,
+          passphrase: typeof sd.wifiClient.passphrase === 'string' ? sd.wifiClient.passphrase : '',
+        };
+      }
       for (const sr of sd.routes) {
         const dest = parseCidr(sr.dest);
         const via = sr.via !== null ? parseIp(sr.via) : null;
@@ -311,7 +331,15 @@ export function restoreNetwork(data: SaveFile): {
           d.stpEnabled = true; // pre-mark so cycle check passes while connecting links
         }
       }
-      if (d instanceof ApDevice && sd.ssid) d.ssid = sd.ssid;
+      if (d instanceof ApDevice) {
+        if (sd.ssid) d.ssid = sd.ssid;
+        if (sd.wifiSecurity === 'open' || sd.wifiSecurity === 'wpa2') d.wifiSecurity = sd.wifiSecurity;
+        if (typeof sd.wifiPassphrase === 'string') d.wifiPassphrase = sd.wifiPassphrase;
+        if (typeof sd.wifiChannel === 'number' && Number.isInteger(sd.wifiChannel)) {
+          d.wifiChannel = sd.wifiChannel;
+        }
+        if (typeof sd.wifiEnabled === 'boolean') d.wifiEnabled = sd.wifiEnabled;
+      }
     }
   }
 
