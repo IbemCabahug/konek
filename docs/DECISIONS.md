@@ -39,3 +39,10 @@
 - **ADR-006 Project License:** Adopted **MIT License** in `LICENSE` (`Copyright (c) 2026 KONEK Contributors`), compatible with NetSim's MIT core, with full upstream attribution preserved in `THIRD_PARTY_NOTICES.md`.
 - **ADR-007 M1 Port Naming & Guardrails:** Standardized device interface names to match KONEK's validation fixtures (`eth0` on PCs/servers, `g0/0`–`g0/3` on routers/firewalls, `p1`–`p8` on switches/APs), added `60s` ARP aging, `300s` switch MAC aging, L2 switch cycle rejection until M3 STP, and a `500`-entry causal `TraceEvent` log.
 
+---
+
+## Gate M2 Decisions (2026-12-01)
+
+- **ADR-008 Android 15 Immersive Fullscreen & Safe Insets:** Configured Capacitor 8 `SystemBars` (`hidden: true`, `style: 'LIGHT'`) paired with `MainActivity` sticky immersive mode (`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`, `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`), `android:windowSoftInputMode="adjustResize"`, and CSS safe-area padding (`max(env(safe-area-inset-*), var(--safe-area-inset-*))`). Kept Capacitor's own `SystemBars` `OnApplyWindowInsetsListener` intact so Android 15 IME and display cutout insets remain accurate without third-party status bar plugins.
+- **ADR-009 Shared Panel Fullscreen Navigation:** Placed the `Exit full` button in the shared `.sheet-tabs` bar whenever fullscreen mode is active (and omitted duplicate `Exit full` inside the terminal topbar), so users can leave fullscreen directly from `Lab`, `Configure`, `Terminal`, or `Packets` without switching tabs.
+

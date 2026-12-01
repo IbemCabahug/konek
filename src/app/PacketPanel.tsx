@@ -1,0 +1,135 @@
+import { useState } from 'react';
+import type { TraceEvent, TraceProtocol } from '../engine';
+
+interface PacketPanelProps {
+  traces: TraceEvent[];
+  clock: number;
+  paused: boolean;
+  speed: number;
+  onTogglePause: () => void;
+  onStepNext: () => void;
+  onChangeSpeed: (s: number) => void;
+  onResetDynamic: () => void;
+  onClearTrace: () => void;
+}
+
+const FILTERS: { id: 'all' | TraceProtocol; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'arp', label: 'ARP' },
+  { id: 'icmp', label: 'ICMP' },
+  { id: 'ipv4', label: 'IPv4' },
+  { id: 'ethernet', label: 'ETH' },
+];
+
+export function PacketPanel({
+  traces,
+  clock,
+  paused,
+  speed,
+  onTogglePause,
+  onStepNext,
+  onChangeSpeed,
+  onResetDynamic,
+  onClearTrace,
+}: PacketPanelProps) {
+  const [filter, setFilter] = useState<'all' | TraceProtocol>('all');
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+
+  const visible = (
+    filter === 'all' ? traces : traces.filter((t) => t.protocol === filter)
+  )
+    .slice()
+    .reverse();
+
+  return (
+    <>
+      <div className="card">
+        <div className="row">
+          <button className={paused ? 'primary' : ''} onClick={onTogglePause}>
+            {paused ? 'Play' : 'Pause'}
+          </button>
+          <button onClick={onStepNext}>Step</button>
+          <button onClick={() => onChangeSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1)}>
+            {speed}x
+          </button>
+          <button onClick={onResetDynamic}>Reset caches</button>
+          <button onClick={onClearTrace}>Clear</button>
+          <span className="mono muted">t = {clock}ms</span>
+        </div>
+        <div className="row">
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              className={filter === f.id ? 'active' : ''}
+              style={{ minHeight: 36, padding: '4px 10px', fontSize: 12 }}
+              onClick={() => setFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="card">
+          No trace events yet. Send a ping from the Terminal to observe real ARP, switch, and IP
+          decisions.
+        </div>
+      ) : (
+        visible.map((ev) => {
+          const open = expandedId === ev.id;
+          return (
+            <div
+              key={ev.id}
+              className={`trace-row ${ev.protocol} ${ev.action}`}
+              onClick={() => setExpandedId(open ? null : ev.id)}
+            >
+              <div>
+                <strong>
+                  [{ev.t}ms] {ev.protocol.toUpperCase()} · {ev.deviceName}
+                  {ev.iface ? `:${ev.iface}` : ''}
+                </strong>{' '}
+                <span>{ev.action}</span>
+              </div>
+              <div className="muted">{ev.reason}</div>
+              {open && (
+                <div className="trace-detail">
+                  {ev.correlationId && (
+                    <>
+                      <span>Correlation</span>
+                      <span>{ev.correlationId}</span>
+                    </>
+                  )}
+                  {ev.srcIp && (
+                    <>
+                      <span>L3 src → dst</span>
+                      <span>
+                        {ev.srcIp} → {ev.dstIp ?? '?'}
+                      </span>
+                    </>
+                  )}
+                  {ev.ttl !== undefined && (
+                    <>
+                      <span>IPv4 TTL</span>
+                      <span>{ev.ttl}</span>
+                    </>
+                  )}
+                  {ev.srcMac && (
+                    <>
+                      <span>L2 src → dst</span>
+                      <span>
+                        {ev.srcMac} → {ev.dstMac ?? '?'}
+                      </span>
+                    </>
+                  )}
+                  <span>Payload bytes</span>
+                  <span>Abstracted (educational model)</span>
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </>
+  );
+}

@@ -143,3 +143,37 @@
     - `tests/cli.test.ts`: `3` passed (PC CLI + Router/Switch IOS modes, `show`, `copy running-config startup-config`, `shutdown`/`no shutdown`, negative mode/port/mask checks)
     - `tests/labs-headless.test.ts`: `5` passed (all 5 MVP labs `L01`–`L05` start failing and pass after headless repair/CLI configuration)
   - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`403.449ms`)
+
+---
+
+## 9. Milestone M2 — Mobile Alpha / MVP Verification (2026-12-01)
+
+- **Scope implemented:**
+  - Offline lab catalog & isolated state/probe grader (`src/labs/types.ts`, `catalog.ts`, `grader.ts`, `index.ts`)
+  - IndexedDB persistence & strict `konek` v1 JSON export/import (`src/storage/db.ts`, `export.ts`, `index.ts`)
+  - Minimal Whiteboard UI (`src/app/styles.css`, `DeviceNode.tsx`, `HomeView.tsx`, `TerminalPanel.tsx`, `InspectorPanel.tsx`, `PacketPanel.tsx`, `LabOverlay.tsx`, `WorkspaceView.tsx`, `App.tsx`, `src/main.tsx`, `index.html`, `vite.config.ts`)
+  - Capacitor 8 Android shell (`capacitor.config.ts`, `android/` with `io.konek.app`, `minSdkVersion = 24`, `compileSdkVersion = 36`, `targetSdkVersion = 36`, sticky immersive fullscreen + cutout/IME inset handling)
+  - New automated tests (`tests/labs-grader.test.ts`, `tests/storage-validation.test.ts`)
+- **Automated verification (after final M2 edit including shared `Exit full` tab-bar button):**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `6` test files, **`30` passed, `0` failed**
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`241.02ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`0.50 kB`), `dist/assets/index-BzHJiABv.css` (`26.10 kB` / `4.87 kB` gzip), `dist/assets/index-BfbTwVlp.js` (`433.02 kB` / `137.05 kB` gzip)
+- **Capacitor sync & APK builds (with portable Temurin JDK `21.0.13.1+2`):**
+  - `node node_modules/@capacitor/cli/bin/capacitor sync android`: **exit `0`** (`1.922s`)
+  - `gradlew.bat assembleDebug assembleRelease`: **BUILD SUCCESSFUL** (`2m 5s`)
+    - `app-debug.apk`: `4,292,679` bytes (**`4.09 MB`**)
+    - `app-release-unsigned.apk`: `3,303,394` bytes (**`3.15 MB`**, within `<= 50 MB` target)
+- **Physical device verification (`Vivo V29e 5G` / `V2317`, Android `15`, WebView `157.0.8103.50`):**
+  - Initial M2 debug APK (`4,286,574` bytes):
+    - **5 cold launches** (`am force-stop` + `am start -W`, `LaunchState: COLD`): `1210`, `1206`, `1372`, `1306`, `1288` ms -> **Median `1288 ms` (`1.29 s`)** (target `<= 3 s`)
+    - **Settled memory** (`dumpsys meminfo io.konek.app` at 4 s): **`TOTAL PSS: 120,092 KB` (`117.3 MB`)** (summary `126,458 KB` / `123.5 MB`, target `<= 150 MB`), `ViewRootImpl: 1`, `WebViews: 1`
+    - **Logcat:** `0` `chromium`, `Capacitor`, `Console`, or `AndroidRuntime` errors
+    - Owner confirmed force-stop IndexedDB project reload and reported 3 UI/Android issues.
+  - UI/Android fixes APK (`4,292,648` bytes):
+    - Playwright checks (`390x844` portrait Saved Projects `Open`/`Delete` alignment + `844x390` landscape Terminal `Full` `844x390` fullscreen): **Pass** (`0` console errors).
+    - Reinstalled via `adb install -r` -> cold launch `1360 ms`, `LOGCAT_ERRORS=0`; owner confirmed all 3 fixes work well on-device and requested a shared `Exit full` escape button in the tab bar (`Lab`/`Configure`/`Terminal`/`Packets`).
+  - Final M2 APK with shared `Exit full` button (`4,292,679` bytes): verified by `typecheck`, `vitest`, fixture tests, and Gradle `assembleDebug assembleRelease` (`ADB_SKIPPED_NO_DEVICE` — phone unplugged during final build; pending install on next USB connection).
+- **Remaining measurement items for M3+:**
+  - Install & smoke-test the shared `Exit full` APK build on phone
+  - Signed release APK startup/memory profiling, 20-device/30-link sustained pan/zoom FPS check, 30-minute stability soak, and testing on a 3–4 GB RAM baseline Android device
