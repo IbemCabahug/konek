@@ -12,6 +12,7 @@ import {
   parseMask,
   type Device,
 } from '../engine';
+import { runDhcpRenew } from '../commands';
 
 interface InspectorPanelProps {
   device: Device | null;
@@ -53,6 +54,9 @@ export function InspectorPanel({
   const [nameDraft, setNameDraft] = useState('');
   const [ipDrafts, setIpDrafts] = useState<Record<string, string>>({});
   const [gwDraft, setGwDraft] = useState('');
+  const [dnsClientDraft, setDnsClientDraft] = useState('');
+  const [dhcpMsg, setDhcpMsg] = useState<string | null>(null);
+
   const [rtNet, setRtNet] = useState('');
   const [rtVia, setRtVia] = useState('');
   const [subParent, setSubParent] = useState('g0/0');
@@ -60,10 +64,22 @@ export function InspectorPanel({
   const [vlanDrafts, setVlanDrafts] = useState<Record<string, string>>({});
   const [trunkNativeDrafts, setTrunkNativeDrafts] = useState<Record<string, string>>({});
   const [trunkAllowedDrafts, setTrunkAllowedDrafts] = useState<Record<string, string>>({});
+
+  // Server service drafts
+  const [dhcpStartDraft, setDhcpStartDraft] = useState('192.168.10.50');
+  const [dhcpEndDraft, setDhcpEndDraft] = useState('192.168.10.60');
+  const [dhcpRouterDraft, setDhcpRouterDraft] = useState('');
+  const [dhcpDnsDraft, setDhcpDnsDraft] = useState('');
+  const [dnsRecHost, setDnsRecHost] = useState('');
+  const [dnsRecIp, setDnsRecIp] = useState('');
+  const [httpPortDraft, setHttpPortDraft] = useState('80');
+  const [httpBodyDraft, setHttpBodyDraft] = useState('<h1>Welcome to KONEK</h1>');
+
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     setErr(null);
+    setDhcpMsg(null);
     if (!device) return;
     setNameDraft(device.name);
     const drafts: Record<string, string> = {};
@@ -78,8 +94,28 @@ export function InspectorPanel({
     if (device instanceof IpDevice) {
       const def = device.staticRoutes.find((r) => r.prefix === 0);
       setGwDraft(def && def.via !== null ? ipToString(def.via) : '');
+      setDnsClientDraft(device.nameserver !== null ? ipToString(device.nameserver) : '');
+      if (device.dhcpServer) {
+        setDhcpStartDraft(ipToString(device.dhcpServer.rangeStart));
+        setDhcpEndDraft(ipToString(device.dhcpServer.rangeEnd));
+        setDhcpRouterDraft(device.dhcpServer.router !== null ? ipToString(device.dhcpServer.router) : '');
+        setDhcpDnsDraft(device.dhcpServer.dns !== null ? ipToString(device.dhcpServer.dns) : '');
+      } else {
+        setDhcpStartDraft('192.168.10.50');
+        setDhcpEndDraft('192.168.10.60');
+        setDhcpRouterDraft('');
+        setDhcpDnsDraft('');
+      }
+      if (device.httpServer) {
+        setHttpPortDraft(String(device.httpServer.port));
+        setHttpBodyDraft(device.httpServer.body);
+      } else {
+        setHttpPortDraft('80');
+        setHttpBodyDraft('<h1>Welcome to KONEK</h1>');
+      }
     } else {
       setGwDraft('');
+      setDnsClientDraft('');
     }
 
     if (device instanceof SwitchDevice) {
@@ -109,6 +145,7 @@ export function InspectorPanel({
   const ipDev = device instanceof IpDevice ? device : null;
   const swDev = device instanceof SwitchDevice ? device : null;
   const isRouter = device.kind === 'router' || device.kind === 'firewall';
+  const isServer = device.kind === 'server';
   const physicalPorts = device.interfaces.filter((i) => !i.parent);
 
   const applyIp = (ifaceName: string) => {
@@ -177,6 +214,24 @@ export function InspectorPanel({
     onStateChanged();
   };
 
+  const applyClientDns = () => {
+    if (!ipDev) return;
+    setErr(null);
+    const trimmed = dnsClientDraft.trim();
+    if (!trimmed) {
+      ipDev.nameserver = null;
+      onStateChanged();
+      return;
+    }
+    const dnsIp = parseIp(trimmed);
+    if (dnsIp === null) {
+      setErr(`Invalid DNS server IPv4 "${trimmed}"`);
+      return;
+    }
+    ipDev.nameserver = dnsIp;
+    onStateChanged();
+  };
+
   const addStaticRoute = () => {
     if (!ipDev) return;
     setErr(null);
@@ -223,6 +278,76 @@ export function InspectorPanel({
       setErr(vErr);
       return;
     }
+    onStateChanged();
+  };
+
+  const applyDhcpServer = (enableOverride?: boolean) => {
+    if (!ipDev || !isServer) return;
+    setErr(null);
+    const start = parseIp(dhcpStartDraft.trim());
+    const end = parseIp(dhcpEndDraft.trim());
+    const rtr = dhcpRouterDraft.trim() ? parseIp(dhcpRouterDraft.trim()) : null;
+    const dns = dhcpDnsDraft.trim() ? parseIp(dhcpDnsDraft.trim()) : null;
+    if (start === null || end === null || (start >>> 0) > (end >>> 0)) {
+      setErr('Enter valid DHCP Start and End IPv4 addresses (Start <= End).');
+      return;
+    }
+    if (dhcpRouterDraft.trim() && rtr === null) {
+      setErr('Invalid DHCP router IPv4.');
+      return;
+    }
+    if (dhcpDnsDraft.trim() && dns === null) {
+      setErr('Invalid DHCP DNS IPv4.');
+      return;
+    }
+    const nextEnabled = enableOverride ?? ipDev.dhcpServer?.enabled ?? true;
+    const prevLeases = ipDev.dhcpServer?.leases ?? new Map<string, number>();
+    ipDev.dhcpServer = {
+      enabled: nextEnabled,
+      rangeStart: start,
+      rangeEnd: end,
+      router: rtr,
+      dns,
+      leases: prevLeases,
+    };
+    onStateChanged();
+  };
+
+  const addDnsRecord = () => {
+    if (!ipDev || !isServer) return;
+    setErr(null);
+    const host = dnsRecHost.trim().toLowerCase().replace(/\.$/, '');
+    const addr = parseIp(dnsRecIp.trim());
+    if (!host || !/^[a-z0-9.-]+$/.test(host)) {
+      setErr('Enter a valid hostname (e.g. web.konek.local).');
+      return;
+    }
+    if (addr === null) {
+      setErr('Enter a valid IPv4 address for the A record.');
+      return;
+    }
+    if (!ipDev.dnsServer) {
+      ipDev.dnsServer = { enabled: true, records: new Map() };
+    }
+    ipDev.dnsServer.records.set(host, addr);
+    setDnsRecHost('');
+    setDnsRecIp('');
+    onStateChanged();
+  };
+
+  const applyHttpServer = (enableOverride?: boolean) => {
+    if (!ipDev || !isServer) return;
+    setErr(null);
+    const port = Number(httpPortDraft.trim());
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      setErr('Enter a valid TCP port (1..65535).');
+      return;
+    }
+    ipDev.httpServer = {
+      enabled: enableOverride ?? ipDev.httpServer?.enabled ?? true,
+      port,
+      body: httpBodyDraft,
+    };
     onStateChanged();
   };
 
@@ -477,18 +602,222 @@ export function InspectorPanel({
 
       {ipDev && !isRouter && (
         <div className="card">
-          <strong>Default gateway</strong>
+          <strong>Gateway &amp; DNS client</strong>
           <div className="row">
             <input
               type="text"
               value={gwDraft}
-              placeholder="192.168.10.1"
+              placeholder="Gateway (192.168.10.1)"
               onChange={(e) => setGwDraft(e.target.value)}
               aria-label="Default gateway"
             />
             <button onClick={applyGateway}>Set gateway</button>
           </div>
+          <div className="row">
+            <input
+              type="text"
+              value={dnsClientDraft}
+              placeholder="DNS Server (192.168.10.50)"
+              onChange={(e) => setDnsClientDraft(e.target.value)}
+              aria-label="DNS Server"
+            />
+            <button onClick={applyClientDns}>Set DNS</button>
+          </div>
+          {device.kind === 'host' && (
+            <div className="row">
+              <button
+                onClick={() => {
+                  setDhcpMsg('Requesting DHCP lease…');
+                  let out = '';
+                  runDhcpRenew(
+                    ipDev,
+                    (s) => (out += s),
+                    () => {
+                      const lines = out.trim().split('\n');
+                      setDhcpMsg(lines[lines.length - 1] ?? 'DHCP finished');
+                      const eth = ipDev.getInterface('eth0');
+                      setIpDrafts((p) => ({
+                        ...p,
+                        eth0: eth?.ip ? cidrToString(eth.ip.addr, eth.ip.prefix) : '',
+                      }));
+                      const def = ipDev.staticRoutes.find((r) => r.prefix === 0);
+                      setGwDraft(def && def.via !== null ? ipToString(def.via) : '');
+                      setDnsClientDraft(ipDev.nameserver !== null ? ipToString(ipDev.nameserver) : '');
+                      onStateChanged();
+                    },
+                  );
+                }}
+              >
+                Renew DHCP
+              </button>
+              <button
+                onClick={() => {
+                  ipDev.releaseDhcp();
+                  setIpDrafts((p) => ({ ...p, eth0: '' }));
+                  setGwDraft('');
+                  setDnsClientDraft('');
+                  setDhcpMsg('DHCP lease released');
+                  onStateChanged();
+                }}
+              >
+                Release DHCP
+              </button>
+              {dhcpMsg && <span className="muted">{dhcpMsg}</span>}
+            </div>
+          )}
         </div>
+      )}
+
+      {ipDev && isServer && (
+        <>
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>DHCP Server</strong>
+              <button
+                className={ipDev.dhcpServer?.enabled ? 'active' : ''}
+                onClick={() => applyDhcpServer(!(ipDev.dhcpServer?.enabled ?? false))}
+              >
+                {ipDev.dhcpServer?.enabled ? 'Enabled' : 'Disabled'}
+              </button>
+            </div>
+            <div className="row">
+              <input
+                type="text"
+                style={{ width: 128 }}
+                value={dhcpStartDraft}
+                onChange={(e) => setDhcpStartDraft(e.target.value)}
+                aria-label="DHCP pool start"
+                placeholder="Start IP"
+              />
+              <input
+                type="text"
+                style={{ width: 128 }}
+                value={dhcpEndDraft}
+                onChange={(e) => setDhcpEndDraft(e.target.value)}
+                aria-label="DHCP pool end"
+                placeholder="End IP"
+              />
+            </div>
+            <div className="row">
+              <input
+                type="text"
+                style={{ width: 128 }}
+                value={dhcpRouterDraft}
+                onChange={(e) => setDhcpRouterDraft(e.target.value)}
+                aria-label="DHCP gateway option"
+                placeholder="Router (optional)"
+              />
+              <input
+                type="text"
+                style={{ width: 128 }}
+                value={dhcpDnsDraft}
+                onChange={(e) => setDhcpDnsDraft(e.target.value)}
+                aria-label="DHCP DNS option"
+                placeholder="DNS (optional)"
+              />
+              <button onClick={() => applyDhcpServer()}>Apply pool</button>
+            </div>
+            {ipDev.dhcpServer && (
+              <div className="muted mono">
+                Leases: {ipDev.dhcpServer.leases.size} active
+                {[...ipDev.dhcpServer.leases.entries()].map(([mac, ipVal]) => (
+                  <div key={mac}>
+                    {mac} → {ipToString(ipVal)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>DNS Server (A records)</strong>
+              <button
+                className={ipDev.dnsServer?.enabled ? 'active' : ''}
+                onClick={() => {
+                  if (!ipDev.dnsServer) {
+                    ipDev.dnsServer = { enabled: true, records: new Map() };
+                  } else {
+                    ipDev.dnsServer.enabled = !ipDev.dnsServer.enabled;
+                  }
+                  onStateChanged();
+                }}
+              >
+                {ipDev.dnsServer?.enabled ? 'Enabled' : 'Disabled'}
+              </button>
+            </div>
+            <div className="row">
+              <input
+                type="text"
+                style={{ width: 140 }}
+                value={dnsRecHost}
+                onChange={(e) => setDnsRecHost(e.target.value)}
+                aria-label="DNS record hostname"
+                placeholder="web.konek.local"
+              />
+              <input
+                type="text"
+                style={{ width: 120 }}
+                value={dnsRecIp}
+                onChange={(e) => setDnsRecIp(e.target.value)}
+                aria-label="DNS record IPv4"
+                placeholder="192.168.10.50"
+              />
+              <button onClick={addDnsRecord}>Add record</button>
+            </div>
+            {ipDev.dnsServer && ipDev.dnsServer.records.size > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {[...ipDev.dnsServer.records.entries()].map(([host, addr]) => (
+                  <div key={host} className="row" style={{ justifyContent: 'space-between' }}>
+                    <span className="mono">
+                      {host} → {ipToString(addr)}
+                    </span>
+                    <button
+                      style={{ minHeight: 32, padding: '2px 8px', fontSize: 12 }}
+                      onClick={() => {
+                        ipDev.dnsServer?.records.delete(host);
+                        onStateChanged();
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>HTTP Server</strong>
+              <button
+                className={ipDev.httpServer?.enabled ? 'active' : ''}
+                onClick={() => applyHttpServer(!(ipDev.httpServer?.enabled ?? false))}
+              >
+                {ipDev.httpServer?.enabled ? 'Enabled' : 'Disabled'}
+              </button>
+            </div>
+            <div className="row">
+              <input
+                type="text"
+                style={{ width: 72 }}
+                value={httpPortDraft}
+                onChange={(e) => setHttpPortDraft(e.target.value)}
+                aria-label="HTTP server port"
+                placeholder="80"
+              />
+              <input
+                type="text"
+                style={{ flex: 1 }}
+                value={httpBodyDraft}
+                onChange={(e) => setHttpBodyDraft(e.target.value)}
+                aria-label="HTTP response body"
+                placeholder="<h1>Welcome to KONEK</h1>"
+              />
+              <button onClick={() => applyHttpServer()}>Apply HTTP</button>
+            </div>
+          </div>
+        </>
       )}
 
       {ipDev && isRouter && (

@@ -236,3 +236,24 @@
   - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`1033.95ms`)
   - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.06 kB`), `dist/assets/index-B7DaRkoi.css` (`27.66 kB` / `5.10 kB` gzip), `dist/assets/index-CcaoRGZs.js` (`488.66 kB` / `151.24 kB` gzip)
   - Note: Android APK build & phone install deferred until M3 Slice 3C completion per owner direction.
+
+---
+
+## 13. Milestone M3 — Slice 3C & Complete M3 Beta Verification (2026-12-02)
+
+- **Scope implemented (Slice 3C — Services & Virtual Server):**
+  - Service tracing (`dhcp`, `dns`, `tcp`, `http`), pool/range validation on `DHCPREQUEST`, `releaseDhcp()`, and HTTP `200 OK` (`/` & `/index.html`) vs `404 Not Found` (unknown paths) in `src/engine/trace.ts` & `src/engine/ipdevice.ts`.
+  - Host CLI runners in `src/commands/service-runners.ts` & `src/commands/host-cli.ts` (`ipconfig /renew`, `ipconfig /release`, `nslookup`, `curl` / `http`, DNS display in `ipconfig`).
+  - Graded M3 labs `L10` (`SVC_DHCP` dynamic addressing) and `L11` (`SVC_WEB` DNS + HTTP 200/404) unlocking Module 3 Lessons `3.2` and `3.3` in `src/labs/` (`ALL_LABS`: `11` complete labs across Modules 1–3).
+  - UI updates: `+ Server` toolbar button (`WorkspaceView.tsx`), host `Gateway & DNS client` + `Renew DHCP`/`Release DHCP` and server `DHCP Server`, `DNS Server (A records)`, `HTTP Server` cards (`InspectorPanel.tsx`), `SVC` trace filter (`PacketPanel.tsx`), and terminal autocomplete (`TerminalPanel.tsx`).
+- **Automated verification after final edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `10` test files, **`41` passed, `0` failed** (`tests/m3-services.test.ts` `3/3`, `tests/m3-stp.test.ts` `3/3`, `tests/m3-vlan-traceroute.test.ts` `4/4`, `tests/course-catalog.test.ts` `1/1`, plus all 30 M1/M2 tests)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`688.58ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.06 kB`), `dist/assets/index-B7DaRkoi.css` (`27.66 kB` / `5.10 kB` gzip), `dist/assets/index-CPqRgiQm.js` (`509.13 kB` / `156.60 kB` gzip)
+- **Visual & Android APK build (Complete M3):**
+  - Playwright visual check (`390x844`): verified `0/11 completed` across all 3 completed Course Modules, `L11` (`SRV1` server silhouette, `+ Server` button, and DHCP/DNS/HTTP server controls) with `0` console errors.
+  - Capacitor sync (`1.621s`) + Android Gradle (`gradlew.bat assembleDebug assembleRelease`): **BUILD SUCCESSFUL** (`1m 31s`)
+    - `app-debug.apk`: `4,417,756` bytes (**`4.21 MB`**)
+    - `app-release-unsigned.apk`: `3,259,925` bytes (**`3.11 MB`**, well within `<= 50 MB` target)
+  - Physical device verification status: `ADB_SKIPPED_NO_DEVICE` (ready for user USB install & acceptance testing across M3).

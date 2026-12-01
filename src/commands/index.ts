@@ -8,6 +8,7 @@ export * from './types';
 export * from './host-cli';
 export * from './ios-cli';
 export * from './traceroute-runner';
+export * from './service-runners';
 
 export function createCliSession(device: Device): CliSession {
   if (device instanceof Host || device instanceof ServerDevice) {

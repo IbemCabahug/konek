@@ -3,13 +3,17 @@ import type { BaseTopologyKey, LabDefinition } from './types';
 
 interface TopoDeviceDef {
   id: string;
-  kind: 'host' | 'switch' | 'router';
+  kind: 'host' | 'switch' | 'router' | 'server';
   x: number;
   y: number;
   ports: { id: string; ipv4: string | null; prefix: number | null; adminUp: boolean }[];
   gateway: string | null;
   routes: { network: string; prefix: number; via: string }[];
   stp?: { enabled: boolean; priority: number };
+  nameserver?: string;
+  dhcpServer?: { enabled: boolean; rangeStart: string; rangeEnd: string; router: string | null; dns: string | null };
+  dnsServer?: { enabled: boolean; records: [string, string][] };
+  httpServer?: { enabled: boolean; port: number; body: string };
 }
 
 interface TopoLinkDef {
@@ -375,6 +379,102 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'H2:eth0-S3:p3', a: { device: 'H2', port: 'eth0' }, b: { device: 'S3', port: 'p3' } },
     ],
   },
+  SVC_DHCP: {
+    devices: [
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 160,
+        y: 35,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.2', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+        dhcpServer: {
+          enabled: false,
+          rangeStart: '192.168.10.50',
+          rangeEnd: '192.168.10.60',
+          router: null,
+          dns: null,
+        },
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 160,
+        y: 135,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 30,
+        y: 230,
+        ports: [{ id: 'eth0', ipv4: null, prefix: null, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 290,
+        y: 230,
+        ports: [{ id: 'eth0', ipv4: null, prefix: null, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'SRV1:eth0-S1:p3', a: { device: 'SRV1', port: 'eth0' }, b: { device: 'S1', port: 'p3' } },
+      { id: 'H1:eth0-S1:p1', a: { device: 'H1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'H2:eth0-S1:p2', a: { device: 'H2', port: 'eth0' }, b: { device: 'S1', port: 'p2' } },
+    ],
+  },
+  SVC_WEB: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 30,
+        y: 210,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 160,
+        y: 115,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 290,
+        y: 210,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.50', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+        dnsServer: { enabled: true, records: [] },
+        httpServer: { enabled: false, port: 80, body: '<h1>Welcome to KONEK</h1>' },
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-S1:p1', a: { device: 'H1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'SRV1:eth0-S1:p2', a: { device: 'SRV1', port: 'eth0' }, b: { device: 'S1', port: 'p2' } },
+    ],
+  },
 };
 
 export const MVP_LABS: LabDefinition[] = [
@@ -591,6 +691,49 @@ export const M3_LABS: LabDefinition[] = [
     ],
     explanation: 'STP elects the lowest bridge priority as Root Bridge and blocks one redundant path so Ethernet broadcasts never storm.',
   },
+  {
+    id: 'L10',
+    mode: 'learning',
+    base: 'SVC_DHCP',
+    title: 'Dynamic addressing with virtual DHCP',
+    objectives: [
+      'Select SRV1 in Configure and enable its DHCP Server (pool 192.168.10.50–192.168.10.60).',
+      'On H1 and H2, run `ipconfig /renew` in Terminal (or tap Renew DHCP in Configure).',
+      'Verify H1 can ping H2 using their dynamically leased addresses.',
+    ],
+    hints: [
+      'Both PCs start unassigned and broadcast DHCPDISCOVER until SRV1 DHCP is enabled.',
+      'Check SRV1 Leases or run `ipconfig` on H1/H2 before testing `ping`.',
+    ],
+    checks: [
+      { check: 'dhcpEnabled', device: 'SRV1' },
+      { check: 'ipInRange', device: 'H1', port: 'eth0', start: '192.168.10.50', end: '192.168.10.60', prefix: 24 },
+      { check: 'ipInRange', device: 'H2', port: 'eth0', start: '192.168.10.50', end: '192.168.10.60', prefix: 24 },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+    ],
+    explanation: 'DHCP automates IPv4 configuration via Discover, Offer, Request, and Acknowledge frames on the local broadcast domain.',
+  },
+  {
+    id: 'L11',
+    mode: 'learning',
+    base: 'SVC_WEB',
+    title: 'DNS name resolution & basic HTTP checks',
+    objectives: [
+      'On SRV1 (192.168.10.50), add DNS A record `web.konek.local` -> `192.168.10.50` and enable the HTTP Server on port 80.',
+      'Set H1 DNS Server to 192.168.10.50 in Configure.',
+      'Run `nslookup web.konek.local` and `curl http://web.konek.local/` on H1 to confirm 200 OK (and 404 on unknown paths).',
+    ],
+    hints: [
+      'DNS resolves names on UDP port 53 before HTTP connects on TCP port 80.',
+      'Unknown URL paths (such as `/missing`) intentionally return 404 Not Found.',
+    ],
+    checks: [
+      { check: 'dnsResolve', source: 'H1', hostname: 'web.konek.local', expectedIp: '192.168.10.50' },
+      { check: 'httpGetCheck', source: 'H1', url: 'http://web.konek.local/', expectedStatus: 200 },
+      { check: 'httpGetCheck', source: 'H1', url: 'http://web.konek.local/missing', expectedStatus: 404 },
+    ],
+    explanation: 'Client applications resolve human names via DNS first, then open a TCP handshake to exchange HTTP requests.',
+  },
 ];
 
 export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS];
@@ -609,6 +752,25 @@ export function buildBaseTopology(key: BaseTopologyKey): {
     if (d.stp && dev instanceof SwitchDevice) {
       dev.setStpPriority(d.stp.priority);
       if (d.stp.enabled) dev.enableStp(true);
+    }
+    if (dev instanceof IpDevice) {
+      if (d.nameserver) dev.nameserver = ip(d.nameserver);
+      if (d.dhcpServer) {
+        dev.dhcpServer = {
+          enabled: d.dhcpServer.enabled,
+          rangeStart: ip(d.dhcpServer.rangeStart),
+          rangeEnd: ip(d.dhcpServer.rangeEnd),
+          router: d.dhcpServer.router ? ip(d.dhcpServer.router) : null,
+          dns: d.dhcpServer.dns ? ip(d.dhcpServer.dns) : null,
+          leases: new Map(),
+        };
+      }
+      if (d.dnsServer) {
+        const records = new Map<string, number>();
+        for (const [host, addr] of d.dnsServer.records) records.set(host.toLowerCase(), ip(addr));
+        dev.dnsServer = { enabled: d.dnsServer.enabled, records };
+      }
+      if (d.httpServer) dev.httpServer = { ...d.httpServer };
     }
     for (const p of d.ports) {
       const iface = dev.getInterface(p.id);

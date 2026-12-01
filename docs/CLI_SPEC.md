@@ -11,9 +11,12 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 
 | Command | Behavior | Limitations / Error Rules |
 |---|---|---|
-| `ipconfig` | Displays interface admin/operational status, MAC, IPv4/prefix, dotted mask, and default gateway | Rejects unexpected flags |
-| `ping [-c count] [-t ttl] <IPv4>` | Runs real simulated ICMP echo probes via scheduler (`count` default `4`, `1..20`; `ttl` `1..255`) | Literal IPv4 only until Slice 3C DNS CLI |
+| `ipconfig` | Displays interface admin/operational status, MAC, IPv4/prefix, dotted mask, default gateway, and DNS server | Rejects unknown flags |
+| `ipconfig /renew` / `/release` | Runs DHCPv4 DORA discovery/lease (`eth0`, gateway, DNS) or releases lease/default gateway/DNS | Requires operational physical interface + reachable LAN DHCP server |
+| `ping [-c count] [-t ttl] <IPv4>` | Runs real simulated ICMP echo probes via scheduler (`count` default `4`, `1..20`; `ttl` `1..255`) | Literal IPv4 only; use `nslookup` for DNS resolution |
 | `tracert [-m max-hops] <IPv4>` / `traceroute` | Runs incrementing-TTL ICMP echo probes (`max-hops` default `10`, `1..30`) | Stops on echo reply, terminal unreachable, or max hops; `*` on hop timeout |
+| `nslookup <host> [<dns-ip>]` | Queries local simulated DNS server (UDP 53) for an A record | Reports `NXDOMAIN`, `refused` (DNS off), or `timed out` |
+| `curl <url>` / `http <url>` | Resolves hostname via DNS if needed, opens TCP handshake, and fetches HTTP path | Supports `http://host[:port][/path]`; `/` and `/index.html` return `200 OK`, unknown paths `404 Not Found`; HTTPS rejected |
 | `arp -a` | Displays non-expired entries (`< 60s`) from `IpDevice.freshArpEntries()` | Only `-a` supported |
 | `help` / `?` | Lists supported PC commands | Unknown commands print explicit error |
 
@@ -62,4 +65,4 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 | `config`, `config-if` | `exit` / `end` | Router, Switch | `exit` steps up one mode; `end` returns to `privileged` |
 | Any | `?` / `help` | Router, Switch | Prints commands valid for the active mode |
 
-**Tested in:** `tests/cli.test.ts`, `tests/scenarios-s01-s14.test.ts` (`S11`), `tests/labs-headless.test.ts` (`L03`–`L05`), `tests/m3-vlan-traceroute.test.ts`, `tests/m3-stp.test.ts`.
+**Tested in:** `tests/cli.test.ts`, `tests/scenarios-s01-s14.test.ts` (`S11`), `tests/labs-headless.test.ts` (`L03`–`L05`), `tests/m3-vlan-traceroute.test.ts`, `tests/m3-stp.test.ts`, `tests/m3-services.test.ts`.

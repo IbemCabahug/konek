@@ -13,13 +13,16 @@ interface PacketPanelProps {
   onClearTrace: () => void;
 }
 
-const FILTERS: { id: 'all' | TraceProtocol; label: string }[] = [
+const SVC_PROTOCOLS = new Set<TraceProtocol>(['dhcp', 'dns', 'tcp', 'http']);
+
+const FILTERS: { id: 'all' | 'svc' | TraceProtocol; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'arp', label: 'ARP' },
   { id: 'icmp', label: 'ICMP' },
   { id: 'ipv4', label: 'IPv4' },
   { id: 'ethernet', label: 'ETH' },
   { id: 'stp', label: 'STP' },
+  { id: 'svc', label: 'SVC' },
 ];
 
 export function PacketPanel({
@@ -33,11 +36,15 @@ export function PacketPanel({
   onResetDynamic,
   onClearTrace,
 }: PacketPanelProps) {
-  const [filter, setFilter] = useState<'all' | TraceProtocol>('all');
+  const [filter, setFilter] = useState<'all' | 'svc' | TraceProtocol>('all');
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const visible = (
-    filter === 'all' ? traces : traces.filter((t) => t.protocol === filter)
+    filter === 'all'
+      ? traces
+      : filter === 'svc'
+        ? traces.filter((t) => SVC_PROTOCOLS.has(t.protocol))
+        : traces.filter((t) => t.protocol === filter)
   )
     .slice()
     .reverse();

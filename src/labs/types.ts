@@ -1,6 +1,14 @@
 export type AppMode = 'sandbox' | 'learning' | 'troubleshooting';
 
-export type BaseTopologyKey = 'A' | 'B' | 'C' | 'VLAN_ISO' | 'ROAS' | 'STP_RING';
+export type BaseTopologyKey =
+  | 'A'
+  | 'B'
+  | 'C'
+  | 'VLAN_ISO'
+  | 'ROAS'
+  | 'STP_RING'
+  | 'SVC_DHCP'
+  | 'SVC_WEB';
 
 export type LabCheck =
   | {
@@ -75,6 +83,30 @@ export type LabCheck =
   | {
       check: 'stpConverged';
       blockedMin: number;
+    }
+  | {
+      check: 'dhcpEnabled';
+      device: string;
+    }
+  | {
+      check: 'ipInRange';
+      device: string;
+      port: string;
+      start: string;
+      end: string;
+      prefix: number;
+    }
+  | {
+      check: 'dnsResolve';
+      source: string;
+      hostname: string;
+      expectedIp: string;
+    }
+  | {
+      check: 'httpGetCheck';
+      source: string;
+      url: string;
+      expectedStatus: number;
     };
 
 export interface LabDefinition {

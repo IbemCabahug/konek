@@ -7,8 +7,10 @@ import {
   parseIp,
   restoreNetwork,
   serializeNetwork,
+  type DnsResult,
   type IcmpEvent,
 } from '../engine';
+import { parseHttpTarget } from '../commands/service-runners';
 import type { LabCheck, LabCheckResult, LabDefinition, LabGradeReport } from './types';
 
 function findByIdOrName(net: Network, idOrName: string) {
@@ -156,6 +158,14 @@ function checkLabel(c: LabCheck): string {
       return `${c.device} elected STP Root Bridge`;
     case 'stpConverged':
       return `STP loop blocked (>= ${c.blockedMin} alternate port)`;
+    case 'dhcpEnabled':
+      return `${c.device} DHCP server enabled`;
+    case 'ipInRange':
+      return `${c.device} ${c.port} leased in ${c.start}–${c.end}/${c.prefix}`;
+    case 'dnsResolve':
+      return `${c.source} resolves ${c.hostname} -> ${c.expectedIp}`;
+    case 'httpGetCheck':
+      return `HTTP GET ${c.url} -> ${c.expectedStatus}`;
   }
 }
 
@@ -321,6 +331,79 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass,
           detail: `${blocked} alternate blocking port(s)`,
+        };
+      }
+      case 'dhcpEnabled': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
+        const on = Boolean(dev.dhcpServer?.enabled);
+        return { index, label, pass: on, detail: on ? 'enabled' : 'disabled' };
+      }
+      case 'ipInRange': {
+        const dev = findByIdOrName(net, c.device);
+        const iface = dev?.getInterface(c.port);
+        if (!iface?.ip) return { index, label, pass: false, detail: 'unassigned' };
+        const lo = parseIp(c.start);
+        const hi = parseIp(c.end);
+        if (lo === null || hi === null) return { index, label, pass: false, detail: 'invalid range' };
+        const addr = iface.ip.addr >>> 0;
+        const pass = iface.ip.prefix === c.prefix && addr >= (lo >>> 0) && addr <= (hi >>> 0);
+        return {
+          index,
+          label,
+          pass,
+          detail: `current: ${ipToString(addr)}/${iface.ip.prefix}`,
+        };
+      }
+      case 'dnsResolve': {
+        const clone = restoreNetwork(serializeNetwork(net, {})).network;
+        clone.resetDynamicState();
+        convergeIfStp(clone);
+        const src = findByIdOrName(clone, c.source);
+        if (!(src instanceof IpDevice)) return { index, label, pass: false, detail: 'missing source' };
+        if (src.nameserver === null) return { index, label, pass: false, detail: 'no DNS server set' };
+        let res: DnsResult | undefined;
+        src.resolveDns(c.hostname, src.nameserver, (r) => {
+          res = r;
+        });
+        clone.scheduler.advanceTo(clone.scheduler.now + 5_000);
+        const got = typeof res === 'number' ? ipToString(res) : String(res ?? 'timeout');
+        return { index, label, pass: got === c.expectedIp, detail: `resolved: ${got}` };
+      }
+      case 'httpGetCheck': {
+        const target = parseHttpTarget(c.url);
+        if (!target) return { index, label, pass: false, detail: 'invalid URL' };
+        const clone = restoreNetwork(serializeNetwork(net, {})).network;
+        clone.resetDynamicState();
+        convergeIfStp(clone);
+        const src = findByIdOrName(clone, c.source);
+        if (!(src instanceof IpDevice)) return { index, label, pass: false, detail: 'missing source' };
+        let dstIp = parseIp(target.host);
+        if (dstIp === null) {
+          if (src.nameserver === null) return { index, label, pass: false, detail: 'no DNS server set' };
+          let dnsRes: DnsResult | undefined;
+          src.resolveDns(target.host, src.nameserver, (r) => {
+            dnsRes = r;
+          });
+          clone.scheduler.advanceTo(clone.scheduler.now + 5_000);
+          if (typeof dnsRes !== 'number') {
+            return { index, label, pass: false, detail: `DNS failed (${dnsRes ?? 'timeout'})` };
+          }
+          dstIp = dnsRes;
+        }
+        let status: number | null = null;
+        let errDetail = 'timeout';
+        const callErr = src.httpGet(dstIp, target.port, target.path, target.host, 4_000, (r) => {
+          if (r.ok) status = r.status;
+          else errDetail = r.error;
+        });
+        if (callErr) return { index, label, pass: false, detail: callErr };
+        clone.scheduler.advanceTo(clone.scheduler.now + 8_000);
+        return {
+          index,
+          label,
+          pass: status === c.expectedStatus,
+          detail: status !== null ? `HTTP ${status}` : `failed: ${errDetail}`,
         };
       }
     }

@@ -16,7 +16,7 @@ interface TerminalPanelProps {
 }
 
 const COMPLETIONS_BY_MODE: Record<string, string[]> = {
-  pc: ['ipconfig', 'ping ', 'tracert ', 'traceroute ', 'arp -a', 'help'],
+  pc: ['ipconfig', 'ipconfig /renew', 'ipconfig /release', 'ping ', 'tracert ', 'nslookup ', 'curl ', 'arp -a', 'help'],
   user: ['enable', 'ping ', 'traceroute ', '?'],
   privileged: [
     'configure terminal',

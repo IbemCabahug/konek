@@ -1,4 +1,14 @@
-export type TraceProtocol = 'ethernet' | 'arp' | 'ipv4' | 'icmp' | 'stp' | 'sim';
+export type TraceProtocol =
+  | 'ethernet'
+  | 'arp'
+  | 'ipv4'
+  | 'icmp'
+  | 'stp'
+  | 'dhcp'
+  | 'dns'
+  | 'tcp'
+  | 'http'
+  | 'sim';
 
 export interface TraceEvent {
   id: number;

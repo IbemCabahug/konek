@@ -197,8 +197,16 @@ export abstract class IpDevice extends Device {
     }
     this.pendingArp.clear();
     this.arpTable.clear();
+    this.dhcpServer?.leases.clear();
     this.ripRoutes = [];
     this.ripScheduled = false;
+  }
+
+  releaseDhcp(ifaceName = 'eth0'): void {
+    const iface = this.getInterface(ifaceName);
+    if (iface) iface.ip = null;
+    this.delRoute(0, 0);
+    this.nameserver = null;
   }
 
   freshArpEntries(): Map<U32, ArpEntry> {
@@ -685,6 +693,14 @@ export abstract class IpDevice extends Device {
     };
     this.dnsPending.set(qid, { finish });
     this.udpSessions.set(sessKey, (r) => finish(r === 'refused' ? 'refused' : 'timeout'));
+    this.network.emitTrace({
+      deviceId: this.id,
+      deviceName: this.name,
+      protocol: 'dns',
+      action: 'dns-query',
+      dstIp: ipToString(server),
+      reason: `query A ${normalizeName(name)} -> ${ipToString(server)}`,
+    });
     const err = this.sendL4(server, {
       kind: 'udp',
       srcPort,
@@ -867,8 +883,38 @@ export abstract class IpDevice extends Device {
     const iface = this.getInterface(iif);
     if (!iface?.ip) return;
     if (app.op === 'discover') {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iif,
+        protocol: 'dhcp',
+        action: 'dhcp-discover',
+        srcMac: app.clientMac,
+        reason: `DHCPDISCOVER from ${app.clientMac}`,
+      });
       const lease = this.allocLease(cfg, app.clientMac);
-      if (lease === null) return;
+      if (lease === null) {
+        this.network.emitTrace({
+          deviceId: this.id,
+          deviceName: this.name,
+          iface: iif,
+          protocol: 'dhcp',
+          action: 'drop',
+          dstMac: app.clientMac,
+          reason: 'DHCP pool exhausted',
+        });
+        return;
+      }
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iif,
+        protocol: 'dhcp',
+        action: 'dhcp-offer',
+        dstIp: ipToString(lease),
+        dstMac: app.clientMac,
+        reason: `DHCPOFFER ${ipToString(lease)}/${iface.ip.prefix} to ${app.clientMac}`,
+      });
       this.sendBroadcastUdp(iface, iface.ip.addr, 67, 68, {
         kind: 'dhcp',
         op: 'offer',
@@ -881,13 +927,42 @@ export abstract class IpDevice extends Device {
         serverIp: iface.ip.addr,
       });
     } else if (app.op === 'request' && app.yourIp !== undefined) {
-      cfg.leases.set(app.clientMac, app.yourIp);
+      const requested = app.yourIp >>> 0;
+      const inRange = requested >= (cfg.rangeStart >>> 0) && requested <= (cfg.rangeEnd >>> 0);
+      const isServerIp = this.myIps().some((m) => (m >>> 0) === requested);
+      const leasedToOther = [...cfg.leases.entries()].some(
+        ([mac, ipVal]) => (ipVal >>> 0) === requested && mac !== app.clientMac,
+      );
+      if (!inRange || isServerIp || leasedToOther) {
+        this.network.emitTrace({
+          deviceId: this.id,
+          deviceName: this.name,
+          iface: iif,
+          protocol: 'dhcp',
+          action: 'drop',
+          srcMac: app.clientMac,
+          dstIp: ipToString(requested),
+          reason: `DHCPREQUEST rejected for unavailable IP ${ipToString(requested)}`,
+        });
+        return;
+      }
+      cfg.leases.set(app.clientMac, requested);
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iif,
+        protocol: 'dhcp',
+        action: 'dhcp-ack',
+        dstIp: ipToString(requested),
+        dstMac: app.clientMac,
+        reason: `DHCPACK ${ipToString(requested)}/${iface.ip.prefix} leased to ${app.clientMac}`,
+      });
       this.sendBroadcastUdp(iface, iface.ip.addr, 67, 68, {
         kind: 'dhcp',
         op: 'ack',
         xid: app.xid,
         clientMac: app.clientMac,
-        yourIp: app.yourIp,
+        yourIp: requested,
         prefix: iface.ip.prefix,
         router: cfg.router,
         dns: cfg.dns,
@@ -1163,6 +1238,18 @@ export abstract class IpDevice extends Device {
     const app = dgram.app;
     if (app?.kind === 'dns-query' && dgram.dstPort === 53 && this.dnsServer?.enabled) {
       const addr = this.dnsServer.records.get(normalizeName(app.qname)) ?? null;
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        protocol: 'dns',
+        action: addr !== null ? 'dns-answer' : 'dns-nxdomain',
+        srcIp: ipToString(pkt.src),
+        dstIp: addr !== null ? ipToString(addr) : undefined,
+        reason:
+          addr !== null
+            ? `${app.qname} resolved to ${ipToString(addr)}`
+            : `NXDOMAIN for ${app.qname}`,
+      });
       this.sendL4(
         pkt.src,
         {
@@ -1222,11 +1309,29 @@ export abstract class IpDevice extends Device {
 
     if (seg.syn && !seg.ack) {
       if (this.tcpListening(seg.dstPort)) {
+        this.network.emitTrace({
+          deviceId: this.id,
+          deviceName: this.name,
+          protocol: 'tcp',
+          action: 'tcp-syn-ack',
+          srcIp: ipToString(pkt.src),
+          dstIp: ipToString(pkt.dst),
+          reason: `TCP :${seg.dstPort} accepted SYN from ${ipToString(pkt.src)}:${seg.srcPort}`,
+        });
         this.ncTcp.get(seg.dstPort)?.(
           `Connection received from ${ipToString(pkt.src)}:${seg.srcPort}`,
         );
         reply({ syn: true, ack: true });
       } else {
+        this.network.emitTrace({
+          deviceId: this.id,
+          deviceName: this.name,
+          protocol: 'tcp',
+          action: 'tcp-rst',
+          srcIp: ipToString(pkt.src),
+          dstIp: ipToString(pkt.dst),
+          reason: `TCP :${seg.dstPort} closed — sent RST to ${ipToString(pkt.src)}:${seg.srcPort}`,
+        });
         reply({ rst: true, ack: true });
       }
       return;
@@ -1244,6 +1349,19 @@ export abstract class IpDevice extends Device {
   private handleServerTcpData(pkt: Ipv4Packet, seg: TcpSegment): void {
     const app = seg.app!;
     if (app.kind === 'http-request' && this.httpServer?.enabled && seg.dstPort === this.httpServer.port) {
+      const known = app.path === '/' || app.path === '/index.html';
+      const status = known ? 200 : 404;
+      const reason = known ? 'OK' : 'Not Found';
+      const body = known ? this.httpServer.body : '404 Not Found';
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        protocol: 'http',
+        action: known ? 'http-200' : 'http-404',
+        srcIp: ipToString(pkt.src),
+        dstIp: ipToString(pkt.dst),
+        reason: `HTTP GET ${app.path} -> ${status} ${reason}`,
+      });
       this.sendL4(
         pkt.src,
         {
@@ -1254,7 +1372,7 @@ export abstract class IpDevice extends Device {
           ack: true,
           rst: false,
           fin: false,
-          app: { kind: 'http-response', status: 200, reason: 'OK', body: this.httpServer.body },
+          app: { kind: 'http-response', status, reason, body },
         },
         { srcOverride: this.hasIp(pkt.dst) ? pkt.dst : undefined },
       );

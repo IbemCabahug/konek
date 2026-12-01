@@ -2,12 +2,17 @@ import type { IpDevice } from '../engine/ipdevice';
 import { ipToString, prefixToMaskString } from '../engine/ip';
 import { runPingCommand } from './ping-runner';
 import { runTracerouteCommand } from './traceroute-runner';
+import { runDhcpRenew, runHttpCurl, runNslookup } from './service-runners';
 import type { CliMode, CliSession, Running, TermIO } from './types';
 
 const PC_HELP = `Supported PC commands:
-  ipconfig                  Show interface IPv4, mask, MAC, and default gateway
+  ipconfig                  Show interface IPv4, mask, gateway, and DNS server
+  ipconfig /renew           Request an IPv4 lease via simulated DHCP
+  ipconfig /release         Release DHCP lease, gateway, and DNS server
   ping [-c N] [-t TTL] <IP> Send simulated ICMP echo probes
   tracert [-m N] <IP>       Trace hops using incrementing IPv4 TTL probes
+  nslookup <host> [<dns>]   Query local simulated DNS server (A record)
+  curl <url>                Fetch a virtual HTTP resource (http://host[:port]/path)
   arp -a                    Show live simulated ARP cache entries
   help | ?                  Show this command list
 `;
@@ -42,10 +47,15 @@ export class HostCliSession implements CliSession {
         break;
 
       case 'ipconfig':
-        if (args.length > 0) {
-          io.write('% Unsupported ipconfig option (use bare "ipconfig")\n');
-        } else {
+        if (args.length === 0) {
           io.write(this.formatIpconfig());
+        } else if (args.length === 1 && args[0].toLowerCase() === '/renew') {
+          return runDhcpRenew(this.device, (s) => io.write(s), done);
+        } else if (args.length === 1 && args[0].toLowerCase() === '/release') {
+          this.device.releaseDhcp();
+          io.write('Released DHCP configuration.\n');
+        } else {
+          io.write('% Unsupported ipconfig option (use ipconfig, /renew, or /release)\n');
         }
         break;
 
@@ -55,6 +65,13 @@ export class HostCliSession implements CliSession {
       case 'tracert':
       case 'traceroute':
         return runTracerouteCommand(this.device, args, (s) => io.write(s), done);
+
+      case 'nslookup':
+        return runNslookup(this.device, args, (s) => io.write(s), done);
+
+      case 'curl':
+      case 'http':
+        return runHttpCurl(this.device, args, (s) => io.write(s), done);
 
       case 'arp':
         if (args.length === 1 && args[0] === '-a') {
@@ -88,6 +105,9 @@ export class HostCliSession implements CliSession {
       }
       lines.push(
         `  Default Gateway . : ${defRoute && defRoute.via !== null ? ipToString(defRoute.via) : '(none)'}`,
+      );
+      lines.push(
+        `  DNS Server  . . . : ${this.device.nameserver !== null ? ipToString(this.device.nameserver) : '(none)'}`,
       );
     }
     return lines.join('\n') + '\n';

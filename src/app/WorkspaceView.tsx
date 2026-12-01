@@ -358,6 +358,7 @@ function WorkspaceInner({
           <button onClick={() => addDevice('host')}>+ PC</button>
           <button onClick={() => addDevice('switch')}>+ Switch</button>
           <button onClick={() => addDevice('router')}>+ Router</button>
+          <button onClick={() => addDevice('server')}>+ Server</button>
           <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
             {connectMode ? 'Cancel link' : 'Connect'}
           </button>
@@ -425,6 +426,7 @@ function WorkspaceInner({
           <button onClick={() => addDevice('host')}>+ PC</button>
           <button onClick={() => addDevice('switch')}>+ Switch</button>
           <button onClick={() => addDevice('router')}>+ Router</button>
+          <button onClick={() => addDevice('server')}>+ Server</button>
         </div>
       )}
 
