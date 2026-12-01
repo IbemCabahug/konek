@@ -9,6 +9,9 @@ import type {
   Ipv4Packet,
   L4,
   OriginalRef,
+  OspfHelloApp,
+  OspfLinkInfo,
+  OspfLsaApp,
   TcpSegment,
   UdpDatagram,
 } from './types';
@@ -23,9 +26,28 @@ const ARP_RETRY_MS = 500;
 const ARP_MAX_TRIES = 3;
 const FW_LOG_MAX = 80;
 const DNS_TIMEOUT_MS = 2500;
-const RIP_INTERVAL_MS = 10_000;
-const RIP_TIMEOUT_MS = 45_000;
+const RIP_INTERVAL_MS = 4_000;
+const RIP_TIMEOUT_MS = 14_000;
 const RIP_INFINITY = 16;
+const OSPF_HELLO_MS = 2_000;
+const OSPF_DEAD_MS = 8_000;
+const OSPF_LINK_COST = 10;
+const OSPF_UDP_PORT = 89;
+
+export interface OspfNeighbor {
+  routerId: string;
+  ip: U32;
+  ifaceName: string;
+  state: '2-WAY' | 'FULL';
+  lastHeard: number;
+}
+
+interface OspfLsaEntry {
+  routerId: string;
+  seq: number;
+  links: OspfLinkInfo[];
+  learnedAt: number;
+}
 
 export type IcmpEvent =
   | { type: 'reply'; from: U32; seq: number; ttl: number }
@@ -48,7 +70,7 @@ export interface Route {
   prefix: number;
   via: U32 | null;
   ifaceName: string;
-  kind: 'connected' | 'static' | 'rip';
+  kind: 'connected' | 'static' | 'ospf' | 'rip';
   metric?: number;
 }
 
@@ -180,7 +202,15 @@ export abstract class IpDevice extends Device {
   wifiClient: { ssid: string; passphrase: string } = { ssid: 'KONEK-WiFi', passphrase: '' };
   ripEnabled = false;
   private ripRoutes: RipRoute[] = [];
-  private ripScheduled = false;
+  private ripTimer: ScheduledEvent | null = null;
+  ospfEnabled = false;
+  ospfArea = 0;
+  ospfRouterId: string | null = null;
+  ospfNeighbors = new Map<string, OspfNeighbor>();
+  ospfLsdb = new Map<string, OspfLsaEntry>();
+  private ospfRoutes: { dest: U32; prefix: number; via: U32; ifaceName: string; cost: number }[] = [];
+  private ospfSeq = 0;
+  private ospfTimer: ScheduledEvent | null = null;
 
   private pendingArp = new Map<U32, PendingArp>();
   private icmpListeners = new Map<number, (ev: IcmpEvent) => void>();
@@ -200,7 +230,20 @@ export abstract class IpDevice extends Device {
     this.arpTable.clear();
     this.dhcpServer?.leases.clear();
     this.ripRoutes = [];
-    this.ripScheduled = false;
+    if (this.ripTimer) {
+      this.network.scheduler.cancel(this.ripTimer);
+      this.ripTimer = null;
+    }
+    if (this.ripEnabled) this.ripTick();
+
+    this.ospfNeighbors.clear();
+    this.ospfLsdb.clear();
+    this.ospfRoutes = [];
+    if (this.ospfTimer) {
+      this.network.scheduler.cancel(this.ospfTimer);
+      this.ospfTimer = null;
+    }
+    if (this.ospfEnabled) this.ospfTick();
   }
 
   releaseDhcp(ifaceName?: string): void {
@@ -327,6 +370,9 @@ export abstract class IpDevice extends Device {
       }
     }
     rs.push(...this.staticRoutes);
+    for (const r of this.ospfRoutes) {
+      rs.push({ dest: r.dest, prefix: r.prefix, via: r.via, ifaceName: r.ifaceName, kind: 'ospf', metric: r.cost });
+    }
     for (const r of this.freshRipRoutes()) {
       rs.push({ dest: r.dest, prefix: r.prefix, via: r.via, ifaceName: r.ifaceName, kind: 'rip', metric: r.metric });
     }
@@ -341,26 +387,32 @@ export abstract class IpDevice extends Device {
 
   enableRip(on: boolean): void {
     this.ripEnabled = on;
-    if (on && !this.ripScheduled) this.ripTick();
-    if (!on) this.ripRoutes = [];
+    if (this.ripTimer) {
+      this.network.scheduler.cancel(this.ripTimer);
+      this.ripTimer = null;
+    }
+    if (on) {
+      this.ripTick();
+    } else {
+      this.ripRoutes = [];
+    }
   }
 
   private ripTick(): void {
     if (!this.ripEnabled) {
-      this.ripScheduled = false;
+      this.ripTimer = null;
       return;
     }
-    this.ripScheduled = true;
     for (const iface of this.interfaces) {
       if (iface.operationalUp && iface.ip) this.advertiseRip(iface);
     }
-    this.network.scheduler.schedule(RIP_INTERVAL_MS, () => this.ripTick());
+    this.ripTimer = this.network.scheduler.schedule(RIP_INTERVAL_MS, () => this.ripTick());
   }
 
   private advertiseRip(iface: NetInterface): void {
     const entries: { dest: U32; prefix: number; metric: number }[] = [];
     for (const i of this.interfaces) {
-      if (i === iface || !i.up || !i.ip) continue;
+      if (i === iface || !i.operationalUp || !i.ip) continue;
       entries.push({ dest: networkOf(i.ip.addr, i.ip.prefix), prefix: i.ip.prefix, metric: 1 });
     }
     for (const r of this.freshRipRoutes()) {
@@ -368,6 +420,15 @@ export abstract class IpDevice extends Device {
       entries.push({ dest: r.dest, prefix: r.prefix, metric: r.metric });
     }
     if (!entries.length) return;
+    this.network.emitTrace({
+      deviceId: this.id,
+      deviceName: this.name,
+      iface: iface.name,
+      protocol: 'rip',
+      action: 'rip-update',
+      srcIp: ipToString(iface.ip!.addr),
+      reason: `RIPv2 advertised ${entries.length} route(s) on ${iface.name}`,
+    });
     this.sendBroadcastUdp(iface, iface.ip!.addr, 520, 520, { kind: 'rip', routes: entries });
   }
 
@@ -376,7 +437,7 @@ export abstract class IpDevice extends Device {
     for (const e of app.routes) {
       const metric = Math.min(e.metric + 1, RIP_INFINITY);
       const isConnected = this.interfaces.some(
-        (i) => i.up && i.ip && networkOf(i.ip.addr, i.ip.prefix) === e.dest && i.ip.prefix === e.prefix,
+        (i) => i.operationalUp && i.ip && networkOf(i.ip.addr, i.ip.prefix) === e.dest && i.ip.prefix === e.prefix,
       );
       const isStatic = this.staticRoutes.some((r) => r.dest === e.dest && r.prefix === e.prefix);
       if (isConnected || isStatic) continue;
@@ -384,11 +445,29 @@ export abstract class IpDevice extends Device {
       if (metric >= RIP_INFINITY) {
         if (existing && existing.via === from) {
           this.ripRoutes = this.ripRoutes.filter((r) => r !== existing);
+          this.network.emitTrace({
+            deviceId: this.id,
+            deviceName: this.name,
+            iface: iif,
+            protocol: 'rip',
+            action: 'rip-withdraw',
+            srcIp: ipToString(from),
+            reason: `RIPv2 withdrew ${ipToString(e.dest)}/${e.prefix}`,
+          });
         }
         continue;
       }
       if (!existing) {
         this.ripRoutes.push({ dest: e.dest, prefix: e.prefix, via: from, ifaceName: iif, metric, learnedAt: now });
+        this.network.emitTrace({
+          deviceId: this.id,
+          deviceName: this.name,
+          iface: iif,
+          protocol: 'rip',
+          action: 'rip-learn',
+          srcIp: ipToString(from),
+          reason: `RIPv2 learned ${ipToString(e.dest)}/${e.prefix} via ${ipToString(from)} (metric ${metric})`,
+        });
       } else if (existing.via === from || metric < existing.metric) {
         existing.via = from;
         existing.ifaceName = iif;
@@ -398,13 +477,349 @@ export abstract class IpDevice extends Device {
     }
   }
 
+  effectiveOspfRouterId(): string {
+    if (this.ospfRouterId) return this.ospfRouterId;
+    let bestIp: number | null = null;
+    for (const i of this.interfaces) {
+      if (i.ip && (bestIp === null || (i.ip.addr >>> 0) > (bestIp >>> 0))) {
+        bestIp = i.ip.addr;
+      }
+    }
+    return bestIp !== null ? ipToString(bestIp) : this.id;
+  }
+
+  enableOspf(on: boolean, area = 0): void {
+    this.ospfEnabled = on;
+    this.ospfArea = area;
+    if (this.ospfTimer) {
+      this.network.scheduler.cancel(this.ospfTimer);
+      this.ospfTimer = null;
+    }
+    if (on) {
+      this.ospfNeighbors.clear();
+      this.ospfLsdb.clear();
+      this.ospfRoutes = [];
+      this.ospfTick();
+    } else {
+      this.ospfNeighbors.clear();
+      this.ospfLsdb.clear();
+      this.ospfRoutes = [];
+    }
+  }
+
+  onTopologyChange(): void {
+    let ripChanged = false;
+    const nextRip = this.ripRoutes.filter((r) => Boolean(this.getInterface(r.ifaceName)?.operationalUp));
+    if (nextRip.length !== this.ripRoutes.length) {
+      this.ripRoutes = nextRip;
+      ripChanged = true;
+    }
+    if (this.ripEnabled && ripChanged) {
+      if (this.ripTimer) this.network.scheduler.cancel(this.ripTimer);
+      this.ripTimer = this.network.scheduler.schedule(50, () => this.ripTick());
+    }
+
+    let ospfChanged = false;
+    for (const [k, n] of this.ospfNeighbors.entries()) {
+      if (!this.getInterface(n.ifaceName)?.operationalUp) {
+        this.ospfNeighbors.delete(k);
+        ospfChanged = true;
+      }
+    }
+    if (this.ospfEnabled && ospfChanged) {
+      this.originateAndFloodOspfLsa(true);
+      this.recomputeOspfSpf();
+      if (this.ospfTimer) this.network.scheduler.cancel(this.ospfTimer);
+      this.ospfTimer = this.network.scheduler.schedule(50, () => this.ospfTick());
+    }
+  }
+
+  private ospfTick(): void {
+    if (!this.ospfEnabled) {
+      this.ospfTimer = null;
+      return;
+    }
+    const now = this.network.now;
+    let changed = false;
+    for (const [k, n] of this.ospfNeighbors.entries()) {
+      if (!this.getInterface(n.ifaceName)?.operationalUp || now - n.lastHeard >= OSPF_DEAD_MS) {
+        this.ospfNeighbors.delete(k);
+        changed = true;
+      }
+    }
+
+    const selfId = this.effectiveOspfRouterId();
+    const seen = [...this.ospfNeighbors.values()].map((n) => n.routerId);
+    for (const iface of this.interfaces) {
+      if (!iface.operationalUp || !iface.ip) continue;
+      this.sendBroadcastUdp(iface, iface.ip.addr, OSPF_UDP_PORT, OSPF_UDP_PORT, {
+        kind: 'ospf-hello',
+        routerId: selfId,
+        area: this.ospfArea,
+        seenNeighbors: seen,
+      });
+    }
+    this.originateAndFloodOspfLsa(changed);
+    if (changed) this.recomputeOspfSpf();
+    this.ospfTimer = this.network.scheduler.schedule(OSPF_HELLO_MS, () => this.ospfTick());
+  }
+
+  private buildSelfOspfLinks(): OspfLinkInfo[] {
+    const links: OspfLinkInfo[] = [];
+    for (const iface of this.interfaces) {
+      if (!iface.operationalUp || !iface.ip) continue;
+      const netAddr = networkOf(iface.ip.addr, iface.ip.prefix);
+      const ifaceNeighbors = [...this.ospfNeighbors.values()].filter(
+        (n) => n.ifaceName === iface.name && n.state === 'FULL',
+      );
+      if (ifaceNeighbors.length === 0) {
+        links.push({ network: netAddr, prefix: iface.ip.prefix, neighborRouterId: null, cost: OSPF_LINK_COST });
+      } else {
+        for (const n of ifaceNeighbors) {
+          links.push({
+            network: netAddr,
+            prefix: iface.ip.prefix,
+            neighborRouterId: n.routerId,
+            cost: OSPF_LINK_COST,
+          });
+        }
+      }
+    }
+    return links;
+  }
+
+  private originateAndFloodOspfLsa(forceBump = false, exceptIface?: string): void {
+    const selfId = this.effectiveOspfRouterId();
+    const links = this.buildSelfOspfLinks();
+    const existing = this.ospfLsdb.get(selfId);
+    const sig = (ls: OspfLinkInfo[]) =>
+      ls
+        .map((l) => `${l.network}/${l.prefix}:${l.neighborRouterId ?? ''}:${l.cost}`)
+        .sort()
+        .join('|');
+    const linksChanged = !existing || sig(existing.links) !== sig(links);
+    if (!forceBump && !linksChanged) return;
+    this.ospfSeq = Math.max(this.ospfSeq, existing?.seq ?? 0) + 1;
+    const entry: OspfLsaEntry = {
+      routerId: selfId,
+      seq: this.ospfSeq,
+      links,
+      learnedAt: this.network.now,
+    };
+    this.ospfLsdb.set(selfId, entry);
+    const app: OspfLsaApp = {
+      kind: 'ospf-lsa',
+      originRouterId: selfId,
+      area: this.ospfArea,
+      seq: entry.seq,
+      links,
+    };
+    for (const iface of this.interfaces) {
+      if (iface.name === exceptIface || !iface.operationalUp || !iface.ip) continue;
+      this.sendBroadcastUdp(iface, iface.ip.addr, OSPF_UDP_PORT, OSPF_UDP_PORT, app);
+    }
+  }
+
+  private handleOspfHello(app: OspfHelloApp, iif: string, from: U32): void {
+    if (app.area !== this.ospfArea) return;
+    const selfId = this.effectiveOspfRouterId();
+    if (app.routerId === selfId) return;
+    const now = this.network.now;
+    const key = `${iif}|${app.routerId}`;
+    const prev = this.ospfNeighbors.get(key);
+    const nextState: '2-WAY' | 'FULL' =
+      app.seenNeighbors.includes(selfId) || prev !== undefined ? 'FULL' : '2-WAY';
+    const promoted = !prev || (prev.state !== 'FULL' && nextState === 'FULL');
+    this.ospfNeighbors.set(key, {
+      routerId: app.routerId,
+      ip: from,
+      ifaceName: iif,
+      state: nextState,
+      lastHeard: now,
+    });
+
+    if (promoted) {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iif,
+        protocol: 'ospf',
+        action: 'ospf-neighbor',
+        srcIp: ipToString(from),
+        reason: `OSPF neighbor ${app.routerId} (${ipToString(from)}) on ${iif} -> ${nextState}`,
+      });
+      if (nextState === 'FULL') {
+        this.originateAndFloodOspfLsa(true);
+        const iface = this.getInterface(iif);
+        if (iface?.operationalUp && iface.ip) {
+          for (const lsa of this.ospfLsdb.values()) {
+            this.sendBroadcastUdp(iface, iface.ip.addr, OSPF_UDP_PORT, OSPF_UDP_PORT, {
+              kind: 'ospf-lsa',
+              originRouterId: lsa.routerId,
+              area: this.ospfArea,
+              seq: lsa.seq,
+              links: lsa.links,
+            });
+          }
+        }
+        this.recomputeOspfSpf();
+      }
+    }
+  }
+
+  private handleOspfLsa(app: OspfLsaApp, iif: string): void {
+    if (app.area !== this.ospfArea) return;
+    const selfId = this.effectiveOspfRouterId();
+    if (app.originRouterId === selfId) return;
+    const existing = this.ospfLsdb.get(app.originRouterId);
+    if (existing && app.seq <= existing.seq) return;
+    this.ospfLsdb.set(app.originRouterId, {
+      routerId: app.originRouterId,
+      seq: app.seq,
+      links: app.links.map((l) => ({ ...l })),
+      learnedAt: this.network.now,
+    });
+    this.network.emitTrace({
+      deviceId: this.id,
+      deviceName: this.name,
+      iface: iif,
+      protocol: 'ospf',
+      action: 'ospf-lsa',
+      reason: `OSPF LSA from ${app.originRouterId} (seq ${app.seq}, ${app.links.length} links)`,
+    });
+    for (const iface of this.interfaces) {
+      if (iface.name === iif || !iface.operationalUp || !iface.ip) continue;
+      this.sendBroadcastUdp(iface, iface.ip.addr, OSPF_UDP_PORT, OSPF_UDP_PORT, app);
+    }
+    this.recomputeOspfSpf();
+  }
+
+  private recomputeOspfSpf(): void {
+    if (!this.ospfEnabled) {
+      this.ospfRoutes = [];
+      return;
+    }
+    const selfId = this.effectiveOspfRouterId();
+    const selfLinks = this.buildSelfOspfLinks();
+    if (!this.ospfLsdb.has(selfId)) {
+      this.ospfLsdb.set(selfId, { routerId: selfId, seq: this.ospfSeq, links: selfLinks, learnedAt: this.network.now });
+    } else {
+      this.ospfLsdb.get(selfId)!.links = selfLinks;
+    }
+
+    // Build bidirectional router adjacency graph from LSDB
+    const adj = new Map<string, { to: string; cost: number }[]>();
+    for (const [u, uLsa] of this.ospfLsdb.entries()) {
+      const edges: { to: string; cost: number }[] = [];
+      for (const l of uLsa.links) {
+        if (!l.neighborRouterId) continue;
+        const vLsa = this.ospfLsdb.get(l.neighborRouterId);
+        if (!vLsa || !vLsa.links.some((vl) => vl.neighborRouterId === u)) continue;
+        edges.push({ to: l.neighborRouterId, cost: l.cost });
+      }
+      adj.set(u, edges);
+    }
+
+    // Dijkstra shortest path from selfId tracking first-hop routerId
+    const dist = new Map<string, number>([[selfId, 0]]);
+    const firstHop = new Map<string, string>();
+    const visited = new Set<string>();
+    const nodes = [...this.ospfLsdb.keys()];
+    while (visited.size < nodes.length) {
+      let u: string | null = null;
+      let best = Infinity;
+      for (const id of nodes) {
+        if (visited.has(id)) continue;
+        const d = dist.get(id) ?? Infinity;
+        if (d < best) {
+          best = d;
+          u = id;
+        }
+      }
+      if (u === null || best === Infinity) break;
+      visited.add(u);
+      for (const e of adj.get(u) ?? []) {
+        const alt = best + e.cost;
+        if (alt < (dist.get(e.to) ?? Infinity)) {
+          dist.set(e.to, alt);
+          firstHop.set(e.to, u === selfId ? e.to : firstHop.get(u)!);
+        }
+      }
+    }
+
+    const connectedNets = new Set<string>();
+    for (const iface of this.interfaces) {
+      if (iface.operationalUp && iface.ip) {
+        connectedNets.add(`${networkOf(iface.ip.addr, iface.ip.prefix)}/${iface.ip.prefix}`);
+      }
+    }
+
+    const bestByNet = new Map<string, { dest: U32; prefix: number; via: U32; ifaceName: string; cost: number }>();
+    for (const [rId, rCost] of dist.entries()) {
+      if (rId === selfId) continue;
+      const fhId = firstHop.get(rId);
+      if (!fhId) continue;
+      const nh = [...this.ospfNeighbors.values()].find(
+        (n) => n.routerId === fhId && this.getInterface(n.ifaceName)?.operationalUp,
+      );
+      if (!nh) continue;
+      const lsa = this.ospfLsdb.get(rId);
+      if (!lsa) continue;
+      for (const l of lsa.links) {
+        const key = `${l.network}/${l.prefix}`;
+        if (connectedNets.has(key)) continue;
+        const totalCost = rCost + l.cost;
+        const prev = bestByNet.get(key);
+        if (!prev || totalCost < prev.cost) {
+          bestByNet.set(key, {
+            dest: l.network,
+            prefix: l.prefix,
+            via: nh.ip,
+            ifaceName: nh.ifaceName,
+            cost: totalCost,
+          });
+        }
+      }
+    }
+
+    const nextRoutes = [...bestByNet.values()];
+    const sig = (rs: typeof nextRoutes) =>
+      rs.map((r) => `${r.dest}/${r.prefix}:${r.via}:${r.ifaceName}:${r.cost}`).sort().join('|');
+    if (sig(nextRoutes) !== sig(this.ospfRoutes)) {
+      this.ospfRoutes = nextRoutes;
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        protocol: 'ospf',
+        action: 'ospf-spf',
+        reason: `OSPF SPF installed ${nextRoutes.length} Area ${this.ospfArea} route(s)`,
+      });
+    } else {
+      this.ospfRoutes = nextRoutes;
+    }
+  }
+
   lookupRoute(dst: U32): Route | null {
+    const adOf = (kind: Route['kind']) =>
+      kind === 'connected' ? 0 : kind === 'static' ? 1 : kind === 'ospf' ? 110 : 120;
     let best: Route | null = null;
     for (const r of this.routes()) {
       if (networkOf(dst, r.prefix) !== r.dest) continue;
       const iface = this.getInterface(r.ifaceName);
       if (!iface || !iface.operationalUp) continue;
-      if (!best || r.prefix > best.prefix) best = r;
+      if (!best) {
+        best = r;
+        continue;
+      }
+      if (r.prefix > best.prefix) {
+        best = r;
+      } else if (r.prefix === best.prefix) {
+        const rAd = adOf(r.kind);
+        const bAd = adOf(best.kind);
+        if (rAd < bAd || (rAd === bAd && (r.metric ?? 0) < (best.metric ?? 0))) {
+          best = r;
+        }
+      }
     }
     return best;
   }
@@ -569,7 +984,8 @@ export abstract class IpDevice extends Device {
       this.services.udp.has(port) ||
       this.ncUdp.has(port) ||
       (port === 53 && this.dnsServer?.enabled === true) ||
-      (port === 520 && this.ripEnabled)
+      (port === 520 && this.ripEnabled) ||
+      (port === OSPF_UDP_PORT && this.ospfEnabled)
     );
   }
 
@@ -881,6 +1297,11 @@ export abstract class IpDevice extends Device {
     }
     if (l4.app.kind === 'rip' && l4.dstPort === 520 && this.ripEnabled) {
       this.handleRip(l4.app, iif, pkt.src);
+      return;
+    }
+    if (l4.dstPort === OSPF_UDP_PORT && this.ospfEnabled) {
+      if (l4.app.kind === 'ospf-hello') this.handleOspfHello(l4.app, iif, pkt.src);
+      else if (l4.app.kind === 'ospf-lsa') this.handleOspfLsa(l4.app, iif);
     }
   }
 

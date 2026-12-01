@@ -279,7 +279,7 @@ export const COURSE_MODULES: CourseModule[] = [
     title: 'Module 4: Wireless, Dynamic Routing & Security',
     subtitle: '802.11 Wi-Fi AP association alongside upcoming dynamic routing, security, and IPv6 labs.',
     status: 'available',
-    badge: '1 Hands-On Lab',
+    badge: '3 Hands-On Labs',
     lessons: [
       {
         id: '4.1',
@@ -300,6 +300,44 @@ export const COURSE_MODULES: CourseModule[] = [
           { cmd: 'show wireless', note: 'View AP radio, SSID, and client status on AP CLI' },
         ],
         labId: 'L12',
+      },
+      {
+        id: '4.2',
+        code: '4.2',
+        title: 'Dynamic Routing with RIPv2',
+        durationMin: 4,
+        mode: 'learning',
+        summary: 'Replace manual static routes by enabling RIPv2 so routers advertise and learn subnets automatically.',
+        keyPoints: [
+          'RIPv2 uses hop count (Administrative Distance 120) and advertises directly connected plus learned remote subnets.',
+          'Connected and static routes take precedence over RIPv2 for the same prefix length.',
+          'Split horizon omits routes back out the interface they were learned from to prevent distance-vector loops.',
+        ],
+        commands: [
+          { cmd: 'R1(config)# router rip', note: 'Enable RIPv2 on R1' },
+          { cmd: 'R1# show ip protocols', note: 'Confirm RIPv2 active state and route count' },
+          { cmd: 'R1# show ip route', note: 'Verify learned [R] routes with metric [120/2]' },
+        ],
+        labId: 'L13',
+      },
+      {
+        id: '4.3',
+        code: '4.3',
+        title: 'Single-Area OSPF & Automatic Failover',
+        durationMin: 5,
+        mode: 'learning',
+        summary: 'Form OSPF Area 0 adjacencies across a redundant triangle and watch SPF reconverge on link failure.',
+        keyPoints: [
+          'OSPF routers exchange Hellos and Link-State Advertisements (LSAs) within Area 0 to build a shared topology map.',
+          'Dijkstra Shortest Path First (SPF) selects the lowest total link-cost path (AD 110, beats RIP AD 120).',
+          'When a transit link fails, updated LSAs flood across surviving links and SPF automatically reroutes traffic.',
+        ],
+        commands: [
+          { cmd: 'R1(config)# router ospf 1', note: 'Enable Single-Area OSPF on R1' },
+          { cmd: 'R1# show ip ospf neighbor', note: 'Verify FULL adjacencies to neighbors' },
+          { cmd: 'R1# show ip route', note: 'Inspect [O] routes installed by SPF' },
+        ],
+        labId: 'L14',
       },
     ],
   },

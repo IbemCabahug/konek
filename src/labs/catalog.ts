@@ -16,6 +16,8 @@ interface TopoDeviceDef {
   httpServer?: { enabled: boolean; port: number; body: string };
   wifiAp?: { ssid: string; security: 'open' | 'wpa2'; passphrase: string; channel: number; enabled: boolean };
   wifiClient?: { ssid: string; passphrase: string };
+  ripEnabled?: boolean;
+  ospf?: { enabled: boolean; area?: number; routerId?: string };
 }
 
 interface TopoLinkDef {
@@ -554,6 +556,75 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'AP1:wlan1-H1:wlan0', a: { device: 'AP1', port: 'wlan1' }, b: { device: 'H1', port: 'wlan0' } },
     ],
   },
+  OSPF_TRI: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 20,
+        y: 230,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: '192.168.10.1',
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 40,
+        y: 120,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.10.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '10.0.12.1', prefix: 30, adminUp: true },
+          { id: 'g0/2', ipv4: '10.0.13.1', prefix: 30, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'R2',
+        kind: 'router',
+        x: 165,
+        y: 30,
+        ports: [
+          { id: 'g0/0', ipv4: '10.0.12.2', prefix: 30, adminUp: true },
+          { id: 'g0/1', ipv4: '10.0.23.1', prefix: 30, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        ospf: { enabled: true, area: 0, routerId: '2.2.2.2' },
+      },
+      {
+        id: 'R3',
+        kind: 'router',
+        x: 290,
+        y: 120,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.20.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '10.0.23.2', prefix: 30, adminUp: true },
+          { id: 'g0/2', ipv4: '10.0.13.2', prefix: 30, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        ospf: { enabled: true, area: 0, routerId: '3.3.3.3' },
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 310,
+        y: 230,
+        ports: [{ id: 'eth0', ipv4: '192.168.20.20', prefix: 24, adminUp: true }],
+        gateway: '192.168.20.1',
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-R1:g0/0', a: { device: 'H1', port: 'eth0' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-R2:g0/0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'R2', port: 'g0/0' } },
+      { id: 'R2:g0/1-R3:g0/1', a: { device: 'R2', port: 'g0/1' }, b: { device: 'R3', port: 'g0/1' } },
+      { id: 'R1:g0/2-R3:g0/2', a: { device: 'R1', port: 'g0/2' }, b: { device: 'R3', port: 'g0/2' } },
+      { id: 'R3:g0/0-H2:eth0', a: { device: 'R3', port: 'g0/0' }, b: { device: 'H2', port: 'eth0' } },
+    ],
+  },
 };
 
 export const MVP_LABS: LabDefinition[] = [
@@ -838,6 +909,51 @@ export const M4_LABS: LabDefinition[] = [
     ],
     explanation: 'An Access Point bridges associated 802.11 wireless clients directly into the wired Ethernet LAN broadcast domain.',
   },
+  {
+    id: 'L13',
+    mode: 'learning',
+    base: 'C',
+    title: 'Dynamic routing with RIPv2',
+    objectives: [
+      'Enable RIPv2 on R1 and R2 (`router rip` in config mode or toggle Enable RIPv2 in Configure).',
+      'Inspect `show ip route` on R1 and R2 to verify learned `[R]` routes.',
+      'Verify bidirectional ping between H1 (192.168.10.10) and H2 (192.168.20.20).',
+    ],
+    hints: [
+      'On R1 and R2 CLI: `enable` -> `conf t` -> `router rip`.',
+      'Or use the Dynamic Routing card inside Configure on both routers.',
+    ],
+    checks: [
+      { check: 'dynamicRoute', device: 'R1', protocol: 'rip', network: '192.168.20.0', prefix: 24 },
+      { check: 'dynamicRoute', device: 'R2', protocol: 'rip', network: '192.168.10.0', prefix: 24 },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+      { check: 'ping', source: 'H2', destination: 'H1', success: true },
+    ],
+    explanation: 'RIPv2 automatically exchanges directly connected and learned routes every periodic update so routers converge without static entries.',
+  },
+  {
+    id: 'L14',
+    mode: 'learning',
+    base: 'OSPF_TRI',
+    title: 'Single-area OSPF & automatic failover',
+    objectives: [
+      'R2 and R3 already run OSPF Area 0. Enable OSPF on R1 (`router ospf 1` or Configure -> Enable OSPF).',
+      'Confirm R1 forms 2 FULL OSPF neighbors (`show ip ospf neighbor`) and learns 192.168.20.0/24 via lowest cost.',
+      'Verify bidirectional ping between H1 and H2 (bonus: unplug R1:g0/2 and watch traffic reroute via R2).',
+    ],
+    hints: [
+      'On R1 CLI: `enable` -> `conf t` -> `router ospf 1`, then inspect `show ip ospf neighbor` and `show ip route`.',
+      'In a redundant triangle, disconnecting direct link R1:g0/2-R3:g0/2 triggers new LSAs and SPF reroutes via R2 automatically.',
+    ],
+    checks: [
+      { check: 'ospfNeighbors', device: 'R1', minCount: 2 },
+      { check: 'dynamicRoute', device: 'R1', protocol: 'ospf', network: '192.168.20.0', prefix: 24 },
+      { check: 'dynamicRoute', device: 'R3', protocol: 'ospf', network: '192.168.10.0', prefix: 24 },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+      { check: 'ping', source: 'H2', destination: 'H1', success: true },
+    ],
+    explanation: 'OSPF builds a complete link-state topology map per area and runs Dijkstra SPF to choose shortest paths and reconverge on failures.',
+  },
 ];
 
 export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS, ...M4_LABS];
@@ -909,6 +1025,9 @@ export function buildBaseTopology(key: BaseTopologyKey): {
     if (dev instanceof IpDevice) {
       if (d.gateway) dev.addRoute(0, 0, ip(d.gateway));
       for (const r of d.routes) dev.addRoute(ip(r.network), r.prefix, ip(r.via));
+      if (d.ospf?.routerId) dev.ospfRouterId = d.ospf.routerId;
+      if (d.ripEnabled) dev.enableRip(true);
+      if (d.ospf?.enabled) dev.enableOspf(true, d.ospf.area ?? 0);
     }
   }
 
@@ -967,6 +1086,11 @@ export function buildLabNetwork(labId: string): {
       break;
     }
     case 'L08': {
+      (network.devices.get('R2') as IpDevice).delRoute(ip('192.168.10.0'), 24);
+      break;
+    }
+    case 'L13': {
+      (network.devices.get('R1') as IpDevice).delRoute(ip('192.168.20.0'), 24);
       (network.devices.get('R2') as IpDevice).delRoute(ip('192.168.10.0'), 24);
       break;
     }

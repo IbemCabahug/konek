@@ -23,10 +23,12 @@ function findByIdOrName(net: Network, idOrName: string) {
 }
 
 function convergeIfStp(net: Network): void {
-  const hasStp = [...net.devices.values()].some(
-    (d) => d instanceof SwitchDevice && d.stpEnabled,
+  const hasControlPlane = [...net.devices.values()].some(
+    (d) =>
+      (d instanceof SwitchDevice && d.stpEnabled) ||
+      (d instanceof IpDevice && (d.ripEnabled || d.ospfEnabled)),
   );
-  if (hasStp) {
+  if (hasControlPlane) {
     net.scheduler.advanceTo(net.scheduler.now + 10_000);
   }
 }
@@ -169,6 +171,10 @@ function checkLabel(c: LabCheck): string {
       return `HTTP GET ${c.url} -> ${c.expectedStatus}`;
     case 'wifiAssociated':
       return `${c.client} associated to ${c.ap} (${c.ssid})`;
+    case 'dynamicRoute':
+      return `${c.device} learns ${c.network}/${c.prefix} via ${c.protocol.toUpperCase()}`;
+    case 'ospfNeighbors':
+      return `${c.device} has >= ${c.minCount} FULL OSPF neighbor(s)`;
   }
 }
 
@@ -428,6 +434,40 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass,
           detail: ap.ssid !== c.ssid ? `AP SSID is "${ap.ssid}" (expected "${c.ssid}")` : st.reason,
+        };
+      }
+      case 'dynamicRoute': {
+        const clone = restoreNetwork(serializeNetwork(net, {})).network;
+        clone.resetDynamicState();
+        convergeIfStp(clone);
+        const dev = findByIdOrName(clone, c.device);
+        if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
+        const netNum = parseIp(c.network);
+        if (netNum === null) return { index, label, pass: false, detail: 'invalid network' };
+        const match = dev.routes().find(
+          (r) => r.kind === c.protocol && r.dest === networkOf(netNum, c.prefix) && r.prefix === c.prefix,
+        );
+        return {
+          index,
+          label,
+          pass: Boolean(match),
+          detail: match
+            ? `via ${match.via !== null ? ipToString(match.via) : '?'} (${match.ifaceName})`
+            : `no ${c.protocol.toUpperCase()} route for ${c.network}/${c.prefix}`,
+        };
+      }
+      case 'ospfNeighbors': {
+        const clone = restoreNetwork(serializeNetwork(net, {})).network;
+        clone.resetDynamicState();
+        convergeIfStp(clone);
+        const dev = findByIdOrName(clone, c.device);
+        if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
+        const fullCount = [...dev.ospfNeighbors.values()].filter((n) => n.state === 'FULL').length;
+        return {
+          index,
+          label,
+          pass: fullCount >= c.minCount,
+          detail: `${fullCount} FULL neighbor(s)`,
         };
       }
     }

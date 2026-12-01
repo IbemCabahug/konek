@@ -50,6 +50,7 @@ export interface SavedDevice {
   dnsServer?: { enabled: boolean; records: [string, string][] };
   httpServer?: { enabled: boolean; port: number; body: string };
   ripEnabled?: boolean;
+  ospf?: { enabled: boolean; area: number; routerId?: string | null };
   vlans?: Record<string, number>;
   trunks?: Record<string, SavedTrunk>;
   createdVlans?: number[];
@@ -128,6 +129,13 @@ export function serializeNetwork(
         saved.httpServer = { ...ipd.httpServer };
       }
       if (ipd.ripEnabled) saved.ripEnabled = true;
+      if (ipd.ospfEnabled || ipd.ospfRouterId !== null) {
+        saved.ospf = {
+          enabled: ipd.ospfEnabled,
+          area: ipd.ospfArea,
+          ...(ipd.ospfRouterId !== null ? { routerId: ipd.ospfRouterId } : {}),
+        };
+      }
       if (ipd.kind === 'host') {
         saved.wifiClient = { ...ipd.wifiClient };
       }
@@ -276,6 +284,10 @@ export function restoreNetwork(data: SaveFile): {
         d.dnsServer = { enabled: sd.dnsServer.enabled, records };
       }
       if (sd.httpServer) d.httpServer = { ...sd.httpServer };
+      if (sd.ospf) {
+        if (typeof sd.ospf.area === 'number') d.ospfArea = sd.ospf.area;
+        if (typeof sd.ospf.routerId === 'string') d.ospfRouterId = sd.ospf.routerId;
+      }
       if (sd.wifiClient && typeof sd.wifiClient.ssid === 'string') {
         d.wifiClient = {
           ssid: sd.wifiClient.ssid,
@@ -357,9 +369,10 @@ export function restoreNetwork(data: SaveFile): {
   }
 
   for (const sd of data.devices) {
-    if (!sd.ripEnabled) continue;
     const d = net.devices.get(sd.id);
-    if (d instanceof IpDevice) d.enableRip(true);
+    if (!(d instanceof IpDevice)) continue;
+    if (sd.ripEnabled) d.enableRip(true);
+    if (sd.ospf?.enabled) d.enableOspf(true, sd.ospf.area ?? 0);
   }
 
   return { network: net, positions };

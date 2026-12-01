@@ -177,6 +177,22 @@ export class IosCliSession implements CliSession {
       io.write(this.formatIpRoute(this.device));
       return;
     }
+    if (sub === 'ip protocols') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% show ip protocols is only supported on Layer 3 devices\n');
+        return;
+      }
+      io.write(this.formatIpProtocols(this.device));
+      return;
+    }
+    if (sub === 'ip ospf neighbor') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% show ip ospf neighbor is only supported on routers\n');
+        return;
+      }
+      io.write(this.formatOspfNeighbors(this.device));
+      return;
+    }
     if (sub === 'running-config') {
       io.write(this.renderRunningConfig());
       return;
@@ -328,6 +344,41 @@ export class IosCliSession implements CliSession {
         return;
       }
       this.handleIpRoute(args.slice(2), true, io);
+      return;
+    }
+    if (cmd === 'router' && (args[0] === 'rip' || args[0] === 'ospf')) {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% Dynamic routing is only supported on routers\n');
+        return;
+      }
+      if (args[0] === 'rip') {
+        this.device.enableRip(true);
+        return;
+      }
+      this.device.enableOspf(true, 0);
+      return;
+    }
+    if (cmd === 'no' && args[0] === 'router' && (args[1] === 'rip' || args[1] === 'ospf')) {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% Dynamic routing is only supported on routers\n');
+        return;
+      }
+      if (args[1] === 'rip') this.device.enableRip(false);
+      else this.device.enableOspf(false);
+      return;
+    }
+    if (cmd === 'ospf' && args[0] === 'router-id' && args.length === 2) {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% OSPF is only supported on routers\n');
+        return;
+      }
+      const rid = parseIp(args[1]);
+      if (rid === null) {
+        io.write(`% Invalid router-id "${args[1]}"\n`);
+        return;
+      }
+      this.device.ospfRouterId = ipToString(rid);
+      if (this.device.ospfEnabled) this.device.enableOspf(true, this.device.ospfArea);
       return;
     }
 
@@ -522,11 +573,47 @@ export class IosCliSession implements CliSession {
       const dest = `${ipToString(r.dest)}/${r.prefix}`;
       if (r.kind === 'connected') {
         lines.push(`C    ${dest} is directly connected, ${r.ifaceName}`);
+      } else if (r.kind === 'ospf') {
+        lines.push(
+          `O    ${dest} [110/${r.metric ?? 10}] via ${r.via !== null ? ipToString(r.via) : '?'}, ${r.ifaceName}`,
+        );
+      } else if (r.kind === 'rip') {
+        lines.push(
+          `R    ${dest} [120/${r.metric ?? 1}] via ${r.via !== null ? ipToString(r.via) : '?'}, ${r.ifaceName}`,
+        );
       } else {
         const code = r.prefix === 0 ? 'S*' : 'S';
         const via = r.via !== null ? `via ${ipToString(r.via)}, ` : '';
         lines.push(`${code}    ${dest} ${via}${r.ifaceName}`);
       }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  private formatIpProtocols(dev: IpDevice): string {
+    const lines: string[] = [];
+    if (dev.ripEnabled) {
+      lines.push('Routing Protocol is "rip v2"');
+      lines.push(`  Learned RIP routes: ${dev.routes().filter((r) => r.kind === 'rip').length}`);
+    }
+    if (dev.ospfEnabled) {
+      lines.push(`Routing Protocol is "ospf 1" (Area ${dev.ospfArea})`);
+      lines.push(`  Router ID: ${dev.effectiveOspfRouterId()}`);
+      lines.push(`  Neighbors: ${dev.ospfNeighbors.size}`);
+      lines.push(`  Learned OSPF routes: ${dev.routes().filter((r) => r.kind === 'ospf').length}`);
+    }
+    if (lines.length === 0) return 'No dynamic routing protocols enabled.\n';
+    return lines.join('\n') + '\n';
+  }
+
+  private formatOspfNeighbors(dev: IpDevice): string {
+    if (!dev.ospfEnabled) return 'OSPF is not enabled.\n';
+    if (dev.ospfNeighbors.size === 0) return 'No OSPF neighbors discovered.\n';
+    const lines = ['Neighbor ID     State    Address         Interface'];
+    for (const n of dev.ospfNeighbors.values()) {
+      lines.push(
+        `${n.routerId.padEnd(16)}${n.state.padEnd(9)}${ipToString(n.ip).padEnd(16)}${n.ifaceName}`,
+      );
     }
     return lines.join('\n') + '\n';
   }
@@ -657,6 +744,15 @@ export class IosCliSession implements CliSession {
         }
       }
       if (this.device.staticRoutes.length) lines.push('!');
+      if (this.device.ripEnabled) {
+        lines.push('router rip');
+        lines.push('!');
+      }
+      if (this.device.ospfEnabled) {
+        lines.push('router ospf 1');
+        if (this.device.ospfRouterId) lines.push(` ospf router-id ${this.device.ospfRouterId}`);
+        lines.push('!');
+      }
     }
     lines.push('end');
     return lines.join('\n') + '\n';
@@ -686,6 +782,8 @@ export class IosCliSession implements CliSession {
               '  configure terminal | conf t\n' +
               '  show ip interface brief\n' +
               '  show ip route\n' +
+              '  show ip protocols\n' +
+              '  show ip ospf neighbor\n' +
               '  show running-config\n' +
               '  ping [-c N] [-t TTL] <IPv4>\n' +
               '  traceroute [-m N] <IPv4>\n' +
@@ -706,6 +804,9 @@ export class IosCliSession implements CliSession {
               '  no interface <port.vlan>\n' +
               '  ip route <network> <mask> <next-hop>\n' +
               '  no ip route <network> <mask> [<next-hop>]\n' +
+              '  router rip | no router rip\n' +
+              '  router ospf [1] | no router ospf\n' +
+              '  ospf router-id <IPv4>\n' +
               '  exit | end | ?\n';
       case 'config-if':
         return isSw

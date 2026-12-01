@@ -9,6 +9,8 @@ export type TraceProtocol =
   | 'dns'
   | 'tcp'
   | 'http'
+  | 'rip'
+  | 'ospf'
   | 'sim';
 
 export interface TraceEvent {

@@ -1007,7 +1007,47 @@ export function InspectorPanel({
 
       {ipDev && isRouter && (
         <div className="card">
-          <strong>Static routes</strong>
+          <strong>Dynamic Routing (RIPv2 &amp; OSPF)</strong>
+          <div className="row">
+            <button
+              className={ipDev.ripEnabled ? 'active' : ''}
+              onClick={() => {
+                ipDev.enableRip(!ipDev.ripEnabled);
+                onStateChanged();
+              }}
+            >
+              {ipDev.ripEnabled ? 'RIPv2 Enabled' : 'Enable RIPv2'}
+            </button>
+            <button
+              className={ipDev.ospfEnabled ? 'active' : ''}
+              onClick={() => {
+                ipDev.enableOspf(!ipDev.ospfEnabled, 0);
+                onStateChanged();
+              }}
+            >
+              {ipDev.ospfEnabled ? 'OSPF Enabled (Area 0)' : 'Enable OSPF (Area 0)'}
+            </button>
+          </div>
+          {ipDev.ospfEnabled && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className="muted mono">Router ID: {ipDev.effectiveOspfRouterId()}</span>
+              {ipDev.ospfNeighbors.size === 0 ? (
+                <span className="muted">Waiting for OSPF neighbors…</span>
+              ) : (
+                [...ipDev.ospfNeighbors.values()].map((n) => (
+                  <div key={`${n.ifaceName}-${n.routerId}`} className="mono">
+                    Neighbor {n.routerId} ({n.state}) via {ipToString(n.ip)} on {n.ifaceName}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {ipDev && isRouter && (
+        <div className="card">
+          <strong>Routing table &amp; Static routes</strong>
           <div className="row">
             <input
               type="text"
@@ -1025,25 +1065,30 @@ export function InspectorPanel({
             />
             <button onClick={addStaticRoute}>Add route</button>
           </div>
-          {ipDev.routes().map((r, idx) => (
-            <div key={idx} className="row" style={{ justifyContent: 'space-between' }}>
-              <span className="mono">
-                {r.kind === 'connected' ? 'C' : 'S'} {ipToString(r.dest)}/{r.prefix}{' '}
-                {r.via !== null ? `via ${ipToString(r.via)}` : `dev ${r.ifaceName}`}
-              </span>
-              {r.kind === 'static' && (
-                <button
-                  style={{ minHeight: 34, padding: '2px 8px', fontSize: 12 }}
-                  onClick={() => {
-                    ipDev.delRoute(r.dest, r.prefix);
-                    onStateChanged();
-                  }}
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-          ))}
+          {ipDev.routes().map((r, idx) => {
+            const code =
+              r.kind === 'connected' ? 'C' : r.kind === 'ospf' ? 'O' : r.kind === 'rip' ? 'R' : 'S';
+            return (
+              <div key={idx} className="row" style={{ justifyContent: 'space-between' }}>
+                <span className="mono">
+                  {code} {ipToString(r.dest)}/{r.prefix}{' '}
+                  {r.via !== null ? `via ${ipToString(r.via)} (${r.ifaceName})` : `dev ${r.ifaceName}`}
+                  {r.metric !== undefined ? ` [${r.metric}]` : ''}
+                </span>
+                {r.kind === 'static' && (
+                  <button
+                    style={{ minHeight: 34, padding: '2px 8px', fontSize: 12 }}
+                    onClick={() => {
+                      ipDev.delRoute(r.dest, r.prefix);
+                      onStateChanged();
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 

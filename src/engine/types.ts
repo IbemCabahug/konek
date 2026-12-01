@@ -110,7 +110,37 @@ export interface RipApp {
   routes: { dest: U32; prefix: number; metric: number }[];
 }
 
-export type AppData = DhcpApp | DnsQueryApp | DnsAnswerApp | HttpRequestApp | HttpResponseApp | RipApp;
+export interface OspfLinkInfo {
+  network: U32;
+  prefix: number;
+  neighborRouterId: string | null;
+  cost: number;
+}
+
+export interface OspfHelloApp {
+  kind: 'ospf-hello';
+  routerId: string;
+  area: number;
+  seenNeighbors: string[];
+}
+
+export interface OspfLsaApp {
+  kind: 'ospf-lsa';
+  originRouterId: string;
+  area: number;
+  seq: number;
+  links: OspfLinkInfo[];
+}
+
+export type AppData =
+  | DhcpApp
+  | DnsQueryApp
+  | DnsAnswerApp
+  | HttpRequestApp
+  | HttpResponseApp
+  | RipApp
+  | OspfHelloApp
+  | OspfLsaApp;
 
 export interface TcpSegment {
   kind: 'tcp';

@@ -214,6 +214,9 @@ export class Network {
       if (dev instanceof SwitchDevice && dev.stpEnabled) {
         dev.onTopologyChange();
       }
+      if (dev instanceof IpDevice && (dev.ripEnabled || dev.ospfEnabled)) {
+        dev.onTopologyChange();
+      }
     }
   }
 

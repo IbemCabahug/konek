@@ -9,7 +9,8 @@ export type BaseTopologyKey =
   | 'STP_RING'
   | 'SVC_DHCP'
   | 'SVC_WEB'
-  | 'WIFI_LAN';
+  | 'WIFI_LAN'
+  | 'OSPF_TRI';
 
 export type LabCheck =
   | {
@@ -114,6 +115,18 @@ export type LabCheck =
       client: string;
       ap: string;
       ssid: string;
+    }
+  | {
+      check: 'dynamicRoute';
+      device: string;
+      protocol: 'rip' | 'ospf';
+      network: string;
+      prefix: number;
+    }
+  | {
+      check: 'ospfNeighbors';
+      device: string;
+      minCount: number;
     };
 
 export interface LabDefinition {
