@@ -1,0 +1,341 @@
+{
+  "schemaVersion": 1,
+  "labs": [
+    {
+      "id": "L01",
+      "mode": "learning",
+      "base": "A",
+      "title": "Your first LAN",
+      "initialChanges": [
+        {
+          "op": "setIPv4",
+          "device": "H1",
+          "port": "eth0",
+          "address": null,
+          "prefix": null
+        },
+        {
+          "op": "setIPv4",
+          "device": "H2",
+          "port": "eth0",
+          "address": null,
+          "prefix": null
+        },
+        {
+          "op": "disconnect",
+          "link": "S1:p2-H2:eth0"
+        }
+      ],
+      "objectives": [
+        "Reconnect H2 to the switch.",
+        "Set H1 to 192.168.10.10/24 and H2 to 192.168.10.20/24.",
+        "Ping H2 from H1 and inspect the cold-cache ARP exchange."
+      ],
+      "hints": [
+        "Use /24 (255.255.255.0) on both hosts.",
+        "Check the cable and address before checking ARP."
+      ],
+      "checks": [
+        {
+          "check": "interfaceIPv4",
+          "device": "H1",
+          "port": "eth0",
+          "address": "192.168.10.10",
+          "prefix": 24
+        },
+        {
+          "check": "interfaceIPv4",
+          "device": "H2",
+          "port": "eth0",
+          "address": "192.168.10.20",
+          "prefix": 24
+        },
+        {
+          "check": "linkPresent",
+          "link": {
+            "id": "S1:p2-H2:eth0",
+            "a": {
+              "device": "S1",
+              "port": "p2"
+            },
+            "b": {
+              "device": "H2",
+              "port": "eth0"
+            }
+          }
+        },
+        {
+          "check": "ping",
+          "source": "H1",
+          "destination": "H2",
+          "success": true
+        },
+        {
+          "check": "coldArpExchange",
+          "source": "H1",
+          "destination": "H2"
+        }
+      ],
+      "explanation": "Same-subnet hosts resolve peer MAC addresses and exchange ICMP without a router."
+    },
+    {
+      "id": "L02",
+      "mode": "troubleshooting",
+      "base": "A",
+      "title": "The unreachable neighbor",
+      "initialChanges": [
+        {
+          "op": "setIPv4",
+          "device": "H2",
+          "port": "eth0",
+          "address": "192.168.20.20",
+          "prefix": 24
+        }
+      ],
+      "objectives": [
+        "Inspect both IP configurations.",
+        "Restore H2 to 192.168.10.20/24.",
+        "Verify both ping directions."
+      ],
+      "hints": [
+        "Neither host has a gateway.",
+        "Compare the network portion of each address."
+      ],
+      "checks": [
+        {
+          "check": "interfaceIPv4",
+          "device": "H2",
+          "port": "eth0",
+          "address": "192.168.10.20",
+          "prefix": 24
+        },
+        {
+          "check": "ping",
+          "source": "H1",
+          "destination": "H2",
+          "success": true
+        },
+        {
+          "check": "ping",
+          "source": "H2",
+          "destination": "H1",
+          "success": true
+        }
+      ],
+      "explanation": "The original hosts were on different IPv4 networks with no route between them."
+    },
+    {
+      "id": "L03",
+      "mode": "learning",
+      "base": "B",
+      "title": "Connect two LANs",
+      "initialChanges": [
+        {
+          "op": "setIPv4",
+          "device": "R1",
+          "port": "g0/0",
+          "address": null,
+          "prefix": null
+        },
+        {
+          "op": "setIPv4",
+          "device": "R1",
+          "port": "g0/1",
+          "address": null,
+          "prefix": null
+        },
+        {
+          "op": "setGateway",
+          "device": "H1",
+          "address": null
+        },
+        {
+          "op": "setGateway",
+          "device": "H2",
+          "address": null
+        },
+        {
+          "op": "setAdmin",
+          "device": "R1",
+          "port": "g0/0",
+          "up": false
+        },
+        {
+          "op": "setAdmin",
+          "device": "R1",
+          "port": "g0/1",
+          "up": false
+        }
+      ],
+      "objectives": [
+        "Configure R1 LAN interfaces to 192.168.10.1/24 and 192.168.20.1/24.",
+        "Enable both interfaces and set the host gateways.",
+        "Verify both directions."
+      ],
+      "hints": [
+        "Each host gateway is the router address on its own LAN.",
+        "Directly connected networks do not need static routes."
+      ],
+      "checks": [
+        {
+          "check": "interfaceIPv4",
+          "device": "R1",
+          "port": "g0/0",
+          "address": "192.168.10.1",
+          "prefix": 24
+        },
+        {
+          "check": "interfaceIPv4",
+          "device": "R1",
+          "port": "g0/1",
+          "address": "192.168.20.1",
+          "prefix": 24
+        },
+        {
+          "check": "interfaceUp",
+          "device": "R1",
+          "port": "g0/0"
+        },
+        {
+          "check": "interfaceUp",
+          "device": "R1",
+          "port": "g0/1"
+        },
+        {
+          "check": "gateway",
+          "device": "H1",
+          "address": "192.168.10.1"
+        },
+        {
+          "check": "gateway",
+          "device": "H2",
+          "address": "192.168.20.1"
+        },
+        {
+          "check": "ping",
+          "source": "H1",
+          "destination": "H2",
+          "success": true
+        },
+        {
+          "check": "ping",
+          "source": "H2",
+          "destination": "H1",
+          "success": true
+        }
+      ],
+      "explanation": "A router forwards between connected networks; each host uses its local gateway."
+    },
+    {
+      "id": "L04",
+      "mode": "learning",
+      "base": "C",
+      "title": "Static routes in both directions",
+      "initialChanges": [
+        {
+          "op": "removeRoute",
+          "device": "R1",
+          "network": "192.168.20.0",
+          "prefix": 24,
+          "via": "10.0.0.2"
+        },
+        {
+          "op": "removeRoute",
+          "device": "R2",
+          "network": "192.168.10.0",
+          "prefix": 24,
+          "via": "10.0.0.1"
+        }
+      ],
+      "objectives": [
+        "Inspect routing tables.",
+        "Add R1 route to 192.168.20.0/24 via 10.0.0.2.",
+        "Add R2 route to 192.168.10.0/24 via 10.0.0.1.",
+        "Verify both directions."
+      ],
+      "hints": [
+        "The transit subnet is 10.0.0.0/30.",
+        "An echo reply needs its own route back."
+      ],
+      "checks": [
+        {
+          "check": "routePresent",
+          "device": "R1",
+          "network": "192.168.20.0",
+          "prefix": 24,
+          "via": "10.0.0.2"
+        },
+        {
+          "check": "routePresent",
+          "device": "R2",
+          "network": "192.168.10.0",
+          "prefix": 24,
+          "via": "10.0.0.1"
+        },
+        {
+          "check": "ping",
+          "source": "H1",
+          "destination": "H2",
+          "success": true
+        },
+        {
+          "check": "ping",
+          "source": "H2",
+          "destination": "H1",
+          "success": true
+        }
+      ],
+      "explanation": "Static routes must cover both the request and reply paths."
+    },
+    {
+      "id": "L05",
+      "mode": "troubleshooting",
+      "base": "B",
+      "title": "The disabled router port",
+      "initialChanges": [
+        {
+          "op": "setAdmin",
+          "device": "R1",
+          "port": "g0/1",
+          "up": false
+        }
+      ],
+      "objectives": [
+        "Inspect interface states and the packet trace.",
+        "Restore R1 g0/1 without changing valid addressing.",
+        "Verify both directions."
+      ],
+      "hints": [
+        "A cable can be attached while an interface is disabled.",
+        "Check administrative and operational status."
+      ],
+      "checks": [
+        {
+          "check": "interfaceUp",
+          "device": "R1",
+          "port": "g0/1"
+        },
+        {
+          "check": "interfaceIPv4",
+          "device": "R1",
+          "port": "g0/1",
+          "address": "192.168.20.1",
+          "prefix": 24
+        },
+        {
+          "check": "ping",
+          "source": "H1",
+          "destination": "H2",
+          "success": true
+        },
+        {
+          "check": "ping",
+          "source": "H2",
+          "destination": "H1",
+          "success": true
+        }
+      ],
+      "explanation": "The disabled router port prevented forwarding to the second LAN."
+    }
+  ]
+}

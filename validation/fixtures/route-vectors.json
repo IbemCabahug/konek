@@ -1,0 +1,47 @@
+{
+  "routes": [
+    {
+      "network": "0.0.0.0",
+      "prefix": 0,
+      "via": "10.0.0.1"
+    },
+    {
+      "network": "172.16.0.0",
+      "prefix": 16,
+      "via": "10.0.0.2"
+    },
+    {
+      "network": "172.16.5.0",
+      "prefix": 24,
+      "via": "10.0.0.3"
+    },
+    {
+      "network": "172.16.5.9",
+      "prefix": 32,
+      "via": "10.0.0.4"
+    }
+  ],
+  "vectors": [
+    {
+      "destination": "172.16.5.9",
+      "expectedVia": "10.0.0.4"
+    },
+    {
+      "destination": "172.16.5.10",
+      "expectedVia": "10.0.0.3"
+    },
+    {
+      "destination": "172.16.9.1",
+      "expectedVia": "10.0.0.2"
+    },
+    {
+      "destination": "203.0.113.1",
+      "expectedVia": "10.0.0.1"
+    },
+    {
+      "destination": "255.255.255.255",
+      "expectedVia": "10.0.0.1"
+    }
+  ],
+  "note": "Pure route lookup only; all next hops assumed usable, no forwarding/broadcast assertion."
+}

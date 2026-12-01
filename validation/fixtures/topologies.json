@@ -1,0 +1,514 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Neutral fixtures, not upstream or production save format",
+  "topologies": {
+    "A": {
+      "devices": [
+        {
+          "id": "H1",
+          "type": "pc",
+          "position": {
+            "x": 30,
+            "y": 160
+          },
+          "ports": [
+            {
+              "id": "eth0",
+              "ipv4": "192.168.10.10",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:01:01"
+            }
+          ],
+          "gateway": null,
+          "routes": []
+        },
+        {
+          "id": "S1",
+          "type": "switch",
+          "position": {
+            "x": 160,
+            "y": 80
+          },
+          "ports": [
+            {
+              "id": "p1",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:01"
+            },
+            {
+              "id": "p2",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:02"
+            },
+            {
+              "id": "p3",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:03"
+            }
+          ],
+          "gateway": null,
+          "routes": []
+        },
+        {
+          "id": "H2",
+          "type": "pc",
+          "position": {
+            "x": 290,
+            "y": 160
+          },
+          "ports": [
+            {
+              "id": "eth0",
+              "ipv4": "192.168.10.20",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:03:01"
+            }
+          ],
+          "gateway": null,
+          "routes": []
+        }
+      ],
+      "links": [
+        {
+          "id": "H1:eth0-S1:p1",
+          "a": {
+            "device": "H1",
+            "port": "eth0"
+          },
+          "b": {
+            "device": "S1",
+            "port": "p1"
+          }
+        },
+        {
+          "id": "S1:p2-H2:eth0",
+          "a": {
+            "device": "S1",
+            "port": "p2"
+          },
+          "b": {
+            "device": "H2",
+            "port": "eth0"
+          }
+        }
+      ]
+    },
+    "B": {
+      "devices": [
+        {
+          "id": "H1",
+          "type": "pc",
+          "position": {
+            "x": 30,
+            "y": 230
+          },
+          "ports": [
+            {
+              "id": "eth0",
+              "ipv4": "192.168.10.10",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:01:01"
+            }
+          ],
+          "gateway": "192.168.10.1",
+          "routes": []
+        },
+        {
+          "id": "S1",
+          "type": "switch",
+          "position": {
+            "x": 30,
+            "y": 140
+          },
+          "ports": [
+            {
+              "id": "p1",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:01"
+            },
+            {
+              "id": "p2",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:02"
+            },
+            {
+              "id": "p3",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:03"
+            }
+          ],
+          "gateway": null,
+          "routes": []
+        },
+        {
+          "id": "R1",
+          "type": "router",
+          "position": {
+            "x": 160,
+            "y": 50
+          },
+          "ports": [
+            {
+              "id": "g0/0",
+              "ipv4": "192.168.10.1",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:03:01"
+            },
+            {
+              "id": "g0/1",
+              "ipv4": "192.168.20.1",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:03:02"
+            }
+          ],
+          "gateway": null,
+          "routes": []
+        },
+        {
+          "id": "S2",
+          "type": "switch",
+          "position": {
+            "x": 290,
+            "y": 140
+          },
+          "ports": [
+            {
+              "id": "p1",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:04:01"
+            },
+            {
+              "id": "p2",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:04:02"
+            },
+            {
+              "id": "p3",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:04:03"
+            }
+          ],
+          "gateway": null,
+          "routes": []
+        },
+        {
+          "id": "H2",
+          "type": "pc",
+          "position": {
+            "x": 290,
+            "y": 230
+          },
+          "ports": [
+            {
+              "id": "eth0",
+              "ipv4": "192.168.20.20",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:05:01"
+            }
+          ],
+          "gateway": "192.168.20.1",
+          "routes": []
+        }
+      ],
+      "links": [
+        {
+          "id": "H1:eth0-S1:p1",
+          "a": {
+            "device": "H1",
+            "port": "eth0"
+          },
+          "b": {
+            "device": "S1",
+            "port": "p1"
+          }
+        },
+        {
+          "id": "S1:p2-R1:g0/0",
+          "a": {
+            "device": "S1",
+            "port": "p2"
+          },
+          "b": {
+            "device": "R1",
+            "port": "g0/0"
+          }
+        },
+        {
+          "id": "R1:g0/1-S2:p1",
+          "a": {
+            "device": "R1",
+            "port": "g0/1"
+          },
+          "b": {
+            "device": "S2",
+            "port": "p1"
+          }
+        },
+        {
+          "id": "S2:p2-H2:eth0",
+          "a": {
+            "device": "S2",
+            "port": "p2"
+          },
+          "b": {
+            "device": "H2",
+            "port": "eth0"
+          }
+        }
+      ]
+    },
+    "C": {
+      "devices": [
+        {
+          "id": "H1",
+          "type": "pc",
+          "position": {
+            "x": 30,
+            "y": 230
+          },
+          "ports": [
+            {
+              "id": "eth0",
+              "ipv4": "192.168.10.10",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:01:01"
+            }
+          ],
+          "gateway": "192.168.10.1",
+          "routes": []
+        },
+        {
+          "id": "S1",
+          "type": "switch",
+          "position": {
+            "x": 30,
+            "y": 140
+          },
+          "ports": [
+            {
+              "id": "p1",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:01"
+            },
+            {
+              "id": "p2",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:02"
+            },
+            {
+              "id": "p3",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:02:03"
+            }
+          ],
+          "gateway": null,
+          "routes": []
+        },
+        {
+          "id": "R1",
+          "type": "router",
+          "position": {
+            "x": 100,
+            "y": 50
+          },
+          "ports": [
+            {
+              "id": "g0/0",
+              "ipv4": "192.168.10.1",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:03:01"
+            },
+            {
+              "id": "g0/1",
+              "ipv4": "10.0.0.1",
+              "prefix": 30,
+              "adminUp": true,
+              "mac": "02:00:00:00:03:02"
+            }
+          ],
+          "gateway": null,
+          "routes": [
+            {
+              "network": "192.168.20.0",
+              "prefix": 24,
+              "via": "10.0.0.2"
+            }
+          ]
+        },
+        {
+          "id": "S2",
+          "type": "switch",
+          "position": {
+            "x": 290,
+            "y": 140
+          },
+          "ports": [
+            {
+              "id": "p1",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:04:01"
+            },
+            {
+              "id": "p2",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:04:02"
+            },
+            {
+              "id": "p3",
+              "ipv4": null,
+              "prefix": null,
+              "adminUp": true,
+              "mac": "02:00:00:00:04:03"
+            }
+          ],
+          "gateway": null,
+          "routes": []
+        },
+        {
+          "id": "H2",
+          "type": "pc",
+          "position": {
+            "x": 290,
+            "y": 230
+          },
+          "ports": [
+            {
+              "id": "eth0",
+              "ipv4": "192.168.20.20",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:05:01"
+            }
+          ],
+          "gateway": "192.168.20.1",
+          "routes": []
+        },
+        {
+          "id": "R2",
+          "type": "router",
+          "position": {
+            "x": 230,
+            "y": 50
+          },
+          "ports": [
+            {
+              "id": "g0/0",
+              "ipv4": "10.0.0.2",
+              "prefix": 30,
+              "adminUp": true,
+              "mac": "02:00:00:00:06:01"
+            },
+            {
+              "id": "g0/1",
+              "ipv4": "192.168.20.1",
+              "prefix": 24,
+              "adminUp": true,
+              "mac": "02:00:00:00:06:02"
+            }
+          ],
+          "gateway": null,
+          "routes": [
+            {
+              "network": "192.168.10.0",
+              "prefix": 24,
+              "via": "10.0.0.1"
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "id": "H1:eth0-S1:p1",
+          "a": {
+            "device": "H1",
+            "port": "eth0"
+          },
+          "b": {
+            "device": "S1",
+            "port": "p1"
+          }
+        },
+        {
+          "id": "S1:p2-R1:g0/0",
+          "a": {
+            "device": "S1",
+            "port": "p2"
+          },
+          "b": {
+            "device": "R1",
+            "port": "g0/0"
+          }
+        },
+        {
+          "id": "R1:g0/1-R2:g0/0",
+          "a": {
+            "device": "R1",
+            "port": "g0/1"
+          },
+          "b": {
+            "device": "R2",
+            "port": "g0/0"
+          }
+        },
+        {
+          "id": "R2:g0/1-S2:p1",
+          "a": {
+            "device": "R2",
+            "port": "g0/1"
+          },
+          "b": {
+            "device": "S2",
+            "port": "p1"
+          }
+        },
+        {
+          "id": "S2:p2-H2:eth0",
+          "a": {
+            "device": "S2",
+            "port": "p2"
+          },
+          "b": {
+            "device": "H2",
+            "port": "eth0"
+          }
+        }
+      ]
+    }
+  }
+}

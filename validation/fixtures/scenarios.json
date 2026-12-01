@@ -1,0 +1,267 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "S01",
+      "base": "A",
+      "initialChanges": [],
+      "actions": [
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        }
+      ],
+      "expected": [
+        "echo success",
+        "cold ARP request/reply",
+        "MAC learning"
+      ]
+    },
+    {
+      "id": "S02",
+      "base": "A",
+      "initialChanges": [],
+      "actions": [
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        },
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        }
+      ],
+      "expected": [
+        "both succeed",
+        "second probe within cache lifetime avoids redundant ARP"
+      ]
+    },
+    {
+      "id": "S03",
+      "base": "A",
+      "initialChanges": [
+        {
+          "op": "setIPv4",
+          "device": "H2",
+          "port": "eth0",
+          "address": "192.168.20.20",
+          "prefix": 24
+        }
+      ],
+      "actions": [
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        }
+      ],
+      "expected": [
+        "no echo success",
+        "no gateway",
+        "no ordinary ARP for off-link destination"
+      ]
+    },
+    {
+      "id": "S04",
+      "base": "A",
+      "initialChanges": [
+        {
+          "op": "disconnect",
+          "link": "S1:p2-H2:eth0"
+        }
+      ],
+      "actions": [
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        },
+        {
+          "op": "connect",
+          "link": {
+            "id": "S1:p2-H2:eth0",
+            "a": {
+              "device": "S1",
+              "port": "p2"
+            },
+            "b": {
+              "device": "H2",
+              "port": "eth0"
+            }
+          }
+        },
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        }
+      ],
+      "expected": [
+        "first fails",
+        "second succeeds"
+      ]
+    },
+    {
+      "id": "S05",
+      "base": "B",
+      "initialChanges": [],
+      "actions": [
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        }
+      ],
+      "expected": [
+        "echo success",
+        "gateway ARP",
+        "L2 header changes and TTL decrement at router"
+      ]
+    },
+    {
+      "id": "S06",
+      "base": "C",
+      "initialChanges": [
+        {
+          "op": "removeRoute",
+          "device": "R2",
+          "network": "192.168.10.0",
+          "prefix": 24,
+          "via": "10.0.0.1"
+        }
+      ],
+      "actions": [
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        },
+        {
+          "op": "addRoute",
+          "device": "R2",
+          "network": "192.168.10.0",
+          "prefix": 24,
+          "via": "10.0.0.1"
+        },
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        }
+      ],
+      "expected": [
+        "first fails on return path",
+        "second succeeds"
+      ]
+    },
+    {
+      "id": "S07",
+      "base": "A",
+      "initialChanges": [],
+      "actions": [],
+      "expected": [
+        "add third host on S1 p3 with 192.168.10.30/24 and unique MAC",
+        "broadcast and unknown unicast flood eligible ports; learned unicast not sent to H3"
+      ]
+    },
+    {
+      "id": "S08",
+      "base": "B",
+      "initialChanges": [
+        {
+          "op": "setAdmin",
+          "device": "R1",
+          "port": "g0/1",
+          "up": false
+        }
+      ],
+      "actions": [
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        },
+        {
+          "op": "setAdmin",
+          "device": "R1",
+          "port": "g0/1",
+          "up": true
+        },
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2"
+        }
+      ],
+      "expected": [
+        "first fails",
+        "second succeeds"
+      ]
+    },
+    {
+      "id": "S09",
+      "base": null,
+      "initialChanges": [],
+      "actions": [],
+      "expected": [
+        "longest prefix match; see route-vectors.json"
+      ]
+    },
+    {
+      "id": "S10",
+      "base": "B",
+      "initialChanges": [],
+      "actions": [
+        {
+          "op": "ping",
+          "source": "H1",
+          "destination": "H2",
+          "ttl": 1
+        }
+      ],
+      "expected": [
+        "no echo success",
+        "TTL exhausted at R1; time exceeded if supported"
+      ]
+    },
+    {
+      "id": "S11",
+      "base": "A",
+      "initialChanges": [],
+      "actions": [],
+      "expected": [
+        "invalid IPv4 and noncontiguous mask and wrong CLI mode rejected atomically"
+      ]
+    },
+    {
+      "id": "S12",
+      "base": null,
+      "initialChanges": [],
+      "actions": [],
+      "expected": [
+        "two-switch L2 cycle rejected or bounded until STP; no artificial Ethernet TTL"
+      ]
+    },
+    {
+      "id": "S13",
+      "base": "A",
+      "initialChanges": [],
+      "actions": [],
+      "expected": [
+        "replay identical event ordering; pause freezes virtual clock; step documented"
+      ]
+    },
+    {
+      "id": "S14",
+      "base": "B",
+      "initialChanges": [],
+      "actions": [],
+      "expected": [
+        "save/reopen preserves config and positions; ping succeeds; invalid JSON leaves project unchanged"
+      ]
+    }
+  ]
+}

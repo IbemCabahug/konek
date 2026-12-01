@@ -1,0 +1,13 @@
+Read NEON_HANDOFF.md and MASTER_PLAN.md.
+
+Continue our existing KONEK project using the organized local documentation, research references, technical specifications and validated fixtures.
+
+Do not restart research or planning. Follow the handoff's reading order and execute Milestone M0 only.
+
+Focus on actual source-code validation, engine testing, licensing, architecture selection and the smallest working offline Android proof of concept.
+
+Prioritize simplicity, development speed, networking accuracy and low resource consumption without sacrificing approved features.
+
+Use local documentation before conducting web research. Record actual evidence and unresolved blockers. Stop for my approval before proceeding to M1.
+
+Proceed.

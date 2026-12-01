@@ -1,0 +1,184 @@
+TAP version 13
+# Subtest: Topology A: IDs, addresses, links, routes
+ok 1 - Topology A: IDs, addresses, links, routes
+  ---
+  duration_ms: 1.532976
+  type: 'test'
+  ...
+# Subtest: Topology B: IDs, addresses, links, routes
+ok 2 - Topology B: IDs, addresses, links, routes
+  ---
+  duration_ms: 0.418259
+  type: 'test'
+  ...
+# Subtest: Topology C: IDs, addresses, links, routes
+ok 3 - Topology C: IDs, addresses, links, routes
+  ---
+  duration_ms: 0.180592
+  type: 'test'
+  ...
+# Subtest: L01: fixture, changes and grader references
+ok 4 - L01: fixture, changes and grader references
+  ---
+  duration_ms: 0.471369
+  type: 'test'
+  ...
+# Subtest: L02: fixture, changes and grader references
+ok 5 - L02: fixture, changes and grader references
+  ---
+  duration_ms: 0.261744
+  type: 'test'
+  ...
+# Subtest: L03: fixture, changes and grader references
+ok 6 - L03: fixture, changes and grader references
+  ---
+  duration_ms: 0.344558
+  type: 'test'
+  ...
+# Subtest: L04: fixture, changes and grader references
+ok 7 - L04: fixture, changes and grader references
+  ---
+  duration_ms: 0.900054
+  type: 'test'
+  ...
+# Subtest: L05: fixture, changes and grader references
+ok 8 - L05: fixture, changes and grader references
+  ---
+  duration_ms: 0.217588
+  type: 'test'
+  ...
+# Subtest: S01: scenario contract
+ok 9 - S01: scenario contract
+  ---
+  duration_ms: 0.402355
+  type: 'test'
+  ...
+# Subtest: S02: scenario contract
+ok 10 - S02: scenario contract
+  ---
+  duration_ms: 0.324147
+  type: 'test'
+  ...
+# Subtest: S03: scenario contract
+ok 11 - S03: scenario contract
+  ---
+  duration_ms: 0.160301
+  type: 'test'
+  ...
+# Subtest: S04: scenario contract
+ok 12 - S04: scenario contract
+  ---
+  duration_ms: 0.123345
+  type: 'test'
+  ...
+# Subtest: S05: scenario contract
+ok 13 - S05: scenario contract
+  ---
+  duration_ms: 0.102394
+  type: 'test'
+  ...
+# Subtest: S06: scenario contract
+ok 14 - S06: scenario contract
+  ---
+  duration_ms: 0.331088
+  type: 'test'
+  ...
+# Subtest: S07: scenario contract
+ok 15 - S07: scenario contract
+  ---
+  duration_ms: 0.071678
+  type: 'test'
+  ...
+# Subtest: S08: scenario contract
+ok 16 - S08: scenario contract
+  ---
+  duration_ms: 0.271398
+  type: 'test'
+  ...
+# Subtest: S09: scenario contract
+ok 17 - S09: scenario contract
+  ---
+  duration_ms: 0.037346
+  type: 'test'
+  ...
+# Subtest: S10: scenario contract
+ok 18 - S10: scenario contract
+  ---
+  duration_ms: 0.110116
+  type: 'test'
+  ...
+# Subtest: S11: scenario contract
+ok 19 - S11: scenario contract
+  ---
+  duration_ms: 0.052168
+  type: 'test'
+  ...
+# Subtest: S12: scenario contract
+ok 20 - S12: scenario contract
+  ---
+  duration_ms: 0.081763
+  type: 'test'
+  ...
+# Subtest: S13: scenario contract
+ok 21 - S13: scenario contract
+  ---
+  duration_ms: 0.051417
+  type: 'test'
+  ...
+# Subtest: S14: scenario contract
+ok 22 - S14: scenario contract
+  ---
+  duration_ms: 0.056105
+  type: 'test'
+  ...
+# Subtest: Lab mode balance and unique scenario IDs
+ok 23 - Lab mode balance and unique scenario IDs
+  ---
+  duration_ms: 0.094723
+  type: 'test'
+  ...
+# Subtest: Independent prefix lookup: 172.16.5.9
+ok 24 - Independent prefix lookup: 172.16.5.9
+  ---
+  duration_ms: 0.901817
+  type: 'test'
+  ...
+# Subtest: Independent prefix lookup: 172.16.5.10
+ok 25 - Independent prefix lookup: 172.16.5.10
+  ---
+  duration_ms: 0.057717
+  type: 'test'
+  ...
+# Subtest: Independent prefix lookup: 172.16.9.1
+ok 26 - Independent prefix lookup: 172.16.9.1
+  ---
+  duration_ms: 0.051798
+  type: 'test'
+  ...
+# Subtest: Independent prefix lookup: 203.0.113.1
+ok 27 - Independent prefix lookup: 203.0.113.1
+  ---
+  duration_ms: 0.04006
+  type: 'test'
+  ...
+# Subtest: Independent prefix lookup: 255.255.255.255
+ok 28 - Independent prefix lookup: 255.255.255.255
+  ---
+  duration_ms: 0.036165
+  type: 'test'
+  ...
+# Subtest: Negative controls: malformed IP, duplicate link, unknown device
+ok 29 - Negative controls: malformed IP, duplicate link, unknown device
+  ---
+  duration_ms: 7.475614
+  type: 'test'
+  ...
+1..29
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 97.351796
