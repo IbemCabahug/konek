@@ -1,6 +1,7 @@
 export * from './types';
 export * from './trace';
 export * from './ip';
+export * from './ipv6';
 export * from './scheduler';
 export * from './device';
 export * from './conntrack';

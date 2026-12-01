@@ -4,6 +4,7 @@ import { IpDevice } from './ipdevice';
 import { ApDevice, SwitchDevice, isValidStpPriority, isValidVlanId } from './switch';
 import type { DeviceKind } from './device';
 import { cidrToString, ipToString, networkOf, parseCidr, parseIp } from './ip';
+import { ipv6CidrToString, ipv6NetworkOf, ipv6ToString, parseIpv6, parseIpv6Cidr } from './ipv6';
 import { firewallFromJSON, firewallToJSON, type FirewallJSON } from './firewall';
 
 const MAX_IMPORT_BYTES = 1_048_576; // 1 MB safety cap
@@ -12,6 +13,7 @@ const VALID_KINDS = new Set<DeviceKind>(['host', 'switch', 'router', 'firewall',
 export interface SavedIface {
   name: string;
   ip: string | null;
+  ipv6?: string | null;
   up: boolean;
   vlanId?: number | null;
 }
@@ -36,6 +38,8 @@ export interface SavedDevice {
   forwarding: boolean;
   ifaces: SavedIface[];
   routes: SavedRoute[];
+  ipv6UnicastRouting?: boolean;
+  ipv6Routes?: SavedRoute[];
   startupConfig?: string | null;
   services?: { tcp: number[]; udp: number[] };
   firewall?: FirewallJSON;
@@ -93,6 +97,7 @@ export function serializeNetwork(
       ifaces: d.interfaces.map((i) => ({
         name: i.name,
         ip: i.ip ? cidrToString(i.ip.addr, i.ip.prefix) : null,
+        ...(i.ipv6 ? { ipv6: ipv6CidrToString(i.ipv6.addr, i.ipv6.prefix) } : {}),
         up: i.up,
         ...(i.parent !== null ? { vlanId: i.vlanId } : {}),
       })),
@@ -101,6 +106,16 @@ export function serializeNetwork(
         via: r.via !== null ? ipToString(r.via) : null,
         dev: r.ifaceName,
       })),
+      ...(ipd?.ipv6UnicastRouting ? { ipv6UnicastRouting: true } : {}),
+      ...(ipd && ipd.ipv6StaticRoutes.length
+        ? {
+            ipv6Routes: ipd.ipv6StaticRoutes.map((r) => ({
+              dest: ipv6CidrToString(r.dest, r.prefix),
+              via: r.via !== null ? ipv6ToString(r.via) : null,
+              dev: r.ifaceName,
+            })),
+          }
+        : {}),
       ...(d.startupConfig !== null ? { startupConfig: d.startupConfig } : {}),
     };
     if (ipd) {
@@ -248,6 +263,11 @@ export function restoreNetwork(data: SaveFile): {
         if (!cidr) throw new Error(`Invalid CIDR "${si.ip}" on ${sd.id}:${si.name}`);
         iface.ip = cidr;
       }
+      if (typeof si.ipv6 === 'string') {
+        const cidr6 = parseIpv6Cidr(si.ipv6);
+        if (!cidr6) throw new Error(`Invalid IPv6 CIDR "${si.ipv6}" on ${sd.id}:${si.name}`);
+        iface.ipv6 = cidr6;
+      }
     }
 
     if (d instanceof IpDevice) {
@@ -307,6 +327,23 @@ export function restoreNetwork(data: SaveFile): {
           ifaceName: sr.dev,
           kind: 'static',
         });
+      }
+      if (sd.ipv6UnicastRouting) d.ipv6UnicastRouting = true;
+      if (Array.isArray(sd.ipv6Routes)) {
+        for (const sr6 of sd.ipv6Routes) {
+          const dest6 = parseIpv6Cidr(sr6.dest);
+          const via6 = sr6.via !== null ? parseIpv6(sr6.via) : null;
+          if (!dest6 || (sr6.via !== null && via6 === null) || !d.getInterface(sr6.dev)) {
+            throw new Error(`Invalid IPv6 route on ${sd.id}`);
+          }
+          d.ipv6StaticRoutes.push({
+            dest: ipv6NetworkOf(dest6.addr, dest6.prefix),
+            prefix: dest6.prefix,
+            via: via6,
+            ifaceName: sr6.dev,
+            kind: 'static',
+          });
+        }
       }
     }
 

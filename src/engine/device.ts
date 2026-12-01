@@ -1,6 +1,7 @@
 import type { Network } from './network';
 import type { EthernetFrame } from './types';
 import type { U32 } from './ip';
+import type { U128 } from './ipv6';
 
 export type DeviceKind = 'host' | 'switch' | 'router' | 'firewall' | 'server' | 'ap';
 export type LinkMedium = 'ethernet' | 'wifi';
@@ -9,6 +10,7 @@ export class NetInterface {
   link: Link | null = null;
   up = true;
   ip: { addr: U32; prefix: number } | null = null;
+  ipv6: { addr: U128; prefix: number } | null = null;
   parent: NetInterface | null = null;
   vlanId: number | null = null;
 

@@ -1,4 +1,4 @@
-import { ApDevice, IpDevice, Network, SwitchDevice, createDevice, parseIp } from '../engine';
+import { ApDevice, IpDevice, Network, SwitchDevice, createDevice, parseIp, parseIpv6 } from '../engine';
 import type { BaseTopologyKey, LabDefinition } from './types';
 
 interface TopoDeviceDef {
@@ -6,7 +6,14 @@ interface TopoDeviceDef {
   kind: 'host' | 'switch' | 'router' | 'firewall' | 'server' | 'ap';
   x: number;
   y: number;
-  ports: { id: string; ipv4: string | null; prefix: number | null; adminUp: boolean }[];
+  ports: {
+    id: string;
+    ipv4: string | null;
+    prefix: number | null;
+    ipv6?: string | null;
+    ipv6Prefix?: number | null;
+    adminUp: boolean;
+  }[];
   gateway: string | null;
   routes: { network: string; prefix: number; via: string }[];
   stp?: { enabled: boolean; priority: number };
@@ -18,6 +25,8 @@ interface TopoDeviceDef {
   wifiClient?: { ssid: string; passphrase: string };
   ripEnabled?: boolean;
   ospf?: { enabled: boolean; area?: number; routerId?: string };
+  ipv6Gateway?: string | null;
+  ipv6UnicastRouting?: boolean;
 }
 
 interface TopoLinkDef {
@@ -716,6 +725,79 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'ISP:g0/1-SRV1:eth0', a: { device: 'ISP', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
     ],
   },
+  IPV6_DUAL: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 30,
+        y: 120,
+        ports: [
+          {
+            id: 'eth0',
+            ipv4: '192.168.10.10',
+            prefix: 24,
+            ipv6: '2001:db8:1::10',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+        ],
+        gateway: '192.168.10.1',
+        ipv6Gateway: '2001:db8:1::1',
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 165,
+        y: 120,
+        ports: [
+          {
+            id: 'g0/0',
+            ipv4: '192.168.10.1',
+            prefix: 24,
+            ipv6: '2001:db8:1::1',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+          {
+            id: 'g0/1',
+            ipv4: '192.168.20.1',
+            prefix: 24,
+            ipv6: '2001:db8:2::1',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+        ],
+        gateway: null,
+        routes: [],
+        ipv6UnicastRouting: false,
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 300,
+        y: 120,
+        ports: [
+          {
+            id: 'eth0',
+            ipv4: '192.168.20.20',
+            prefix: 24,
+            ipv6: '2001:db8:2::20',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+        ],
+        gateway: '192.168.20.1',
+        ipv6Gateway: '2001:db8:2::1',
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-R1:g0/0', a: { device: 'H1', port: 'eth0' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-H2:eth0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'H2', port: 'eth0' } },
+    ],
+  },
 };
 
 export const MVP_LABS: LabDefinition[] = [
@@ -1087,6 +1169,28 @@ export const M4_LABS: LabDefinition[] = [
     ],
     explanation: 'Overload NAT/PAT translates private inside source addresses onto the router public WAN interface IP so upstream routers return replies.',
   },
+  {
+    id: 'L17',
+    mode: 'learning',
+    base: 'IPV6_DUAL',
+    title: 'Dual-stack IPv6, NDP & ICMPv6 routing',
+    objectives: [
+      'Enable IPv6 unicast routing on R1 (`ipv6 unicast-routing` or Configure -> Enable IPv6 Routing).',
+      'Assign H2 eth0 global IPv6 address `2001:db8:2::20/64` and IPv6 default gateway `2001:db8:2::1`.',
+      'Verify bidirectional IPv6 ping (`ping 2001:db8:2::20`) and inspect NDP Neighbor Solicitation / Advertisement traces.',
+    ],
+    hints: [
+      'In R1 CLI: `enable` -> `conf t` -> `ipv6 unicast-routing`.',
+      'Select H2 Configure -> eth0 IPv6 `2001:db8:2::20/64` -> Apply IPv6, and set IPv6 Default Gateway to `2001:db8:2::1`.',
+    ],
+    checks: [
+      { check: 'ipv6RoutingEnabled', device: 'R1' },
+      { check: 'ping6', source: 'H1', destination: 'H2', success: true },
+      { check: 'ping6', source: 'H2', destination: 'H1', success: true },
+      { check: 'ndpExchange', source: 'H1', destination: 'H2' },
+    ],
+    explanation: 'IPv6 replaces ARP with ICMPv6 Neighbor Discovery (NS/NA) and requires explicit ipv6 unicast-routing on routers to forward between prefixes.',
+  },
 ];
 
 export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS, ...M4_LABS];
@@ -1140,6 +1244,10 @@ export function buildBaseTopology(key: BaseTopologyKey): {
       if (p.ipv4 && p.prefix !== null && dev instanceof IpDevice) {
         dev.setIp(p.id, ip(p.ipv4), p.prefix);
       }
+      if (p.ipv6 && dev instanceof IpDevice) {
+        const v6 = parseIpv6(p.ipv6);
+        if (v6 !== null) dev.setIpv6(p.id, v6, p.ipv6Prefix ?? 64);
+      }
     }
   }
 
@@ -1158,6 +1266,11 @@ export function buildBaseTopology(key: BaseTopologyKey): {
     if (dev instanceof IpDevice) {
       if (d.gateway) dev.addRoute(0, 0, ip(d.gateway));
       for (const r of d.routes) dev.addRoute(ip(r.network), r.prefix, ip(r.via));
+      if (d.ipv6UnicastRouting) dev.ipv6UnicastRouting = true;
+      if (d.ipv6Gateway) {
+        const gw6 = parseIpv6(d.ipv6Gateway);
+        if (gw6 !== null) dev.addIpv6Route(0n, 0, gw6);
+      }
       if (d.ospf?.routerId) dev.ospfRouterId = d.ospf.routerId;
       if (d.ripEnabled) dev.enableRip(true);
       if (d.ospf?.enabled) dev.enableOspf(true, d.ospf.area ?? 0);
@@ -1225,6 +1338,12 @@ export function buildLabNetwork(labId: string): {
     case 'L13': {
       (network.devices.get('R1') as IpDevice).delRoute(ip('192.168.20.0'), 24);
       (network.devices.get('R2') as IpDevice).delRoute(ip('192.168.10.0'), 24);
+      break;
+    }
+    case 'L17': {
+      const h2 = network.devices.get('H2') as IpDevice;
+      h2.setIpv6('eth0', null);
+      h2.delIpv6Route(0n, 0);
       break;
     }
   }

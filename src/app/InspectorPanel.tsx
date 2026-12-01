@@ -6,12 +6,16 @@ import {
   cidrToString,
   filterRuleText,
   ipToString,
+  ipv6CidrToString,
+  ipv6ToString,
   isValidHostAddress,
   isValidVlanId,
   natRuleText,
   networkOf,
   parseCidr,
   parseIp,
+  parseIpv6,
+  parseIpv6Cidr,
   parseMask,
   type Device,
   type WifiSecurity,
@@ -57,7 +61,9 @@ export function InspectorPanel({
 }: InspectorPanelProps) {
   const [nameDraft, setNameDraft] = useState('');
   const [ipDrafts, setIpDrafts] = useState<Record<string, string>>({});
+  const [ipv6Drafts, setIpv6Drafts] = useState<Record<string, string>>({});
   const [gwDraft, setGwDraft] = useState('');
+  const [gw6Draft, setGw6Draft] = useState('');
   const [dnsClientDraft, setDnsClientDraft] = useState('');
   const [dhcpMsg, setDhcpMsg] = useState<string | null>(null);
 
@@ -104,10 +110,13 @@ export function InspectorPanel({
     if (!device) return;
     setNameDraft(device.name);
     const drafts: Record<string, string> = {};
+    const drafts6: Record<string, string> = {};
     for (const iface of device.interfaces) {
       drafts[iface.name] = iface.ip ? cidrToString(iface.ip.addr, iface.ip.prefix) : '';
+      drafts6[iface.name] = iface.ipv6 ? ipv6CidrToString(iface.ipv6.addr, iface.ipv6.prefix) : '';
     }
     setIpDrafts(drafts);
+    setIpv6Drafts(drafts6);
 
     const firstPhys = device.interfaces.find((i) => !i.parent);
     if (firstPhys) setSubParent(firstPhys.name);
@@ -115,6 +124,8 @@ export function InspectorPanel({
     if (device instanceof IpDevice) {
       const def = device.staticRoutes.find((r) => r.prefix === 0);
       setGwDraft(def && def.via !== null ? ipToString(def.via) : '');
+      const def6 = device.ipv6StaticRoutes.find((r) => r.prefix === 0);
+      setGw6Draft(def6 && def6.via !== null ? ipv6ToString(def6.via) : '');
       setDnsClientDraft(device.nameserver !== null ? ipToString(device.nameserver) : '');
       if (device.dhcpServer) {
         setDhcpStartDraft(ipToString(device.dhcpServer.rangeStart));
@@ -505,18 +516,61 @@ export function InspectorPanel({
               </div>
 
               {ipDev && (
-                <div className="row">
-                  <input
-                    type="text"
-                    value={ipDrafts[iface.name] ?? ''}
-                    placeholder="192.168.10.10/24"
-                    onChange={(e) =>
-                      setIpDrafts((p) => ({ ...p, [iface.name]: e.target.value }))
-                    }
-                    aria-label={`${iface.name} IPv4 address`}
-                  />
-                  <button onClick={() => applyIp(iface.name)}>Apply</button>
-                </div>
+                <>
+                  <div className="row">
+                    <input
+                      type="text"
+                      value={ipDrafts[iface.name] ?? ''}
+                      placeholder="192.168.10.10/24"
+                      onChange={(e) =>
+                        setIpDrafts((p) => ({ ...p, [iface.name]: e.target.value }))
+                      }
+                      aria-label={`${iface.name} IPv4 address`}
+                    />
+                    <button onClick={() => applyIp(iface.name)}>Apply</button>
+                  </div>
+                  {!isSub && (
+                    <div className="row">
+                      <input
+                        type="text"
+                        value={ipv6Drafts[iface.name] ?? ''}
+                        placeholder="2001:db8:1::10/64 (IPv6)"
+                        onChange={(e) =>
+                          setIpv6Drafts((p) => ({ ...p, [iface.name]: e.target.value }))
+                        }
+                        aria-label={`${iface.name} IPv6 address`}
+                      />
+                      <button
+                        onClick={() => {
+                          setErr(null);
+                          const raw = (ipv6Drafts[iface.name] ?? '').trim();
+                          if (!raw) {
+                            ipDev.setIpv6(iface.name, null);
+                            onStateChanged();
+                            return;
+                          }
+                          const parsed = parseIpv6Cidr(raw);
+                          if (!parsed) {
+                            setErr('Enter IPv6 CIDR (e.g. 2001:db8:1::10/64).');
+                            return;
+                          }
+                          const res = ipDev.setIpv6(iface.name, parsed.addr, parsed.prefix);
+                          if (res) {
+                            setErr(res);
+                            return;
+                          }
+                          setIpv6Drafts((p) => ({
+                            ...p,
+                            [iface.name]: ipv6CidrToString(parsed.addr, parsed.prefix),
+                          }));
+                          onStateChanged();
+                        }}
+                      >
+                        Apply IPv6
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
 
               {swDev && swCfg && (
@@ -670,6 +724,42 @@ export function InspectorPanel({
               aria-label="DNS Server"
             />
             <button onClick={applyClientDns}>Set DNS</button>
+          </div>
+          <div className="row">
+            <input
+              type="text"
+              value={gw6Draft}
+              placeholder="IPv6 Gateway (2001:db8:1::1)"
+              onChange={(e) => setGw6Draft(e.target.value)}
+              aria-label="IPv6 Default gateway"
+            />
+            <button
+              onClick={() => {
+                setErr(null);
+                const t = gw6Draft.trim();
+                if (!t) {
+                  ipDev.delIpv6Route(0n, 0);
+                  onStateChanged();
+                  return;
+                }
+                const gw6 = parseIpv6(t);
+                if (gw6 === null) {
+                  setErr(`Invalid IPv6 gateway "${t}"`);
+                  return;
+                }
+                const had = ipDev.ipv6StaticRoutes.find((r) => r.prefix === 0);
+                if (had) ipDev.delIpv6Route(0n, 0);
+                const aErr = ipDev.addIpv6Route(0n, 0, gw6);
+                if (aErr) {
+                  if (had) ipDev.addIpv6Route(0n, 0, had.via, had.ifaceName);
+                  setErr(aErr);
+                  return;
+                }
+                onStateChanged();
+              }}
+            >
+              Set v6 gw
+            </button>
           </div>
           {device.kind === 'host' && (
             <div className="row">
@@ -1317,6 +1407,43 @@ export function InspectorPanel({
             )}
           </div>
         </>
+      )}
+
+      {ipDev && isRouter && (
+        <div className="card">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong>IPv6 Routing &amp; NDP</strong>
+            <button
+              className={ipDev.ipv6UnicastRouting ? 'active' : ''}
+              onClick={() => {
+                ipDev.ipv6UnicastRouting = !ipDev.ipv6UnicastRouting;
+                onStateChanged();
+              }}
+            >
+              {ipDev.ipv6UnicastRouting ? 'IPv6 Routing Enabled' : 'Enable IPv6 Routing'}
+            </button>
+          </div>
+          {ipDev.routes6().length === 0 ? (
+            <span className="muted">No IPv6 routes configured.</span>
+          ) : (
+            ipDev.routes6().map((r, idx) => (
+              <div key={idx} className="mono">
+                {r.kind === 'connected' ? 'C6' : 'S6'} {ipv6CidrToString(r.dest, r.prefix)}{' '}
+                {r.via !== null ? `via ${ipv6ToString(r.via)}` : `dev ${r.ifaceName}`}
+              </div>
+            ))
+          )}
+          {ipDev.freshNdpEntries().size > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span className="muted">NDP neighbors:</span>
+              {[...ipDev.freshNdpEntries().entries()].map(([addr, e]) => (
+                <div key={addr.toString()} className="mono">
+                  {ipv6ToString(addr)} → {e.mac} ({e.ifaceName})
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {ipDev && (

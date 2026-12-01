@@ -10,6 +10,7 @@ import {
   serializeNetwork,
   type DnsResult,
   type IcmpEvent,
+  type Icmpv6Event,
 } from '../engine';
 import { parseHttpTarget } from '../commands/service-runners';
 import type { LabCheck, LabCheckResult, LabDefinition, LabGradeReport } from './types';
@@ -78,6 +79,58 @@ function runIsolatedPing(
     return { ok: false, arpCount, reason: first.message };
   }
   return { ok: false, arpCount, reason: 'request timed out' };
+}
+
+function runIsolatedPing6(
+  sourceNet: Network,
+  srcIdOrName: string,
+  dstIdOrName: string,
+): { ok: boolean; ndpCount: number; reason: string } {
+  const clone = restoreNetwork(serializeNetwork(sourceNet, {})).network;
+  clone.resetDynamicState();
+  convergeIfStp(clone);
+
+  const src = findByIdOrName(clone, srcIdOrName);
+  const dst = findByIdOrName(clone, dstIdOrName);
+  if (!(src instanceof IpDevice) || !(dst instanceof IpDevice)) {
+    return { ok: false, ndpCount: 0, reason: 'missing source or destination IPv6 device' };
+  }
+  const dstIp6 = dst.interfaces.find((i) => i.ipv6)?.ipv6?.addr;
+  if (dstIp6 === undefined) {
+    return { ok: false, ndpCount: 0, reason: `${dst.name} has no IPv6 address` };
+  }
+
+  const evs: Icmpv6Event[] = [];
+  const id = src.allocIcmpId();
+  src.onIcmp6(id, (e) => evs.push(e));
+  const err = src.sendEcho6(dstIp6, id, 1);
+  if (err) {
+    src.offIcmp6(id);
+    return { ok: false, ndpCount: 0, reason: err };
+  }
+  clone.scheduler.advanceTo(clone.scheduler.now + 10_000);
+  src.offIcmp6(id);
+
+  const ndpCount = clone.traceLog.filter(
+    (t) => t.protocol === 'ndp' && (t.action === 'ndp-ns' || t.action === 'ndp-na'),
+  ).length;
+  const reply = evs.find((e) => e.type === 'reply');
+  const firstFail = evs[0];
+  const detail = reply
+    ? 'reply received'
+    : firstFail?.type === 'unreachable'
+      ? `ICMPv6 ${firstFail.code} unreachable`
+      : firstFail?.type === 'time-exceeded'
+        ? 'hop limit exceeded'
+        : firstFail?.type === 'send-error'
+          ? firstFail.message
+          : 'timed out';
+
+  return {
+    ok: Boolean(reply),
+    ndpCount,
+    reason: detail,
+  };
 }
 
 function runIsolatedTraceroute(
@@ -179,6 +232,12 @@ function checkLabel(c: LabCheck): string {
       return `${c.device} ACL ${c.verdict === 'drop' ? 'deny' : 'permit'}${c.proto ? ` ${c.proto}` : ''}`;
     case 'natEnabled':
       return `${c.device} Overload NAT enabled on ${c.outIface}`;
+    case 'ipv6RoutingEnabled':
+      return `${c.device} IPv6 unicast routing enabled`;
+    case 'ping6':
+      return `IPv6 Ping ${c.source} → ${c.destination}`;
+    case 'ndpExchange':
+      return `NDP Neighbor Discovery ${c.source} → ${c.destination}`;
   }
 }
 
@@ -496,6 +555,30 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass: Boolean(match),
           detail: match ? `masquerade active on ${c.outIface}` : `no NAT rule on ${c.outIface}`,
+        };
+      }
+      case 'ipv6RoutingEnabled': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
+        return {
+          index,
+          label,
+          pass: dev.ipv6UnicastRouting,
+          detail: dev.ipv6UnicastRouting ? 'ipv6 unicast-routing enabled' : 'ipv6 unicast-routing disabled',
+        };
+      }
+      case 'ping6': {
+        const probe = runIsolatedPing6(net, c.source, c.destination);
+        return { index, label, pass: probe.ok === c.success, detail: probe.reason };
+      }
+      case 'ndpExchange': {
+        const probe = runIsolatedPing6(net, c.source, c.destination);
+        const pass = probe.ok && probe.ndpCount >= 2;
+        return {
+          index,
+          label,
+          pass,
+          detail: pass ? `${probe.ndpCount} NDP frames observed` : `${probe.reason} (NDP frames: ${probe.ndpCount})`,
         };
       }
     }

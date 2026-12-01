@@ -1,5 +1,6 @@
 import { DEFAULT_TTL, IpDevice } from '../engine/ipdevice';
 import { ipToString, parseIp } from '../engine/ip';
+import { ipv6ToString, parseIpv6 } from '../engine/ipv6';
 import type { Running } from './types';
 
 const INTERVAL_MS = 1000;
@@ -47,18 +48,21 @@ export function runPingCommand(
   }
 
   if (!target) {
-    write('usage: ping [-c count] [-t ttl] <IPv4>\n');
+    write('usage: ping [-c count] [-t ttl] <IPv4|IPv6>\n');
     done();
     return null;
   }
 
-  const dstIp = parseIp(target);
-  if (dstIp === null) {
-    write(`ping: invalid IPv4 address "${target}"\n`);
+  const isV6 = target.includes(':');
+  const dstV4 = isV6 ? null : parseIp(target);
+  const dstV6 = isV6 ? parseIpv6(target) : null;
+  if ((!isV6 && dstV4 === null) || (isV6 && dstV6 === null)) {
+    write(`ping: invalid ${isV6 ? 'IPv6' : 'IPv4'} address "${target}"\n`);
     done();
     return null;
   }
 
+  const dstLabel = isV6 ? ipv6ToString(dstV6!) : ipToString(dstV4!);
   const sched = device.network.scheduler;
   const id = device.allocIcmpId();
   const startedAt = sched.now;
@@ -69,14 +73,15 @@ export function runPingCommand(
   let received = 0;
   let finished = false;
 
-  write(`Pinging ${ipToString(dstIp)} with TTL=${ttl}:\n`);
+  write(`Pinging ${dstLabel} with TTL=${ttl}:\n`);
 
   const finish = () => {
     if (finished) return;
     finished = true;
-    device.offIcmp(id);
+    if (isV6) device.offIcmp6(id);
+    else device.offIcmp(id);
     const loss = sent ? Math.round(((sent - received) / sent) * 100) : 100;
-    write(`\n--- ${ipToString(dstIp)} ping statistics ---\n`);
+    write(`\n--- ${dstLabel} ping statistics ---\n`);
     write(
       `${sent} packets transmitted, ${received} received, ${loss}% packet loss, time ${Math.round(
         sched.now - startedAt,
@@ -95,51 +100,71 @@ export function runPingCommand(
     if (seq >= count) finish();
   };
 
-  device.onIcmp(id, (ev) => {
+  const handleEvent = (
+    type: 'reply' | 'time-exceeded' | 'unreachable' | 'send-error',
+    fromStr: string,
+    seqVal: number | null,
+    hopVal?: number,
+    code?: string,
+    msg?: string,
+  ) => {
     if (finished) return;
-    switch (ev.type) {
-      case 'reply': {
-        if (answered.has(ev.seq)) break;
-        answered.add(ev.seq);
-        received++;
-        const rtt = sched.now - (sendTimes.get(ev.seq) ?? sched.now);
-        rtts.push(rtt);
-        write(
-          `Reply from ${ipToString(ev.from)}: seq=${ev.seq} ttl=${ev.ttl} time=${rtt.toFixed(1)} ms\n`,
-        );
-        maybeFinish(ev.seq);
-        break;
-      }
-      case 'time-exceeded': {
-        const seq = ev.seq ?? sent;
-        answered.add(seq);
-        write(`From ${ipToString(ev.from)} seq=${seq}: Time to live exceeded\n`);
-        maybeFinish(seq);
-        break;
-      }
-      case 'unreachable': {
-        const seq = ev.seq ?? sent;
-        answered.add(seq);
-        const label = ev.code === 'net' ? 'Net' : ev.code === 'host' ? 'Host' : 'Port';
-        write(`From ${ipToString(ev.from)} seq=${seq}: Destination ${label} Unreachable\n`);
-        maybeFinish(seq);
-        break;
-      }
-      case 'send-error': {
-        const seq = ev.seq ?? sent;
-        answered.add(seq);
-        write(`From ${device.name} seq=${seq}: ${ev.message}\n`);
-        maybeFinish(seq);
-        break;
-      }
+    const seq = seqVal ?? sent;
+    if (type === 'reply') {
+      if (answered.has(seq)) return;
+      answered.add(seq);
+      received++;
+      const rtt = sched.now - (sendTimes.get(seq) ?? sched.now);
+      rtts.push(rtt);
+      write(`Reply from ${fromStr}: seq=${seq} ttl=${hopVal ?? ttl} time=${rtt.toFixed(1)} ms\n`);
+      maybeFinish(seq);
+    } else if (type === 'time-exceeded') {
+      answered.add(seq);
+      write(`From ${fromStr} seq=${seq}: Time to live exceeded\n`);
+      maybeFinish(seq);
+    } else if (type === 'unreachable') {
+      answered.add(seq);
+      const label = code === 'net' ? 'Net' : code === 'host' ? 'Host' : 'Port';
+      write(`From ${fromStr} seq=${seq}: Destination ${label} Unreachable\n`);
+      maybeFinish(seq);
+    } else {
+      answered.add(seq);
+      write(`From ${device.name} seq=${seq}: ${msg ?? 'Send error'}\n`);
+      maybeFinish(seq);
     }
-  });
+  };
+
+  if (isV6) {
+    device.onIcmp6(id, (ev) => {
+      handleEvent(
+        ev.type,
+        'from' in ev ? ipv6ToString(ev.from) : device.name,
+        ev.seq,
+        ev.type === 'reply' ? ev.hopLimit : undefined,
+        ev.type === 'unreachable' ? ev.code : undefined,
+        ev.type === 'send-error' ? ev.message : undefined,
+      );
+    });
+  } else {
+    device.onIcmp(id, (ev) => {
+      handleEvent(
+        ev.type,
+        'from' in ev ? ipToString(ev.from) : device.name,
+        ev.seq,
+        ev.type === 'reply' ? ev.ttl : undefined,
+        ev.type === 'unreachable' ? ev.code : undefined,
+        ev.type === 'send-error' ? ev.message : undefined,
+      );
+    });
+  }
 
   const sendOne = () => {
     if (finished) return;
     const seq = ++sent;
     sendTimes.set(seq, sched.now);
-    const err = device.sendEcho(dstIp, id, seq, ttl);
+    const err = isV6
+      ? device.sendEcho6(dstV6!, id, seq, ttl)
+      : device.sendEcho(dstV4!, id, seq, ttl);
     if (err) {
       write(`ping: ${err}\n`);
       finish();

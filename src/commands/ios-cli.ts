@@ -11,6 +11,13 @@ import {
   parseMask,
   prefixToMaskString,
 } from '../engine/ip';
+import {
+  ipv6CidrToString,
+  ipv6NetworkOf,
+  ipv6ToString,
+  parseIpv6,
+  parseIpv6Cidr,
+} from '../engine/ipv6';
 import { filterRuleText, natRuleText } from '../engine/firewall-fmt';
 import { runPingCommand } from './ping-runner';
 import { runTracerouteCommand } from './traceroute-runner';
@@ -210,6 +217,30 @@ export class IosCliSession implements CliSession {
         return;
       }
       io.write(this.formatNatTranslations(this.device));
+      return;
+    }
+    if (sub === 'ipv6 interface brief') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% show ipv6 interface brief is only supported on Layer 3 devices\n');
+        return;
+      }
+      io.write(this.formatIpv6InterfaceBrief(this.device));
+      return;
+    }
+    if (sub === 'ipv6 route') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% show ipv6 route is only supported on Layer 3 devices\n');
+        return;
+      }
+      io.write(this.formatIpv6Route(this.device));
+      return;
+    }
+    if (sub === 'ipv6 neighbors') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% show ipv6 neighbors is only supported on Layer 3 devices\n');
+        return;
+      }
+      io.write(this.formatIpv6Neighbors(this.device));
       return;
     }
     if (sub === 'running-config') {
@@ -474,6 +505,56 @@ export class IosCliSession implements CliSession {
       this.device.disableNatOverload(args[5]);
       return;
     }
+    if (cmd === 'ipv6' && args[0] === 'unicast-routing' && args.length === 1) {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% ipv6 unicast-routing is only supported on routers\n');
+        return;
+      }
+      this.device.ipv6UnicastRouting = true;
+      return;
+    }
+    if (cmd === 'no' && args[0] === 'ipv6' && args[1] === 'unicast-routing' && args.length === 2) {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% ipv6 unicast-routing is only supported on routers\n');
+        return;
+      }
+      this.device.ipv6UnicastRouting = false;
+      return;
+    }
+    if (cmd === 'ipv6' && args[0] === 'route') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% ipv6 route is not supported on switches\n');
+        return;
+      }
+      if (args.length !== 3) {
+        io.write('% Usage: ipv6 route <prefix>/<len> <next-hop>\n');
+        return;
+      }
+      const cidr = parseIpv6Cidr(args[1]);
+      const via = parseIpv6(args[2]);
+      if (!cidr || via === null) {
+        io.write('% Invalid IPv6 prefix or next-hop address\n');
+        return;
+      }
+      const err = this.device.addIpv6Route(cidr.addr, cidr.prefix, via);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (cmd === 'no' && args[0] === 'ipv6' && args[1] === 'route') {
+      if (!(this.device instanceof IpDevice)) return;
+      if (args.length !== 3) {
+        io.write('% Usage: no ipv6 route <prefix>/<len>\n');
+        return;
+      }
+      const cidr = parseIpv6Cidr(args[2]);
+      if (!cidr) {
+        io.write('% Invalid IPv6 prefix\n');
+        return;
+      }
+      const err = this.device.delIpv6Route(cidr.addr, cidr.prefix);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
 
     io.write(`% Invalid command "${[cmd, ...args].join(' ')}" in global config mode\n`);
   }
@@ -564,6 +645,29 @@ export class IosCliSession implements CliSession {
         return;
       }
       this.device.setIp(iface.name, null);
+      return;
+    }
+    if (cmd === 'ipv6' && args[0] === 'address') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% ipv6 address is not supported on Layer 2 switch interfaces\n');
+        return;
+      }
+      if (args.length !== 2) {
+        io.write('% Usage: ipv6 address <IPv6>/<prefix>\n');
+        return;
+      }
+      const parsed = parseIpv6Cidr(args[1]);
+      if (!parsed) {
+        io.write(`% Invalid IPv6 CIDR "${args[1]}"\n`);
+        return;
+      }
+      const err = this.device.setIpv6(iface.name, parsed.addr, parsed.prefix);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (cmd === 'no' && args.length === 2 && args[0] === 'ipv6' && args[1] === 'address') {
+      if (!(this.device instanceof IpDevice)) return;
+      this.device.setIpv6(iface.name, null);
       return;
     }
 
@@ -891,8 +995,44 @@ export class IosCliSession implements CliSession {
     return lines.join('\n') + '\n';
   }
 
+  private formatIpv6InterfaceBrief(dev: IpDevice): string {
+    const lines = ['Interface              Status/Protocol       IPv6 Address'];
+    for (const i of dev.interfaces) {
+      const st = `${i.up ? 'up' : 'down'}/${i.operationalUp ? 'up' : 'down'}`;
+      const addr = i.ipv6 ? ipv6CidrToString(i.ipv6.addr, i.ipv6.prefix) : 'unassigned';
+      lines.push(`${i.name.padEnd(23)}${st.padEnd(22)}${addr}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  private formatIpv6Route(dev: IpDevice): string {
+    const rs = dev.routes6();
+    if (rs.length === 0) return 'IPv6 routing table is empty.\n';
+    const lines: string[] = [];
+    for (const r of rs) {
+      const code = r.kind === 'connected' ? 'C' : 'S';
+      const via = r.via !== null ? `via ${ipv6ToString(r.via)}, ` : '';
+      lines.push(`${code}   ${ipv6CidrToString(ipv6NetworkOf(r.dest, r.prefix), r.prefix)} ${via}${r.ifaceName}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  private formatIpv6Neighbors(dev: IpDevice): string {
+    const entries = dev.freshNdpEntries();
+    if (entries.size === 0) return 'No IPv6 NDP neighbors discovered.\n';
+    const lines = ['IPv6 Address                  Link-layer Address     Interface'];
+    for (const [addr, e] of entries.entries()) {
+      lines.push(`${ipv6ToString(addr).padEnd(30)}${e.mac.padEnd(23)}${e.ifaceName}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
   private renderRunningConfig(): string {
     const lines: string[] = ['!', `hostname ${this.device.name}`, '!'];
+    if (this.device instanceof IpDevice && this.device.ipv6UnicastRouting) {
+      lines.push('ipv6 unicast-routing');
+      lines.push('!');
+    }
     if (this.device instanceof SwitchDevice) {
       if (this.device.stpEnabled) lines.push('spanning-tree mode stp');
       if (this.device.stpPriority !== 32768) {
@@ -925,6 +1065,9 @@ export class IosCliSession implements CliSession {
         );
       } else if (!(this.device instanceof SwitchDevice)) {
         lines.push(' no ip address');
+      }
+      if (iface.ipv6) {
+        lines.push(` ipv6 address ${ipv6CidrToString(iface.ipv6.addr, iface.ipv6.prefix)}`);
       }
       lines.push(iface.up ? ' no shutdown' : ' shutdown');
       lines.push('!');
@@ -961,6 +1104,11 @@ export class IosCliSession implements CliSession {
           lines.push(`ip nat inside source overload ${nr.match.oif}${src}`);
         }
       }
+      for (const r6 of this.device.ipv6StaticRoutes) {
+        if (r6.via !== null) {
+          lines.push(`ipv6 route ${ipv6CidrToString(r6.dest, r6.prefix)} ${ipv6ToString(r6.via)}`);
+        }
+      }
     }
     lines.push('end');
     return lines.join('\n') + '\n';
@@ -972,7 +1120,7 @@ export class IosCliSession implements CliSession {
       case 'user':
         return isSw
           ? 'User EXEC commands:\n  enable\n  ?\n'
-          : 'User EXEC commands:\n  enable\n  ping [-c N] [-t TTL] <IPv4>\n  traceroute [-m N] <IPv4>\n  ?\n';
+          : 'User EXEC commands:\n  enable\n  ping [-c N] [-t TTL] <IPv4|IPv6>\n  traceroute [-m N] <IPv4|IPv6>\n  ?\n';
       case 'privileged':
         return isSw
           ? 'Privileged EXEC commands:\n' +
@@ -988,15 +1136,14 @@ export class IosCliSession implements CliSession {
               '  disable | exit | ?\n'
           : 'Privileged EXEC commands:\n' +
               '  configure terminal | conf t\n' +
-              '  show ip interface brief\n' +
-              '  show ip route\n' +
-              '  show ip protocols\n' +
-              '  show ip ospf neighbor\n' +
-              '  show access-lists\n' +
-              '  show ip nat translations\n' +
+              '  show ip interface brief | show ipv6 interface brief\n' +
+              '  show ip route | show ipv6 route\n' +
+              '  show ip protocols | show ip ospf neighbor\n' +
+              '  show access-lists | show ip nat translations\n' +
+              '  show ipv6 neighbors\n' +
               '  show running-config\n' +
-              '  ping [-c N] [-t TTL] <IPv4>\n' +
-              '  traceroute [-m N] <IPv4>\n' +
+              '  ping [-c N] [-t TTL] <IPv4|IPv6>\n' +
+              '  traceroute [-m N] <IPv4|IPv6>\n' +
               '  copy running-config startup-config\n' +
               '  disable | exit | ?\n';
       case 'config':
@@ -1019,6 +1166,7 @@ export class IosCliSession implements CliSession {
               '  ospf router-id <IPv4>\n' +
               '  access-list <permit|deny> <ip|icmp|tcp|udp> <src|any> <dst|any> [eq <port>]\n' +
               '  ip nat inside source overload <out-iface> [<src-cidr>]\n' +
+              '  ipv6 unicast-routing | ipv6 route <cidr> <next-hop>\n' +
               '  exit | end | ?\n';
       case 'config-if':
         return isSw
@@ -1031,8 +1179,8 @@ export class IosCliSession implements CliSession {
               '  exit | end | ?\n'
           : 'Interface config commands:\n' +
               '  encapsulation dot1q <1-4094>   (subinterfaces only)\n' +
-              '  ip address <IPv4> <mask>\n' +
-              '  no ip address\n' +
+              '  ip address <IPv4> <mask> | no ip address\n' +
+              '  ipv6 address <IPv6>/<prefix> | no ipv6 address\n' +
               '  shutdown | no shutdown\n' +
               '  exit | end | ?\n';
     }

@@ -12,7 +12,8 @@ export type BaseTopologyKey =
   | 'WIFI_LAN'
   | 'OSPF_TRI'
   | 'FW_ACL'
-  | 'NAT_EDGE';
+  | 'NAT_EDGE'
+  | 'IPV6_DUAL';
 
 export type LabCheck =
   | {
@@ -140,6 +141,21 @@ export type LabCheck =
       check: 'natEnabled';
       device: string;
       outIface: string;
+    }
+  | {
+      check: 'ipv6RoutingEnabled';
+      device: string;
+    }
+  | {
+      check: 'ping6';
+      source: string;
+      destination: string;
+      success: boolean;
+    }
+  | {
+      check: 'ndpExchange';
+      source: string;
+      destination: string;
     };
 
 export interface LabDefinition {

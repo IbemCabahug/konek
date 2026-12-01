@@ -13,6 +13,7 @@ import {
   Network,
   SwitchDevice,
   createDevice,
+  ipv6CidrToString,
   serializeNetwork,
   type Device,
   type DeviceKind,
@@ -60,6 +61,7 @@ function projectNodes(
 ): WbNode[] {
   return [...net.devices.values()].map((d) => {
     const firstIp = d.interfaces.find((i) => i.ip);
+    const firstIp6 = d.interfaces.find((i) => i.ipv6);
     const allUp =
       d instanceof ApDevice
         ? d.wifiEnabled && d.interfaces.every((i) => i.up)
@@ -69,7 +71,9 @@ function projectNodes(
         ? `Wi-Fi: ${d.ssid}`
         : firstIp?.ip
           ? `${(firstIp.ip.addr >>> 24) & 255}.${(firstIp.ip.addr >>> 16) & 255}.${(firstIp.ip.addr >>> 8) & 255}.${firstIp.ip.addr & 255}/${firstIp.ip.prefix}`
-          : '';
+          : firstIp6?.ipv6
+            ? ipv6CidrToString(firstIp6.ipv6.addr, firstIp6.ipv6.prefix)
+            : '';
     return {
       id: d.id,
       type: 'wb',

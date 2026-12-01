@@ -7,6 +7,7 @@ import type {
   EthernetFrame,
   IcmpMessage,
   Ipv4Packet,
+  Ipv6Packet,
   L4,
   OriginalRef,
   OspfHelloApp,
@@ -16,6 +17,12 @@ import type {
   UdpDatagram,
 } from './types';
 import { BROADCAST_IP, BROADCAST_MAC, ipToString, networkOf, type U32 } from './ip';
+import {
+  ipv6NetworkOf,
+  ipv6ToString,
+  linkLocalFromMac,
+  type U128,
+} from './ipv6';
 import { FirewallModel, type EvalResult, type FilterHook, type RuleMatch } from './firewall';
 import { ConnTrack, tupleOf, type CtEntry } from './conntrack';
 import { filterRuleText } from './firewall-fmt';
@@ -54,6 +61,33 @@ export type IcmpEvent =
   | { type: 'time-exceeded'; from: U32; seq: number | null }
   | { type: 'unreachable'; from: U32; seq: number | null; code: 'net' | 'host' | 'port' }
   | { type: 'send-error'; seq: number | null; message: string };
+
+export type Icmpv6Event =
+  | { type: 'reply'; from: U128; seq: number; hopLimit: number }
+  | { type: 'time-exceeded'; from: U128; seq: number | null }
+  | { type: 'unreachable'; from: U128; seq: number | null; code: 'net' | 'host' }
+  | { type: 'send-error'; seq: number | null; message: string };
+
+export interface Route6 {
+  dest: U128;
+  prefix: number;
+  via: U128 | null;
+  ifaceName: string;
+  kind: 'connected' | 'static';
+}
+
+export interface NdpEntry {
+  mac: string;
+  ifaceName: string;
+  at: number;
+}
+
+interface PendingNdp {
+  iface: NetInterface;
+  queue: Ipv6Packet[];
+  tries: number;
+  timer: ScheduledEvent | null;
+}
 
 export type SocketResult = 'open' | 'refused' | 'timeout' | 'unreachable';
 
@@ -211,9 +245,14 @@ export abstract class IpDevice extends Device {
   private ospfRoutes: { dest: U32; prefix: number; via: U32; ifaceName: string; cost: number }[] = [];
   private ospfSeq = 0;
   private ospfTimer: ScheduledEvent | null = null;
+  ipv6UnicastRouting = false;
+  ipv6StaticRoutes: Route6[] = [];
+  ndpTable = new Map<U128, NdpEntry>();
 
   private pendingArp = new Map<U32, PendingArp>();
+  private pendingNdp = new Map<U128, PendingNdp>();
   private icmpListeners = new Map<number, (ev: IcmpEvent) => void>();
+  private icmpv6Listeners = new Map<number, (ev: Icmpv6Event) => void>();
   private icmpIdSeq = 0;
   private tcpSessions = new Map<string, (ev: TcpSessionEvent) => void>();
   private udpSessions = new Map<string, (r: SocketResult) => void>();
@@ -229,6 +268,11 @@ export abstract class IpDevice extends Device {
     }
     this.pendingArp.clear();
     this.arpTable.clear();
+    for (const p of this.pendingNdp.values()) {
+      if (p.timer) this.network.scheduler.cancel(p.timer);
+    }
+    this.pendingNdp.clear();
+    this.ndpTable.clear();
     this.dhcpServer?.leases.clear();
     this.ct = new ConnTrack();
     this.fwLog = [];
@@ -1167,6 +1211,10 @@ export abstract class IpDevice extends Device {
       return;
     }
     if (frame.dstMac !== targetIface.mac && frame.dstMac !== BROADCAST_MAC) return;
+    if (frame.payload.kind === 'ipv6') {
+      this.handleIpv6(frame.payload, targetIface);
+      return;
+    }
     this.handleIp(frame.payload, targetIface.name);
   }
 
@@ -1942,6 +1990,430 @@ export abstract class IpDevice extends Device {
     } else {
       this.udpSessions.get(key)?.(result);
     }
+  }
+
+  onIcmp6(id: number, fn: (ev: Icmpv6Event) => void): void {
+    this.icmpv6Listeners.set(id, fn);
+  }
+
+  offIcmp6(id: number): void {
+    this.icmpv6Listeners.delete(id);
+  }
+
+  hasIpv6(addr: U128): boolean {
+    return this.interfaces.some(
+      (i) => (i.ipv6 && i.ipv6.addr === addr) || (!i.parent && linkLocalFromMac(i.mac) === addr),
+    );
+  }
+
+  setIpv6(ifaceName: string, addr: U128 | null, prefix = 64): string | null {
+    const iface = this.getInterface(ifaceName);
+    if (!iface) return `Cannot find device "${ifaceName}"`;
+    if (addr === null) {
+      iface.ipv6 = null;
+      return null;
+    }
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) {
+      return `Invalid IPv6 prefix length /${prefix}`;
+    }
+    iface.ipv6 = { addr, prefix };
+    return null;
+  }
+
+  routes6(): Route6[] {
+    const rs: Route6[] = [];
+    for (const i of this.interfaces) {
+      if (i.operationalUp && i.ipv6) {
+        rs.push({
+          dest: ipv6NetworkOf(i.ipv6.addr, i.ipv6.prefix),
+          prefix: i.ipv6.prefix,
+          via: null,
+          ifaceName: i.name,
+          kind: 'connected',
+        });
+      }
+    }
+    rs.push(...this.ipv6StaticRoutes);
+    return rs;
+  }
+
+  lookupRoute6(dst: U128): Route6 | null {
+    let best: Route6 | null = null;
+    for (const r of this.routes6()) {
+      if (ipv6NetworkOf(dst, r.prefix) !== r.dest) continue;
+      const iface = this.getInterface(r.ifaceName);
+      if (!iface || !iface.operationalUp) continue;
+      if (!best || r.prefix > best.prefix) best = r;
+    }
+    return best;
+  }
+
+  addIpv6Route(dest: U128, prefix: number, via: U128 | null, dev?: string): string | null {
+    let ifaceName = dev ?? null;
+    if (ifaceName && !this.getInterface(ifaceName)) return `Cannot find device "${ifaceName}"`;
+    if (!ifaceName) {
+      if (via === null) return 'Error: either next-hop or interface is required.';
+      const r = this.lookupRoute6(via);
+      if (r && r.kind === 'connected') {
+        ifaceName = r.ifaceName;
+      } else {
+        const up6 = this.interfaces.find((i) => i.operationalUp && i.ipv6);
+        if (!up6) return 'Error: IPv6 next-hop is unreachable.';
+        ifaceName = up6.name;
+      }
+    }
+    const netDest = ipv6NetworkOf(dest, prefix);
+    if (this.ipv6StaticRoutes.some((r) => r.dest === netDest && r.prefix === prefix)) {
+      return 'Route already exists';
+    }
+    this.ipv6StaticRoutes.push({ dest: netDest, prefix, via, ifaceName, kind: 'static' });
+    return null;
+  }
+
+  delIpv6Route(dest: U128, prefix: number): string | null {
+    const netDest = ipv6NetworkOf(dest, prefix);
+    const i = this.ipv6StaticRoutes.findIndex((r) => r.dest === netDest && r.prefix === prefix);
+    if (i < 0) return 'No matching IPv6 route found';
+    this.ipv6StaticRoutes.splice(i, 1);
+    return null;
+  }
+
+  freshNdpEntries(): Map<U128, NdpEntry> {
+    const now = this.network.now;
+    for (const [addr, entry] of this.ndpTable.entries()) {
+      if (now - entry.at >= this.arpTimeoutMs) {
+        this.ndpTable.delete(addr);
+      }
+    }
+    return this.ndpTable;
+  }
+
+  sendEcho6(dst: U128, id: number, seq: number, hopLimit = DEFAULT_TTL): string | null {
+    if (this.hasIpv6(dst)) {
+      const pkt: Ipv6Packet = {
+        kind: 'ipv6',
+        src: dst,
+        dst,
+        hopLimit,
+        icmpv6: { type: 'echo-request', id, seq },
+      };
+      this.network.scheduler.schedule(1, () => this.deliverLocal6(pkt));
+      return null;
+    }
+    const route = this.lookupRoute6(dst);
+    if (!route) {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        protocol: 'ipv6',
+        action: 'route-miss',
+        dstIp: ipv6ToString(dst),
+        reason: `no IPv6 route to ${ipv6ToString(dst)}`,
+      });
+      return 'Network is unreachable';
+    }
+    const iface = this.getInterface(route.ifaceName)!;
+    const src = iface.ipv6?.addr ?? linkLocalFromMac(iface.mac);
+    const pkt: Ipv6Packet = {
+      kind: 'ipv6',
+      src,
+      dst,
+      hopLimit,
+      icmpv6: { type: 'echo-request', id, seq },
+    };
+    this.network.emitTrace({
+      deviceId: this.id,
+      deviceName: this.name,
+      iface: iface.name,
+      protocol: 'icmpv6',
+      action: 'echo-request',
+      srcIp: ipv6ToString(src),
+      dstIp: ipv6ToString(dst),
+      ttl: hopLimit,
+      reason: `ICMPv6 echo request id=${id} seq=${seq}`,
+    });
+    const nextHop = route.via ?? dst;
+    this.resolveAndSend6(iface, nextHop, pkt);
+    return null;
+  }
+
+  private sendIcmpv6Control(
+    dst: U128,
+    msg: Extract<Ipv6Packet['icmpv6'], { origDst: U128 } | { type: 'echo-reply' }>,
+    srcOverride?: U128,
+  ): void {
+    const route = this.lookupRoute6(dst);
+    if (!route) return;
+    const iface = this.getInterface(route.ifaceName)!;
+    const src = srcOverride ?? iface.ipv6?.addr ?? linkLocalFromMac(iface.mac);
+    const pkt: Ipv6Packet = {
+      kind: 'ipv6',
+      src,
+      dst,
+      hopLimit: DEFAULT_TTL,
+      icmpv6: msg,
+    };
+    const nextHop = route.via ?? dst;
+    this.resolveAndSend6(iface, nextHop, pkt);
+  }
+
+  private handleIpv6(pkt: Ipv6Packet, iface: NetInterface): void {
+    const msg = pkt.icmpv6;
+    if (msg.type === 'ndp-ns') {
+      if (this.hasIpv6(msg.target)) {
+        this.ndpTable.set(pkt.src, { mac: msg.senderMac, ifaceName: iface.name, at: this.network.now });
+        this.network.emitTrace({
+          deviceId: this.id,
+          deviceName: this.name,
+          iface: iface.name,
+          protocol: 'ndp',
+          action: 'ndp-na',
+          srcIp: ipv6ToString(msg.target),
+          dstIp: ipv6ToString(pkt.src),
+          srcMac: iface.mac,
+          dstMac: msg.senderMac,
+          reason: `Neighbor Advertisement: ${ipv6ToString(msg.target)} is-at ${iface.mac}`,
+        });
+        iface.send({
+          srcMac: iface.mac,
+          dstMac: msg.senderMac,
+          payload: {
+            kind: 'ipv6',
+            src: msg.target,
+            dst: pkt.src,
+            hopLimit: 255,
+            icmpv6: { type: 'ndp-na', target: msg.target, targetMac: iface.mac },
+          },
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'ndp-na') {
+      this.ndpTable.set(msg.target, { mac: msg.targetMac, ifaceName: iface.name, at: this.network.now });
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iface.name,
+        protocol: 'ndp',
+        action: 'ndp-learned',
+        srcIp: ipv6ToString(msg.target),
+        srcMac: msg.targetMac,
+        reason: `NDP cached ${ipv6ToString(msg.target)} -> ${msg.targetMac}`,
+      });
+      const pending = this.pendingNdp.get(msg.target);
+      if (pending) {
+        if (pending.timer) this.network.scheduler.cancel(pending.timer);
+        this.pendingNdp.delete(msg.target);
+        for (const q of pending.queue) {
+          pending.iface.send({ srcMac: pending.iface.mac, dstMac: msg.targetMac, payload: q });
+        }
+      }
+      return;
+    }
+
+    if (this.hasIpv6(pkt.dst)) {
+      this.deliverLocal6(pkt);
+      return;
+    }
+
+    if (!this.ipv6UnicastRouting) {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iface.name,
+        protocol: 'ipv6',
+        action: 'drop',
+        srcIp: ipv6ToString(pkt.src),
+        dstIp: ipv6ToString(pkt.dst),
+        ttl: pkt.hopLimit,
+        reason: 'IPv6 unicast routing disabled on device',
+      });
+      return;
+    }
+
+    const hopLimit = pkt.hopLimit - 1;
+    if (hopLimit <= 0) {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iface.name,
+        protocol: 'icmpv6',
+        action: 'time-exceeded',
+        srcIp: ipv6ToString(pkt.src),
+        dstIp: ipv6ToString(pkt.dst),
+        ttl: 0,
+        reason: 'IPv6 Hop Limit expired at router',
+      });
+      if (msg.type === 'echo-request') {
+        this.sendIcmpv6Control(pkt.src, {
+          type: 'time-exceeded',
+          origDst: pkt.dst,
+          id: msg.id,
+          seq: msg.seq,
+        });
+      }
+      return;
+    }
+
+    const fwdPkt: Ipv6Packet = { ...pkt, hopLimit };
+    const route = this.lookupRoute6(fwdPkt.dst);
+    if (!route) {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iface.name,
+        protocol: 'ipv6',
+        action: 'route-miss',
+        srcIp: ipv6ToString(fwdPkt.src),
+        dstIp: ipv6ToString(fwdPkt.dst),
+        ttl: fwdPkt.hopLimit,
+        reason: `no usable IPv6 route to ${ipv6ToString(fwdPkt.dst)}`,
+      });
+      if (msg.type === 'echo-request') {
+        this.sendIcmpv6Control(pkt.src, {
+          type: 'dest-unreachable',
+          code: 'net',
+          origDst: pkt.dst,
+          id: msg.id,
+          seq: msg.seq,
+        });
+      }
+      return;
+    }
+
+    this.network.emitTrace({
+      deviceId: this.id,
+      deviceName: this.name,
+      iface: route.ifaceName,
+      protocol: 'ipv6',
+      action: 'forward',
+      srcIp: ipv6ToString(fwdPkt.src),
+      dstIp: ipv6ToString(fwdPkt.dst),
+      ttl: fwdPkt.hopLimit,
+      reason: `IPv6 forwarded via ${route.ifaceName} (${route.kind}/${route.prefix})`,
+    });
+    const outIface = this.getInterface(route.ifaceName)!;
+    const nextHop = route.via ?? fwdPkt.dst;
+    this.resolveAndSend6(outIface, nextHop, fwdPkt);
+  }
+
+  private deliverLocal6(pkt: Ipv6Packet): void {
+    const msg = pkt.icmpv6;
+    this.network.emitTrace({
+      deviceId: this.id,
+      deviceName: this.name,
+      protocol: 'icmpv6',
+      action: `deliver-${msg.type}`,
+      srcIp: ipv6ToString(pkt.src),
+      dstIp: ipv6ToString(pkt.dst),
+      ttl: pkt.hopLimit,
+      reason: `local ICMPv6 ${msg.type} from ${ipv6ToString(pkt.src)}`,
+    });
+    switch (msg.type) {
+      case 'echo-request':
+        this.sendIcmpv6Control(pkt.src, { type: 'echo-reply', id: msg.id, seq: msg.seq }, pkt.dst);
+        break;
+      case 'echo-reply':
+        this.icmpv6Listeners.get(msg.id)?.({
+          type: 'reply',
+          from: pkt.src,
+          seq: msg.seq,
+          hopLimit: pkt.hopLimit,
+        });
+        break;
+      case 'time-exceeded':
+        this.icmpv6Listeners.get(msg.id)?.({
+          type: 'time-exceeded',
+          from: pkt.src,
+          seq: msg.seq,
+        });
+        break;
+      case 'dest-unreachable':
+        this.icmpv6Listeners.get(msg.id)?.({
+          type: 'unreachable',
+          from: pkt.src,
+          seq: msg.seq,
+          code: msg.code,
+        });
+        break;
+    }
+  }
+
+  private resolveAndSend6(iface: NetInterface, nextHop: U128, pkt: Ipv6Packet): void {
+    const cached = this.ndpTable.get(nextHop);
+    if (cached && cached.ifaceName === iface.name) {
+      if (this.network.now - cached.at < this.arpTimeoutMs) {
+        iface.send({ srcMac: iface.mac, dstMac: cached.mac, payload: pkt });
+        return;
+      }
+      this.ndpTable.delete(nextHop);
+    }
+
+    const pending = this.pendingNdp.get(nextHop);
+    if (pending) {
+      pending.queue.push(pkt);
+      return;
+    }
+    const entry: PendingNdp = { iface, queue: [pkt], tries: 1, timer: null };
+    this.pendingNdp.set(nextHop, entry);
+    this.sendNdpNs(iface, nextHop);
+    entry.timer = this.network.scheduler.schedule(ARP_RETRY_MS, () => this.ndpRetry(nextHop, entry));
+  }
+
+  private ndpRetry(nextHop: U128, entry: PendingNdp): void {
+    if (entry.tries >= ARP_MAX_TRIES) {
+      this.pendingNdp.delete(nextHop);
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: entry.iface.name,
+        protocol: 'ndp',
+        action: 'ndp-timeout',
+        dstIp: ipv6ToString(nextHop),
+        reason: `NDP failed after ${ARP_MAX_TRIES} tries for ${ipv6ToString(nextHop)}`,
+      });
+      for (const pkt of entry.queue) {
+        if (pkt.icmpv6.type === 'echo-request') {
+          this.icmpv6Listeners.get(pkt.icmpv6.id)?.({
+            type: 'send-error',
+            seq: pkt.icmpv6.seq,
+            message: 'Destination Host Unreachable',
+          });
+        }
+      }
+      return;
+    }
+    entry.tries++;
+    this.sendNdpNs(entry.iface, nextHop);
+    entry.timer = this.network.scheduler.schedule(ARP_RETRY_MS, () => this.ndpRetry(nextHop, entry));
+  }
+
+  private sendNdpNs(iface: NetInterface, target: U128): void {
+    const src = iface.ipv6?.addr ?? linkLocalFromMac(iface.mac);
+    this.network.emitTrace({
+      deviceId: this.id,
+      deviceName: this.name,
+      iface: iface.name,
+      protocol: 'ndp',
+      action: 'ndp-ns',
+      srcIp: ipv6ToString(src),
+      dstIp: ipv6ToString(target),
+      srcMac: iface.mac,
+      dstMac: BROADCAST_MAC,
+      reason: `Neighbor Solicitation: who-has ${ipv6ToString(target)}`,
+    });
+    iface.send({
+      srcMac: iface.mac,
+      dstMac: BROADCAST_MAC,
+      payload: {
+        kind: 'ipv6',
+        src,
+        dst: target,
+        hopLimit: 255,
+        icmpv6: { type: 'ndp-ns', target, senderMac: iface.mac },
+      },
+    });
   }
 }
 

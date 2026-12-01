@@ -1,6 +1,6 @@
 # KONEK — Protocol Matrix & Traceability
 
-**Updated:** 2026-12-01 (Milestone M1 complete)  
+**Updated:** 2026-12-02 (Milestone M4 Slices 4A–4D complete)  
 **Authoritative references:** `MASTER_PLAN.md` §12, `docs/references/INDEX.md`, `docs/references/M1-NETWORK.md`, `docs/references/M3-M5-PROTOCOLS.md`
 
 | Feature ID | Source & Section | Model Rule / Limitation | Test Fixture / Suite | Status |
@@ -18,5 +18,7 @@
 | `NET-M3-TR` | RFC 1812 §5, RFC 792, `M3-M5-PROTOCOLS.md` | Incrementing TTL ICMP echo probes (`1..maxHops`, max `30`), correlates `time-exceeded`, `reply`, `dest-unreachable`, and `*` timeouts without inventing RTT | `tests/m3-vlan-traceroute.test.ts`, `L08` | **Tested** |
 | `NET-M3-VLAN` | IEEE 802.1Q, `M3-M5-PROTOCOLS.md` | Per-VLAN MAC tables (`vlan\|mac`), access ports (untagged), 802.1Q trunk ports (native untagged, tagged allowed list, disallowed VLAN drop), and router dot1Q subinterfaces (`<port>.<id>`) for Router-on-a-Stick inter-VLAN routing | `tests/m3-vlan-traceroute.test.ts`, `L06`, `L07` | **Tested** |
 | `NET-M3-STP` | IEEE 802.1Q / 802.1D single-tree subset (`M3-M5-PROTOCOLS.md`) | Real BPDU exchange (`01:80:c2:00:00:00`), deterministic Root Bridge election (`priority`, lowest MAC tie-break), `root`/`designated`/`alternate` (`BLK`) roles, link-failure convergence, L2 loops permitted only when STP enabled on all component switches | `tests/m3-stp.test.ts`, `L09` | **Tested** |
-| `NET-M4-DYN` | RFC 2453, RFC 2328, RFC 3022/4787, RFC 8200/4861/4443 | RIP v2, single-area OSPF, ACL/NAT/PAT, IPv6/NDP/ICMPv6 | — | **Planned (M4)** |
-| `NET-M5-WL` | IEEE 802.11 | Logical wireless AP association and security subsets (non-RF) | — | **Planned (M5)** |
+| `NET-M4-RTG` | RFC 2453, RFC 2328 (`M3-M5-PROTOCOLS.md`) | RIPv2 distance-vector (`120`, split horizon, triggered topology updates) and Single-Area OSPF Area 0 (Hello/Dead timers, LSA `seq` flooding, Dijkstra SPF `110`, bidirectional adjacency failover); AD precedence `connected < static < ospf < rip` | `tests/m4-routing.test.ts`, `L13`, `L14` | **Tested** |
+| `NET-M4-SEC` | RFC 3022/4787, stateful filter IR | Forward-chain firewall ACLs (`permit`/`deny` on IP/ICMP/TCP/UDP/ports with `acl-deny` traces) and edge Overload NAT/PAT (`masquerade` + conntrack reverse translation + colliding PAT port remapping) | `tests/m4-security-nat.test.ts`, `L15`, `L16` | **Tested** |
+| `NET-M4-IPV6` | RFC 8200, RFC 4861, RFC 4443 | Dual-stack 128-bit `U128` IPv6 interfaces & static routes (`ipv6 unicast-routing` toggle), NDP Neighbor Solicitation / Advertisement (`ndp-ns`/`ndp-na`) with 3-retry queue, ICMPv6 echo/hop-limit/unreachable | `tests/m4-ipv6.test.ts`, `L17` | **Tested** |
+| `NET-M5-WL` | IEEE 802.11 logical subset (`M3-M5-PROTOCOLS.md`) | Logical `ApDevice` (`eth0` wired uplink + `wlan1..6` radios, Open/WPA2 passphrase, channel, radio enable) and `Host` `wlan0` association; medium mismatch guard, bridged L2 broadcast domain, dotted cyan `Wi-Fi` canvas links | `tests/m4-wireless.test.ts`, `L12` | **Tested** |

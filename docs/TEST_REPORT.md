@@ -257,3 +257,20 @@
     - `app-debug.apk`: `4,417,756` bytes (**`4.21 MB`**)
     - `app-release-unsigned.apk`: `3,259,925` bytes (**`3.11 MB`**, well within `<= 50 MB` target)
   - Physical device verification status: `ADB_SKIPPED_NO_DEVICE` (ready for user USB install & acceptance testing across M3).
+
+---
+
+## 14. Milestone M4 — Wireless AP & Core M4 Suites (`L12`–`L17`, 2026-12-02)
+
+- **Scope implemented (Slices 4A–4D):**
+  - **Slice 4A (Wireless AP & Wi-Fi Links, `L12`):** Logical `ApDevice` (`eth0` wired uplink, `wlan1..6` radios, Open/WPA2-PSK, channel, radio toggle), `Host` `wlan0`, link medium validation, dotted cyan `Wi-Fi` canvas edges vs solid wired Ethernet cables, `Wi-Fi` trace filter + `L2 Medium` detail, `wifi status`/`wifi connect`/`show wireless`, and Course Module 4 Lesson `4.1 · L12`.
+  - **Slice 4B (Dynamic Routing, `L13`–`L14`):** RIPv2 polish + Single-Area OSPF Area 0 (`ospf-hello`, `ospf-lsa` seq-guarded flooding, Dijkstra SPF, topology-change failover), AD precedence (`C < S < O < R`), `router rip`/`router ospf`/`show ip protocols`/`show ip ospf neighbor`, `RTG` trace filter, and Lessons `4.2 · L13` & `4.3 · L14`.
+  - **Slice 4C (Firewall ACLs & Overload NAT/PAT, `L15`–`L16`):** `+ Firewall` toolbar button, forward ACL filtering (`access-list`, `show access-lists`) with `acl-deny` traces, Overload NAT/PAT (`ip nat inside source overload`, `show ip nat translations`) with colliding PAT source-port remapping, `SEC` trace filter, and Course Module 5 Lessons `5.1 · L15` & `5.2 · L16`.
+  - **Slice 4D (Dual-Stack IPv6, NDP & ICMPv6, `L17`):** `U128` IPv6 parser/compressor (`src/engine/ipv6.ts`), `NetInterface.ipv6`, `ndp-ns`/`ndp-na` Neighbor Discovery, `ipv6 unicast-routing`, dual-stack `ping`/`tracert`/`ndp -a`/`show ipv6 ...`, `IPv6` trace filter, and Lesson `5.3 · L17` (`17` complete labs across Modules 1–5).
+  - **UI Polish Batch (9acad2e + uniform badges):** Displayed lab IDs (`L01`–`L17`) on Home, preserved Home scroll position & filter across workspace navigation, fixed `← Home` overlap on long lab titles in portrait/landscape, and unified Lab Check `PASS`/`FAIL` pills (`54px × 24px`).
+- **Automated verification after final edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `14` test files, **`52` passed, `0` failed** (`m4-wireless.test.ts` `2/2`, `m4-routing.test.ts` `4/4`, `m4-security-nat.test.ts` `3/3`, `m4-ipv6.test.ts` `2/2`, plus all M1–M3 suites)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`298.21ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.06 kB`), `dist/assets/index-fJ7eL26j.css` (`28.09 kB` / `5.18 kB` gzip), `dist/assets/index-DPpKqH3e.js` (`583.47 kB` / `175.41 kB` gzip)
+  - Playwright mobile check (`390x844`): confirmed `0/17 completed` (`4.1 · L12`–`5.3 · L17`), `Wi-Fi ·` dotted edge + `+ AP`/`+ Firewall`, and `L17` `Apply IPv6` / `Set v6 gw` UI (`0` console errors/warnings).

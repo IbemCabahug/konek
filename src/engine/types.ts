@@ -1,4 +1,5 @@
 import type { U32 } from './ip';
+import type { U128 } from './ipv6';
 
 export interface ArpPayload {
   kind: 'arp';
@@ -170,7 +171,23 @@ export interface Ipv4Packet {
   l4: L4;
 }
 
-export type FramePayload = ArpPayload | Ipv4Packet | BpduPayload;
+export type Icmpv6Message =
+  | { type: 'echo-request'; id: number; seq: number }
+  | { type: 'echo-reply'; id: number; seq: number }
+  | { type: 'time-exceeded'; origDst: U128; id: number; seq: number }
+  | { type: 'dest-unreachable'; code: 'net' | 'host'; origDst: U128; id: number; seq: number }
+  | { type: 'ndp-ns'; target: U128; senderMac: string }
+  | { type: 'ndp-na'; target: U128; targetMac: string };
+
+export interface Ipv6Packet {
+  kind: 'ipv6';
+  src: U128;
+  dst: U128;
+  hopLimit: number;
+  icmpv6: Icmpv6Message;
+}
+
+export type FramePayload = ArpPayload | Ipv4Packet | Ipv6Packet | BpduPayload;
 
 export interface EthernetFrame {
   srcMac: string;

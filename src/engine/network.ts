@@ -280,7 +280,11 @@ export class Network {
           ? 'arp'
           : frame.payload.kind === 'bpdu'
             ? 'stp'
-            : frame.payload.l4.kind,
+            : frame.payload.kind === 'ipv6'
+              ? frame.payload.icmpv6.type === 'ndp-ns' || frame.payload.icmpv6.type === 'ndp-na'
+                ? 'arp'
+                : 'icmp'
+              : frame.payload.l4.kind,
       start: this.scheduler.now,
       end: this.scheduler.now + link.latency,
     });

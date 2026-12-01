@@ -347,7 +347,7 @@ export const COURSE_MODULES: CourseModule[] = [
     title: 'Module 5: Network Security, NAT & IPv6',
     subtitle: 'Stateful firewall ACLs, overload NAT/PAT address translation, and dual-stack IPv6.',
     status: 'available',
-    badge: '2 Hands-On Labs',
+    badge: '3 Hands-On Labs',
     lessons: [
       {
         id: '5.1',
@@ -385,6 +385,26 @@ export const COURSE_MODULES: CourseModule[] = [
           { cmd: 'R1# show ip nat translations', note: 'Inspect active Inside Local/Global mappings' },
         ],
         labId: 'L16',
+      },
+      {
+        id: '5.3',
+        code: '5.3',
+        title: 'Dual-Stack IPv6, NDP & ICMPv6 Routing',
+        durationMin: 4,
+        mode: 'learning',
+        summary: 'Configure 128-bit IPv6 addresses, enable router unicast routing, and trace Neighbor Discovery (NS/NA).',
+        keyPoints: [
+          'IPv6 replaces IPv4 ARP with ICMPv6 Neighbor Solicitation (ndp-ns) and Neighbor Advertisement (ndp-na).',
+          'Routers require `ipv6 unicast-routing` enabled before forwarding IPv6 packets across prefixes.',
+          'Hosts and routers can run IPv4 and IPv6 simultaneously on the same Ethernet/Wi-Fi interfaces (dual-stack).',
+        ],
+        commands: [
+          { cmd: 'R1(config)# ipv6 unicast-routing', note: 'Enable IPv6 forwarding on R1' },
+          { cmd: 'R1(config-if)# ipv6 address 2001:db8:2::1/64', note: 'Assign IPv6 CIDR on interface' },
+          { cmd: 'H1> ping 2001:db8:2::20', note: 'Send ICMPv6 echo probes' },
+          { cmd: 'H1> ndp -a', note: 'Inspect learned IPv6 Neighbor Discovery cache' },
+        ],
+        labId: 'L17',
       },
     ],
   },

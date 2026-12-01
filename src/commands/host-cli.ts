@@ -1,21 +1,23 @@
 import type { IpDevice } from '../engine/ipdevice';
 import { ipToString, prefixToMaskString } from '../engine/ip';
+import { ipv6CidrToString, ipv6ToString } from '../engine/ipv6';
 import { runPingCommand } from './ping-runner';
 import { runTracerouteCommand } from './traceroute-runner';
 import { runDhcpRenew, runHttpCurl, runNslookup } from './service-runners';
 import type { CliMode, CliSession, Running, TermIO } from './types';
 
 const PC_HELP = `Supported PC commands:
-  ipconfig                  Show interface IPv4, mask, gateway, DNS, and Wi-Fi state
+  ipconfig                  Show interface IPv4, IPv6, gateway, DNS, and Wi-Fi state
   ipconfig /renew           Request an IPv4 lease via simulated DHCP
   ipconfig /release         Release DHCP lease, gateway, and DNS server
   wifi status               Show wlan0 SSID, passphrase mode, and AP association
   wifi connect <ssid> [pw]  Set Wi-Fi SSID and optional WPA2 passphrase on wlan0
-  ping [-c N] [-t TTL] <IP> Send simulated ICMP echo probes
-  tracert [-m N] <IP>       Trace hops using incrementing IPv4 TTL probes
+  ping [-c N] [-t TTL] <IP> Send simulated ICMP / ICMPv6 echo probes (<IPv4|IPv6>)
+  tracert [-m N] <IP>       Trace hops (<IPv4|IPv6>)
   nslookup <host> [<dns>]   Query local simulated DNS server (A record)
   curl <url>                Fetch a virtual HTTP resource (http://host[:port]/path)
   arp -a                    Show live simulated ARP cache entries
+  ndp -a                    Show live simulated IPv6 NDP neighbor entries
   help | ?                  Show this command list
 `;
 
@@ -83,6 +85,14 @@ export class HostCliSession implements CliSession {
         }
         break;
 
+      case 'ndp':
+        if (args.length === 1 && args[0] === '-a') {
+          io.write(this.formatNdp());
+        } else {
+          io.write('% Unsupported ndp syntax (use "ndp -a")\n');
+        }
+        break;
+
       case 'wifi':
         io.write(this.execWifi(args));
         break;
@@ -136,6 +146,7 @@ export class HostCliSession implements CliSession {
   private formatIpconfig(): string {
     const lines: string[] = [`Host: ${this.device.name}`];
     const defRoute = this.device.staticRoutes.find((r) => r.prefix === 0);
+    const defRoute6 = this.device.ipv6StaticRoutes.find((r) => r.prefix === 0);
     for (const iface of this.device.interfaces) {
       const linkReason =
         iface.medium === 'wifi' && iface.link && !iface.link.associationStatus.ok
@@ -157,11 +168,31 @@ export class HostCliSession implements CliSession {
       } else {
         lines.push('  IPv4 Address. . . : (unconfigured)');
       }
+      if (iface.ipv6) {
+        lines.push(`  IPv6 Address. . . : ${ipv6CidrToString(iface.ipv6.addr, iface.ipv6.prefix)}`);
+      }
       lines.push(
         `  Default Gateway . : ${defRoute && defRoute.via !== null ? ipToString(defRoute.via) : '(none)'}`,
       );
+      if (defRoute6 && defRoute6.via !== null) {
+        lines.push(`  IPv6 Gateway  . . : ${ipv6ToString(defRoute6.via)}`);
+      }
       lines.push(
         `  DNS Server  . . . : ${this.device.nameserver !== null ? ipToString(this.device.nameserver) : '(none)'}`,
+      );
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  private formatNdp(): string {
+    const entries = this.device.freshNdpEntries();
+    if (entries.size === 0) {
+      return 'No NDP neighbor entries found.\n';
+    }
+    const lines = ['IPv6 Address                  Link-layer Address     Interface'];
+    for (const [addr, entry] of entries.entries()) {
+      lines.push(
+        `${ipv6ToString(addr).padEnd(30)}${entry.mac.padEnd(23)}${entry.ifaceName}`,
       );
     }
     return lines.join('\n') + '\n';
