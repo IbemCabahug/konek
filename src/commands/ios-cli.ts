@@ -1,6 +1,6 @@
 import type { Device } from '../engine/device';
 import { IpDevice } from '../engine/ipdevice';
-import { SwitchDevice } from '../engine/switch';
+import { SwitchDevice, isValidVlanId } from '../engine/switch';
 import {
   ipToString,
   isValidHostAddress,
@@ -10,9 +10,34 @@ import {
   prefixToMaskString,
 } from '../engine/ip';
 import { runPingCommand } from './ping-runner';
+import { runTracerouteCommand } from './traceroute-runner';
 import type { CliMode, CliSession, Running, TermIO } from './types';
 
 const HOSTNAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
+
+function parseVlanList(spec: string): number[] | 'all' | null {
+  if (spec.toLowerCase() === 'all') return 'all';
+  const list: number[] = [];
+  for (const part of spec.split(',')) {
+    const clean = part.trim();
+    if (!clean) return null;
+    if (clean.includes('-')) {
+      const bounds = clean.split('-');
+      if (bounds.length !== 2) return null;
+      const a = Number(bounds[0]);
+      const b = Number(bounds[1]);
+      if (!isValidVlanId(a) || !isValidVlanId(b) || b < a || b - a > 128) return null;
+      for (let v = a; v <= b; v++) {
+        if (!list.includes(v)) list.push(v);
+      }
+    } else {
+      const v = Number(clean);
+      if (!isValidVlanId(v)) return null;
+      if (!list.includes(v)) list.push(v);
+    }
+  }
+  return list.length > 0 ? list : null;
+}
 
 export class IosCliSession implements CliSession {
   private mode: Exclude<CliMode, 'pc'> = 'user';
@@ -77,13 +102,15 @@ export class IosCliSession implements CliSession {
       done();
       return null;
     }
-    if (cmd === 'ping') {
+    if (cmd === 'ping' || cmd === 'traceroute') {
       if (!(this.device instanceof IpDevice)) {
-        io.write('% ping is only supported on Layer 3 devices\n');
+        io.write(`% ${cmd} is only supported on Layer 3 devices\n`);
         done();
         return null;
       }
-      return runPingCommand(this.device, args, (s) => io.write(s), done);
+      return cmd === 'ping'
+        ? runPingCommand(this.device, args, (s) => io.write(s), done)
+        : runTracerouteCommand(this.device, args, (s) => io.write(s), done);
     }
     io.write(`% Invalid command "${cmd}" in user EXEC mode (try "enable" or "?")\n`);
     done();
@@ -99,23 +126,20 @@ export class IosCliSession implements CliSession {
       done();
       return null;
     }
-    if (cmd === 'disable' && args.length === 0) {
+    if ((cmd === 'disable' || cmd === 'exit') && args.length === 0) {
       this.mode = 'user';
       done();
       return null;
     }
-    if (cmd === 'exit' && args.length === 0) {
-      this.mode = 'user';
-      done();
-      return null;
-    }
-    if (cmd === 'ping') {
+    if (cmd === 'ping' || cmd === 'traceroute') {
       if (!(this.device instanceof IpDevice)) {
-        io.write('% ping is only supported on Layer 3 devices\n');
+        io.write(`% ${cmd} is only supported on Layer 3 devices\n`);
         done();
         return null;
       }
-      return runPingCommand(this.device, args, (s) => io.write(s), done);
+      return cmd === 'ping'
+        ? runPingCommand(this.device, args, (s) => io.write(s), done)
+        : runTracerouteCommand(this.device, args, (s) => io.write(s), done);
     }
     if (cmd === 'show') {
       this.execShow(args, io);
@@ -165,6 +189,22 @@ export class IosCliSession implements CliSession {
       io.write(this.formatMacTable(this.device));
       return;
     }
+    if (sub === 'vlan brief') {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% show vlan brief is only supported on switches\n');
+        return;
+      }
+      io.write(this.formatVlanBrief(this.device));
+      return;
+    }
+    if (sub === 'interfaces trunk') {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% show interfaces trunk is only supported on switches\n');
+        return;
+      }
+      io.write(this.formatTrunkTable(this.device));
+      return;
+    }
     io.write(`% Unsupported show command: "show ${sub}"\n`);
   }
 
@@ -182,18 +222,53 @@ export class IosCliSession implements CliSession {
       this.device.name = args[0];
       return;
     }
+    if (cmd === 'vlan') {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% vlan command is only supported on switches\n');
+        return;
+      }
+      if (args.length !== 1) {
+        io.write('% Usage: vlan <1-4094>\n');
+        return;
+      }
+      const err = this.device.createVlan(Number(args[0]));
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
     if (cmd === 'interface') {
       if (args.length !== 1) {
         io.write('% Usage: interface <port-name>\n');
         return;
       }
-      const iface = this.device.getInterface(args[0]);
+      const target = args[0];
+      let iface = this.device.getInterface(target);
+      if (!iface && target.includes('.') && this.device instanceof IpDevice && this.device.forwarding) {
+        const res = this.device.ensureSubinterface(target);
+        if (res.error) {
+          io.write(`% ${res.error}\n`);
+          return;
+        }
+        iface = res.iface;
+      }
       if (!iface) {
-        io.write(`% Invalid interface "${args[0]}"\n`);
+        io.write(`% Invalid interface "${target}"\n`);
         return;
       }
       this.selectedIface = iface.name;
       this.mode = 'config-if';
+      return;
+    }
+    if (cmd === 'no' && args[0] === 'interface') {
+      if (args.length !== 2) {
+        io.write('% Usage: no interface <port>.<sub-id>\n');
+        return;
+      }
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% Removing subinterfaces is only supported on routers\n');
+        return;
+      }
+      const err = this.device.removeSubinterface(args[1]);
+      if (err) io.write(`% ${err}\n`);
       return;
     }
     if (cmd === 'ip' && args[0] === 'route') {
@@ -227,6 +302,10 @@ export class IosCliSession implements CliSession {
       this.mode = 'privileged';
       return;
     }
+    if (cmd === 'interface') {
+      this.execConfig(cmd, args, io);
+      return;
+    }
     const iface = this.selectedIface ? this.device.getInterface(this.selectedIface) : null;
     if (!iface) {
       this.mode = 'config';
@@ -239,6 +318,28 @@ export class IosCliSession implements CliSession {
     }
     if (cmd === 'no' && args.length === 1 && args[0] === 'shutdown') {
       iface.up = true;
+      return;
+    }
+    if (cmd === 'encapsulation' && args[0]?.toLowerCase() === 'dot1q') {
+      if (!(this.device instanceof IpDevice) || !iface.parent) {
+        io.write('% encapsulation dot1q is only valid on router subinterfaces (e.g. g0/0.10)\n');
+        return;
+      }
+      if (args.length !== 2) {
+        io.write('% Usage: encapsulation dot1q <1-4094>\n');
+        return;
+      }
+      const vid = Number(args[1]);
+      const err = this.device.setSubinterfaceVlan(iface.name, vid);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (cmd === 'switchport') {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% switchport commands are only supported on switches\n');
+        return;
+      }
+      this.handleSwitchport(iface.name, args, io);
       return;
     }
     if (cmd === 'ip' && args[0] === 'address') {
@@ -278,6 +379,38 @@ export class IosCliSession implements CliSession {
     }
 
     io.write(`% Invalid command "${[cmd, ...args].join(' ')}" in interface config mode\n`);
+  }
+
+  private handleSwitchport(portName: string, args: string[], io: TermIO): void {
+    const sw = this.device as SwitchDevice;
+    if (args[0] === 'mode' && args.length === 2 && (args[1] === 'access' || args[1] === 'trunk')) {
+      const err = sw.setPortMode(portName, args[1]);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (args[0] === 'access' && args[1] === 'vlan' && args.length === 3) {
+      const vid = Number(args[2]);
+      const err = sw.setAccessVlan(portName, vid);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (args[0] === 'trunk' && args[1] === 'native' && args[2] === 'vlan' && args.length === 4) {
+      const vid = Number(args[3]);
+      const err = sw.setTrunkNativeVlan(portName, vid);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (args[0] === 'trunk' && args[1] === 'allowed' && args[2] === 'vlan' && args.length === 4) {
+      const parsed = parseVlanList(args[3]);
+      if (!parsed) {
+        io.write('% Invalid VLAN list (use "all" or e.g. "10,20" or "10-20")\n');
+        return;
+      }
+      const err = sw.setTrunkAllowedVlans(portName, parsed);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    io.write(`% Unsupported switchport command: "switchport ${args.join(' ')}"\n`);
   }
 
   private handleIpRoute(args: string[], remove: boolean, io: TermIO): void {
@@ -365,19 +498,60 @@ export class IosCliSession implements CliSession {
     return lines.join('\n') + '\n';
   }
 
+  private formatVlanBrief(sw: SwitchDevice): string {
+    const rows = sw.getVlanSummary();
+    const lines = ['VLAN    Name                             Status    Ports'];
+    for (const r of rows) {
+      const name = r.vlan === 1 ? 'default' : `VLAN${String(r.vlan).padStart(4, '0')}`;
+      lines.push(
+        `${String(r.vlan).padEnd(8)}${name.padEnd(33)}${'active'.padEnd(10)}${r.ports.join(', ')}`,
+      );
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  private formatTrunkTable(sw: SwitchDevice): string {
+    const trunks = sw.getTrunkPorts();
+    if (trunks.length === 0) return 'No trunk ports configured.\n';
+    const lines = ['Port        Mode        Encapsulation  Native vlan  Vlans allowed'];
+    for (const t of trunks) {
+      const allowed = t.allowedVlans === 'all' ? '1-4094' : t.allowedVlans.join(',');
+      lines.push(
+        `${t.port.padEnd(12)}${'on'.padEnd(12)}${'802.1q'.padEnd(15)}${String(t.nativeVlan).padEnd(13)}${allowed}`,
+      );
+    }
+    return lines.join('\n') + '\n';
+  }
+
   private renderRunningConfig(): string {
-    const lines: string[] = [
-      '!',
-      `hostname ${this.device.name}`,
-      '!',
-    ];
+    const lines: string[] = ['!', `hostname ${this.device.name}`, '!'];
+    if (this.device instanceof SwitchDevice) {
+      const custom = [...this.device.createdVlans].filter((v) => v !== 1).sort((a, b) => a - b);
+      for (const v of custom) lines.push(`vlan ${v}`);
+      if (custom.length) lines.push('!');
+    }
     for (const iface of this.device.interfaces) {
       lines.push(`interface ${iface.name}`);
+      if (iface.parent !== null && iface.vlanId !== null) {
+        lines.push(` encapsulation dot1q ${iface.vlanId}`);
+      }
+      if (this.device instanceof SwitchDevice) {
+        const cfg = this.device.getPortConfig(iface.name);
+        lines.push(` switchport mode ${cfg.mode}`);
+        if (cfg.mode === 'access' && cfg.accessVlan !== 1) {
+          lines.push(` switchport access vlan ${cfg.accessVlan}`);
+        } else if (cfg.mode === 'trunk') {
+          if (cfg.nativeVlan !== 1) lines.push(` switchport trunk native vlan ${cfg.nativeVlan}`);
+          if (cfg.allowedVlans !== 'all') {
+            lines.push(` switchport trunk allowed vlan ${cfg.allowedVlans.join(',')}`);
+          }
+        }
+      }
       if (iface.ip) {
         lines.push(
           ` ip address ${ipToString(iface.ip.addr)} ${prefixToMaskString(iface.ip.prefix)}`,
         );
-      } else {
+      } else if (!(this.device instanceof SwitchDevice)) {
         lines.push(' no ip address');
       }
       lines.push(iface.up ? ' no shutdown' : ' shutdown');
@@ -398,38 +572,57 @@ export class IosCliSession implements CliSession {
   }
 
   private helpForMode(): string {
+    const isSw = this.device instanceof SwitchDevice;
     switch (this.mode) {
       case 'user':
-        return 'User EXEC commands:\n  enable\n  ping [-c N] [-t TTL] <IPv4>\n  ?\n';
+        return isSw
+          ? 'User EXEC commands:\n  enable\n  ?\n'
+          : 'User EXEC commands:\n  enable\n  ping [-c N] [-t TTL] <IPv4>\n  traceroute [-m N] <IPv4>\n  ?\n';
       case 'privileged':
-        return (
-          'Privileged EXEC commands:\n' +
-          '  configure terminal | conf t\n' +
-          '  show ip interface brief\n' +
-          '  show ip route\n' +
-          '  show running-config\n' +
-          '  show mac address-table\n' +
-          '  ping [-c N] [-t TTL] <IPv4>\n' +
-          '  copy running-config startup-config\n' +
-          '  disable | exit | ?\n'
-        );
+        return isSw
+          ? 'Privileged EXEC commands:\n' +
+              '  configure terminal | conf t\n' +
+              '  show vlan brief\n' +
+              '  show interfaces trunk\n' +
+              '  show mac address-table\n' +
+              '  show ip interface brief\n' +
+              '  show running-config\n' +
+              '  copy running-config startup-config\n' +
+              '  disable | exit | ?\n'
+          : 'Privileged EXEC commands:\n' +
+              '  configure terminal | conf t\n' +
+              '  show ip interface brief\n' +
+              '  show ip route\n' +
+              '  show running-config\n' +
+              '  ping [-c N] [-t TTL] <IPv4>\n' +
+              '  traceroute [-m N] <IPv4>\n' +
+              '  copy running-config startup-config\n' +
+              '  disable | exit | ?\n';
       case 'config':
-        return (
-          'Global config commands:\n' +
-          '  hostname <name>\n' +
-          '  interface <port>\n' +
-          '  ip route <network> <mask> <next-hop>\n' +
-          '  no ip route <network> <mask> [<next-hop>]\n' +
-          '  exit | end | ?\n'
-        );
+        return isSw
+          ? 'Global config commands:\n  hostname <name>\n  vlan <1-4094>\n  interface <port>\n  exit | end | ?\n'
+          : 'Global config commands:\n' +
+              '  hostname <name>\n' +
+              '  interface <port | port.vlan>\n' +
+              '  no interface <port.vlan>\n' +
+              '  ip route <network> <mask> <next-hop>\n' +
+              '  no ip route <network> <mask> [<next-hop>]\n' +
+              '  exit | end | ?\n';
       case 'config-if':
-        return (
-          'Interface config commands:\n' +
-          '  ip address <IPv4> <mask>\n' +
-          '  no ip address\n' +
-          '  shutdown | no shutdown\n' +
-          '  exit | end | ?\n'
-        );
+        return isSw
+          ? 'Interface config commands:\n' +
+              '  switchport mode <access | trunk>\n' +
+              '  switchport access vlan <1-4094>\n' +
+              '  switchport trunk native vlan <1-4094>\n' +
+              '  switchport trunk allowed vlan <all | list>\n' +
+              '  shutdown | no shutdown\n' +
+              '  exit | end | ?\n'
+          : 'Interface config commands:\n' +
+              '  encapsulation dot1q <1-4094>   (subinterfaces only)\n' +
+              '  ip address <IPv4> <mask>\n' +
+              '  no ip address\n' +
+              '  shutdown | no shutdown\n' +
+              '  exit | end | ?\n';
     }
   }
 }

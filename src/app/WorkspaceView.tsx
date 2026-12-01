@@ -606,11 +606,13 @@ function WorkspaceInner({
                         setPortPicker((p) => (p ? { ...p, aPort: e.target.value } : null))
                       }
                     >
-                      {devA.interfaces.map((i) => (
-                        <option key={i.name} value={i.name} disabled={Boolean(i.link)}>
-                          {i.name} {i.link ? '(in use)' : '(free)'}
-                        </option>
-                      ))}
+                      {devA.interfaces
+                        .filter((i) => !i.parent)
+                        .map((i) => (
+                          <option key={i.name} value={i.name} disabled={Boolean(i.link)}>
+                            {i.name} {i.link ? '(in use)' : '(free)'}
+                          </option>
+                        ))}
                     </select>
                   </label>
                   <label>
@@ -624,11 +626,13 @@ function WorkspaceInner({
                         setPortPicker((p) => (p ? { ...p, bPort: e.target.value } : null))
                       }
                     >
-                      {devB.interfaces.map((i) => (
-                        <option key={i.name} value={i.name} disabled={Boolean(i.link)}>
-                          {i.name} {i.link ? '(in use)' : '(free)'}
-                        </option>
-                      ))}
+                      {devB.interfaces
+                        .filter((i) => !i.parent)
+                        .map((i) => (
+                          <option key={i.name} value={i.name} disabled={Boolean(i.link)}>
+                            {i.name} {i.link ? '(in use)' : '(free)'}
+                          </option>
+                        ))}
                     </select>
                   </label>
                 </>

@@ -200,3 +200,23 @@
     - `app-debug.apk`: `4,233,834` bytes (**`4.04 MB`**)
     - `app-release-unsigned.apk`: `3,243,913` bytes (**`3.09 MB`**)
   - Note: Physical phone install was skipped (`ADB_SKIPPED_NO_DEVICE`) as USB was unplugged; pending on-device verification of the new launcher icon, `Exit full` shared button, and Course Track UI on next USB connection.
+
+---
+
+## 11. Milestone M3 — Slice 3A: Traceroute, 802.1Q VLANs, Trunks & Router-on-a-Stick (2026-12-01)
+
+- **Scope implemented:**
+  - Engine 802.1Q & subinterface model (`src/engine/types.ts`, `trace.ts`, `device.ts`, `switch.ts`, `ipdevice.ts`, `serialize.ts`) supporting tagged/native trunk frames, allowed VLAN filtering, isolated per-VLAN ARP/MAC learning, Router-on-a-Stick `<port>.<id>` dot1Q subinterfaces, and v1 JSON serialization/restore.
+  - Incrementing-TTL ICMP `traceroute` / `tracert` (`src/commands/traceroute-runner.ts`, `host-cli.ts`, `ios-cli.ts`) plus `show vlan brief`, `show interfaces trunk`, `vlan <id>`, `encapsulation dot1q <id>`, `switchport` commands, and direct `interface <x>` submode switching from `config-if`.
+  - Graded M3 labs `L06` (Access VLAN isolation), `L07` (802.1Q trunk + Router-on-a-Stick), and `L08` (Traceroute fault isolation & repair) in `src/labs/` (`types.ts`, `catalog.ts`, `grader.ts`, `course.ts`).
+  - UI controls in `InspectorPanel.tsx` (Switch Access/Trunk + Router dot1Q subinterfaces), `PacketPanel.tsx` (`802.1Q VLAN` trace detail), `TerminalPanel.tsx` (autocomplete), `WorkspaceView.tsx` (physical port filtering in Connect modal), and `HomeView.tsx` (`8` live course labs).
+- **Verification after final edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `8` test files, **`35` passed, `0` failed** (`tests/m3-vlan-traceroute.test.ts` `4/4`, `tests/course-catalog.test.ts` `1/1`, plus all 30 M1/M2 tests)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`482.71ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.06 kB`), `dist/assets/index-B7DaRkoi.css` (`27.66 kB` / `5.10 kB` gzip), `dist/assets/index-BJ93kh4n.js` (`473.13 kB` / `147.42 kB` gzip)
+  - Playwright visual check (`390x844`): verified `0/8 completed` single-line course progress pill, unlocked Module 2 & 3 lessons, and `L07` Router-on-a-Stick `Configure` subinterface UI (`0` console errors).
+  - Android Capacitor sync + Gradle (`gradlew.bat assembleDebug assembleRelease`): **BUILD SUCCESSFUL** (`1m 22s`)
+    - `app-debug.apk`: `4,406,693` bytes (**`4.20 MB`**)
+    - `app-release-unsigned.apk`: `3,250,757` bytes (**`3.10 MB`**)
+  - Note: Phone USB install skipped (`ADB_SKIPPED_NO_DEVICE`) while device unplugged.

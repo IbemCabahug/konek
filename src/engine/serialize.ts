@@ -1,7 +1,7 @@
 import { Network } from './network';
 import { createDevice } from './factory';
 import { IpDevice } from './ipdevice';
-import { ApDevice, SwitchDevice } from './switch';
+import { ApDevice, SwitchDevice, isValidVlanId } from './switch';
 import type { DeviceKind } from './device';
 import { cidrToString, ipToString, networkOf, parseCidr, parseIp } from './ip';
 import { firewallFromJSON, firewallToJSON, type FirewallJSON } from './firewall';
@@ -13,12 +13,18 @@ export interface SavedIface {
   name: string;
   ip: string | null;
   up: boolean;
+  vlanId?: number | null;
 }
 
 export interface SavedRoute {
   dest: string;
   via: string | null;
   dev: string;
+}
+
+export interface SavedTrunk {
+  nativeVlan: number;
+  allowedVlans: number[] | 'all';
 }
 
 export interface SavedDevice {
@@ -45,6 +51,8 @@ export interface SavedDevice {
   httpServer?: { enabled: boolean; port: number; body: string };
   ripEnabled?: boolean;
   vlans?: Record<string, number>;
+  trunks?: Record<string, SavedTrunk>;
+  createdVlans?: number[];
   ssid?: string;
 }
 
@@ -79,6 +87,7 @@ export function serializeNetwork(
         name: i.name,
         ip: i.ip ? cidrToString(i.ip.addr, i.ip.prefix) : null,
         up: i.up,
+        ...(i.parent !== null ? { vlanId: i.vlanId } : {}),
       })),
       routes: (ipd?.staticRoutes ?? []).map((r) => ({
         dest: cidrToString(r.dest, r.prefix),
@@ -116,8 +125,22 @@ export function serializeNetwork(
     }
     if (d instanceof SwitchDevice) {
       const vlans: Record<string, number> = {};
-      for (const [port, vlan] of d.vlans) if (vlan !== 1) vlans[port] = vlan;
+      const trunks: Record<string, SavedTrunk> = {};
+      for (const iface of d.interfaces) {
+        const cfg = d.getPortConfig(iface.name);
+        if (cfg.mode === 'trunk') {
+          trunks[iface.name] = {
+            nativeVlan: cfg.nativeVlan,
+            allowedVlans: cfg.allowedVlans === 'all' ? 'all' : [...cfg.allowedVlans],
+          };
+        } else if (cfg.accessVlan !== 1) {
+          vlans[iface.name] = cfg.accessVlan;
+        }
+      }
       if (Object.keys(vlans).length) saved.vlans = vlans;
+      if (Object.keys(trunks).length) saved.trunks = trunks;
+      const customVlans = [...d.createdVlans].filter((v) => v !== 1).sort((a, b) => a - b);
+      if (customVlans.length) saved.createdVlans = customVlans;
       if (d instanceof ApDevice) saved.ssid = d.ssid;
     }
     return saved;
@@ -169,11 +192,26 @@ export function restoreNetwork(data: SaveFile): {
       d.startupConfig = sd.startupConfig;
     }
 
+    if (d instanceof IpDevice) {
+      d.forwarding = Boolean(sd.forwarding);
+    }
+
     for (const si of sd.ifaces) {
       if (!si || typeof si.name !== 'string' || typeof si.up !== 'boolean') {
         throw new Error(`Invalid interface entry on ${sd.id}`);
       }
-      const iface = d.getInterface(si.name);
+      let iface = d.getInterface(si.name);
+      if (!iface && si.name.includes('.') && d instanceof IpDevice && d.forwarding) {
+        const res = d.ensureSubinterface(si.name);
+        if (res.error || !res.iface) {
+          throw new Error(res.error ?? `Invalid subinterface ${si.name} on ${sd.id}`);
+        }
+        iface = res.iface;
+        if (si.vlanId !== undefined && si.vlanId !== null) {
+          const vErr = d.setSubinterfaceVlan(iface.name, si.vlanId);
+          if (vErr) throw new Error(vErr);
+        }
+      }
       if (!iface) {
         throw new Error(`Unknown interface ${si.name} on ${sd.id}`);
       }
@@ -187,7 +225,6 @@ export function restoreNetwork(data: SaveFile): {
     }
 
     if (d instanceof IpDevice) {
-      d.forwarding = Boolean(sd.forwarding);
       if (sd.services) {
         d.services.tcp = new Set(sd.services.tcp);
         d.services.udp = new Set(sd.services.udp);
@@ -238,7 +275,28 @@ export function restoreNetwork(data: SaveFile): {
     }
 
     if (d instanceof SwitchDevice) {
-      if (sd.vlans) for (const [port, vlan] of Object.entries(sd.vlans)) d.vlans.set(port, vlan);
+      if (Array.isArray(sd.createdVlans)) {
+        for (const v of sd.createdVlans) {
+          if (!isValidVlanId(v)) throw new Error(`Invalid VLAN ${v} on ${sd.id}`);
+          d.createdVlans.add(v);
+        }
+      }
+      if (sd.vlans) {
+        for (const [port, vlan] of Object.entries(sd.vlans)) {
+          const err = d.setAccessVlan(port, vlan);
+          if (err) throw new Error(err);
+        }
+      }
+      if (sd.trunks) {
+        for (const [port, tr] of Object.entries(sd.trunks)) {
+          const mErr = d.setPortMode(port, 'trunk');
+          if (mErr) throw new Error(mErr);
+          const nErr = d.setTrunkNativeVlan(port, tr.nativeVlan);
+          if (nErr) throw new Error(nErr);
+          const aErr = d.setTrunkAllowedVlans(port, tr.allowedVlans);
+          if (aErr) throw new Error(aErr);
+        }
+      }
       if (d instanceof ApDevice && sd.ssid) d.ssid = sd.ssid;
     }
   }

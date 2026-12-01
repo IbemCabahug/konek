@@ -14,5 +14,6 @@ export interface TraceEvent {
   srcMac?: string;
   dstMac?: string;
   ttl?: number;
+  vlan?: number;
   reason: string;
 }

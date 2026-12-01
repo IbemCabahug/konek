@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { COURSE_MODULES, MVP_LABS, type CourseLesson, type LabProgressRecord } from '../labs';
+import { ALL_LABS, COURSE_MODULES, type CourseLesson, type LabProgressRecord } from '../labs';
 import type { StoredProject } from '../storage';
 import { KonekLogo } from './DeviceNode';
 
@@ -35,8 +35,10 @@ export function HomeView({
   const [trackFilter, setTrackFilter] = useState<TrackFilter>('all');
   const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
 
-  const completedCount = MVP_LABS.filter((l) => progress[l.id]?.completed).length;
-  const totalLabs = MVP_LABS.length;
+  const completedCount = ALL_LABS.filter((l) => progress[l.id]?.completed).length;
+  const totalLabs = ALL_LABS.length;
+  const learningTotal = ALL_LABS.filter((l) => l.mode === 'learning').length;
+  const troubleTotal = ALL_LABS.filter((l) => l.mode === 'troubleshooting').length;
   const pct = totalLabs > 0 ? Math.round((completedCount / totalLabs) * 100) : 0;
 
   return (
@@ -119,13 +121,13 @@ export function HomeView({
               className={trackFilter === 'learning' ? 'active' : ''}
               onClick={() => setTrackFilter('learning')}
             >
-              Learning (3)
+              Learning ({learningTotal})
             </button>
             <button
               className={trackFilter === 'troubleshooting' ? 'active' : ''}
               onClick={() => setTrackFilter('troubleshooting')}
             >
-              Troubleshooting (2)
+              Troubleshooting ({troubleTotal})
             </button>
           </div>
 
@@ -164,10 +166,12 @@ export function HomeView({
                             <div className="lesson-title-row">
                               <span className="lesson-code">{lesson.code}</span>
                               <span className="lesson-title">{lesson.title}</span>
-                              {lesson.mode && (
+                              {lesson.mode ? (
                                 <span className="pill">
                                   {isTrouble ? 'Troubleshoot' : 'Learning'}
                                 </span>
+                              ) : (
+                                <span className="pill">Planned · M3</span>
                               )}
                               {done && (
                                 <span className="pill ok">{isTrouble ? 'Solved' : 'Done'}</span>

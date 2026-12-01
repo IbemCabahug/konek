@@ -12,7 +12,8 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 | Command | Behavior | Limitations / Error Rules |
 |---|---|---|
 | `ipconfig` | Displays interface admin/operational status, MAC, IPv4/prefix, dotted mask, and default gateway | Rejects unexpected flags |
-| `ping [-c count] [-t ttl] <IPv4>` | Runs real simulated ICMP echo probes via scheduler (`count` default `4`, `1..20`; `ttl` `1..255`) | Literal IPv4 only in M1 (no DNS hostname resolution yet) |
+| `ping [-c count] [-t ttl] <IPv4>` | Runs real simulated ICMP echo probes via scheduler (`count` default `4`, `1..20`; `ttl` `1..255`) | Literal IPv4 only until Slice 3C DNS CLI |
+| `tracert [-m max-hops] <IPv4>` / `traceroute` | Runs incrementing-TTL ICMP echo probes (`max-hops` default `10`, `1..30`) | Stops on echo reply, terminal unreachable, or max hops; `*` on hop timeout |
 | `arp -a` | Displays non-expired entries (`< 60s`) from `IpDevice.freshArpEntries()` | Only `-a` supported |
 | `help` / `?` | Lists supported PC commands | Unknown commands print explicit error |
 
@@ -32,21 +33,31 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 |---|---|---|---|
 | `user` | `enable` | Router, Switch | Enters `privileged` mode (no password model in M1) |
 | `user`, `privileged` | `ping [-c N] [-t TTL] <IPv4>` | Router | Runs simulated ICMP echo probes (rejected on L2 switches) |
+| `user`, `privileged` | `traceroute [-m N] <IPv4>` | Router | Runs incrementing-TTL ICMP probes (rejected on L2 switches) |
 | `privileged` | `configure terminal` (`conf t`) | Router, Switch | Enters `config` mode |
 | `privileged` | `show ip interface brief` | Router, Switch | Prints live interface IP, admin status, and operational protocol status |
 | `privileged` | `show ip route` | Router | Prints connected (`C`) and static (`S`, `S*`) routes (rejected on switches) |
 | `privileged` | `show running-config` | Router, Switch | Renders current device configuration directly from live model |
 | `privileged` | `show mac address-table` | Switch | Prints live non-expired learned MAC entries (`< 300s`) (rejected on routers) |
+| `privileged` | `show vlan brief` | Switch | Prints configured VLAN IDs and access port assignments (rejected on routers) |
+| `privileged` | `show interfaces trunk` | Switch | Prints trunk ports, native VLAN, and allowed VLAN lists (rejected on routers) |
 | `privileged` | `copy running-config startup-config` | Router, Switch | Snapshots rendered running config into `device.startupConfig` |
 | `privileged` | `disable` / `exit` | Router, Switch | Returns to `user` mode |
 | `config` | `hostname <name>` | Router, Switch | Validates `^[A-Za-z][A-Za-z0-9_-]{0,31}$` and updates `device.name` |
-| `config` | `interface <port>` | Router, Switch | Selects exact existing port (`g0/0`–`g0/3` or `p1`–`p8`) and enters `config-if` |
+| `config` | `vlan <1-4094>` | Switch | Creates/registers VLAN ID in `SwitchDevice.createdVlans` |
+| `config`, `config-if` | `interface <port \| port.id>` | Router, Switch | Selects physical port (`g0/0`–`g0/3`, `p1`–`p8`) or creates/selects router dot1Q subinterface (`g0/0.10`) |
+| `config` | `no interface <port.id>` | Router | Deletes router dot1Q subinterface and removes routes bound to it |
 | `config` | `ip route <net> <mask> <next-hop>` | Router | Validates IPv4, contiguous mask, zero host bits in `<net>`, and reachable connected next-hop |
 | `config` | `no ip route <net> <mask> [<next-hop>]` | Router | Removes matching static route |
+| `config-if` | `encapsulation dot1q <1-4094>` | Router (subinterface) | Binds dot1Q VLAN tag (`1..4094`) to router subinterface; rejects duplicates on same parent |
+| `config-if` | `switchport mode <access \| trunk>` | Switch | Sets port mode (`access` or `trunk`) |
+| `config-if` | `switchport access vlan <1-4094>` | Switch | Assigns access VLAN (`1..4094`) |
+| `config-if` | `switchport trunk native vlan <1-4094>` | Switch | Sets untagged trunk native VLAN (`1..4094`) |
+| `config-if` | `switchport trunk allowed vlan <all \| list>` | Switch | Sets allowed VLANs (`all`, comma list, or hyphen ranges `10-20`) |
 | `config-if` | `ip address <IPv4> <mask>` | Router | Validates IPv4, contiguous mask, and valid host address (rejects net/broadcast for `<= /30` and switch ports) |
 | `config-if` | `no ip address` | Router | Clears interface IPv4 address |
 | `config-if` | `shutdown` / `no shutdown` | Router, Switch | Sets interface admin state (`up = false` / `up = true`) |
 | `config`, `config-if` | `exit` / `end` | Router, Switch | `exit` steps up one mode; `end` returns to `privileged` |
 | Any | `?` / `help` | Router, Switch | Prints commands valid for the active mode |
 
-**Tested in:** `tests/cli.test.ts`, `tests/scenarios-s01-s14.test.ts` (`S11`), `tests/labs-headless.test.ts` (`L03`–`L05`).
+**Tested in:** `tests/cli.test.ts`, `tests/scenarios-s01-s14.test.ts` (`S11`), `tests/labs-headless.test.ts` (`L03`–`L05`), `tests/m3-vlan-traceroute.test.ts`.

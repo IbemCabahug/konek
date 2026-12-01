@@ -1,11 +1,13 @@
 import type { IpDevice } from '../engine/ipdevice';
 import { ipToString, prefixToMaskString } from '../engine/ip';
 import { runPingCommand } from './ping-runner';
+import { runTracerouteCommand } from './traceroute-runner';
 import type { CliMode, CliSession, Running, TermIO } from './types';
 
 const PC_HELP = `Supported PC commands:
   ipconfig                  Show interface IPv4, mask, MAC, and default gateway
   ping [-c N] [-t TTL] <IP> Send simulated ICMP echo probes
+  tracert [-m N] <IP>       Trace hops using incrementing IPv4 TTL probes
   arp -a                    Show live simulated ARP cache entries
   help | ?                  Show this command list
 `;
@@ -49,6 +51,10 @@ export class HostCliSession implements CliSession {
 
       case 'ping':
         return runPingCommand(this.device, args, (s) => io.write(s), done);
+
+      case 'tracert':
+      case 'traceroute':
+        return runTracerouteCommand(this.device, args, (s) => io.write(s), done);
 
       case 'arp':
         if (args.length === 1 && args[0] === '-a') {

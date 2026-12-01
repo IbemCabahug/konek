@@ -8,6 +8,8 @@ export class NetInterface {
   link: Link | null = null;
   up = true;
   ip: { addr: U32; prefix: number } | null = null;
+  parent: NetInterface | null = null;
+  vlanId: number | null = null;
 
   constructor(
     public device: Device,
@@ -16,11 +18,21 @@ export class NetInterface {
   ) {}
 
   get operationalUp(): boolean {
+    if (this.parent) {
+      return this.up && this.parent.operationalUp && this.vlanId !== null;
+    }
     return this.up && this.link !== null && this.link.other(this).up;
   }
 
   send(frame: EthernetFrame): void {
-    if (this.operationalUp && this.link) this.link.transmit(this, frame);
+    if (!this.operationalUp) return;
+    if (this.parent) {
+      if (this.parent.link && this.vlanId !== null) {
+        this.parent.link.transmit(this.parent, { ...frame, vlanTag: this.vlanId });
+      }
+      return;
+    }
+    if (this.link) this.link.transmit(this, frame);
   }
 }
 
@@ -46,7 +58,7 @@ export abstract class Device {
   }
 
   freeInterface(): NetInterface | null {
-    return this.interfaces.find((i) => !i.link) ?? null;
+    return this.interfaces.find((i) => !i.link && !i.parent) ?? null;
   }
 
   abstract receiveFrame(iface: NetInterface, frame: EthernetFrame): void;

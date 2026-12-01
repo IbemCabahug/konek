@@ -5,6 +5,7 @@ import {
   cidrToString,
   ipToString,
   isValidHostAddress,
+  isValidVlanId,
   networkOf,
   parseCidr,
   parseIp,
@@ -20,6 +21,28 @@ interface InspectorPanelProps {
   onStateChanged: () => void;
 }
 
+function parseAllowedInput(raw: string): number[] | 'all' | null {
+  const clean = raw.trim().toLowerCase();
+  if (!clean || clean === 'all') return 'all';
+  const ids: number[] = [];
+  for (const part of clean.split(',')) {
+    const token = part.trim();
+    if (!token) return null;
+    if (token.includes('-')) {
+      const [aStr, bStr] = token.split('-');
+      const a = Number(aStr);
+      const b = Number(bStr);
+      if (!isValidVlanId(a) || !isValidVlanId(b) || b < a || b - a > 128) return null;
+      for (let v = a; v <= b; v++) if (!ids.includes(v)) ids.push(v);
+    } else {
+      const v = Number(token);
+      if (!isValidVlanId(v)) return null;
+      if (!ids.includes(v)) ids.push(v);
+    }
+  }
+  return ids.length > 0 ? ids : null;
+}
+
 export function InspectorPanel({
   device,
   onRenameDevice,
@@ -32,6 +55,11 @@ export function InspectorPanel({
   const [gwDraft, setGwDraft] = useState('');
   const [rtNet, setRtNet] = useState('');
   const [rtVia, setRtVia] = useState('');
+  const [subParent, setSubParent] = useState('g0/0');
+  const [subVlanDraft, setSubVlanDraft] = useState('10');
+  const [vlanDrafts, setVlanDrafts] = useState<Record<string, string>>({});
+  const [trunkNativeDrafts, setTrunkNativeDrafts] = useState<Record<string, string>>({});
+  const [trunkAllowedDrafts, setTrunkAllowedDrafts] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,13 +71,32 @@ export function InspectorPanel({
       drafts[iface.name] = iface.ip ? cidrToString(iface.ip.addr, iface.ip.prefix) : '';
     }
     setIpDrafts(drafts);
+
+    const firstPhys = device.interfaces.find((i) => !i.parent);
+    if (firstPhys) setSubParent(firstPhys.name);
+
     if (device instanceof IpDevice) {
       const def = device.staticRoutes.find((r) => r.prefix === 0);
       setGwDraft(def && def.via !== null ? ipToString(def.via) : '');
     } else {
       setGwDraft('');
     }
-  }, [device?.id, device?.name]);
+
+    if (device instanceof SwitchDevice) {
+      const vd: Record<string, string> = {};
+      const nd: Record<string, string> = {};
+      const ad: Record<string, string> = {};
+      for (const iface of device.interfaces) {
+        const cfg = device.getPortConfig(iface.name);
+        vd[iface.name] = String(cfg.accessVlan);
+        nd[iface.name] = String(cfg.nativeVlan);
+        ad[iface.name] = cfg.allowedVlans === 'all' ? 'all' : cfg.allowedVlans.join(',');
+      }
+      setVlanDrafts(vd);
+      setTrunkNativeDrafts(nd);
+      setTrunkAllowedDrafts(ad);
+    }
+  }, [device?.id, device?.name, device?.interfaces.length]);
 
   if (!device) {
     return (
@@ -62,6 +109,7 @@ export function InspectorPanel({
   const ipDev = device instanceof IpDevice ? device : null;
   const swDev = device instanceof SwitchDevice ? device : null;
   const isRouter = device.kind === 'router' || device.kind === 'firewall';
+  const physicalPorts = device.interfaces.filter((i) => !i.parent);
 
   const applyIp = (ifaceName: string) => {
     if (!ipDev) return;
@@ -156,6 +204,28 @@ export function InspectorPanel({
     onStateChanged();
   };
 
+  const addSubinterface = () => {
+    if (!ipDev || !isRouter) return;
+    setErr(null);
+    const vid = Number(subVlanDraft.trim());
+    if (!isValidVlanId(vid)) {
+      setErr('Enter a valid 802.1Q VLAN ID (1..4094).');
+      return;
+    }
+    const subName = `${subParent}.${vid}`;
+    const created = ipDev.ensureSubinterface(subName);
+    if (created.error || !created.iface) {
+      setErr(created.error ?? 'Could not create subinterface');
+      return;
+    }
+    const vErr = ipDev.setSubinterfaceVlan(subName, vid);
+    if (vErr) {
+      setErr(vErr);
+      return;
+    }
+    onStateChanged();
+  };
+
   return (
     <>
       {err && <div className="status-banner error">{err}</div>}
@@ -198,31 +268,55 @@ export function InspectorPanel({
         <strong>Interfaces</strong>
         {device.interfaces.map((iface) => {
           const peer = iface.link ? iface.link.other(iface) : null;
+          const isSub = iface.parent !== null;
+          const swCfg = swDev ? swDev.getPortConfig(iface.name) : null;
+
           return (
             <div
               key={iface.name}
               style={{ borderTop: '1px solid var(--border)', paddingTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}
             >
               <div className="row" style={{ justifyContent: 'space-between' }}>
-                <span className="mono" style={{ fontWeight: 700 }}>
-                  {iface.name}
-                </span>
+                <div className="row">
+                  <span className="mono" style={{ fontWeight: 700 }}>
+                    {iface.name}
+                  </span>
+                  {isSub && (
+                    <span className="pill">
+                      {iface.vlanId !== null ? `dot1Q ${iface.vlanId}` : 'no VLAN'}
+                    </span>
+                  )}
+                </div>
                 <span className={`pill ${iface.operationalUp ? 'ok' : !iface.up ? 'fail' : ''}`}>
                   {!iface.up ? 'Admin DOWN' : iface.operationalUp ? 'UP' : 'No link'}
                 </span>
-                <button
-                  className={iface.up ? '' : 'ok'}
-                  onClick={() => {
-                    iface.up = !iface.up;
-                    onStateChanged();
-                  }}
-                >
-                  {iface.up ? 'Shutdown' : 'No shutdown'}
-                </button>
+                <div className="row">
+                  <button
+                    className={iface.up ? '' : 'ok'}
+                    onClick={() => {
+                      iface.up = !iface.up;
+                      onStateChanged();
+                    }}
+                  >
+                    {iface.up ? 'Shutdown' : 'No shutdown'}
+                  </button>
+                  {isSub && ipDev && (
+                    <button
+                      className="danger"
+                      onClick={() => {
+                        ipDev.removeSubinterface(iface.name);
+                        onStateChanged();
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
               </div>
+
               <div className="muted mono">
-                MAC {iface.mac}
-                {peer ? ` · ↔ ${peer.device.name}:${peer.name}` : ' · unplugged'}
+                {isSub ? `Parent ${iface.parent!.name}` : `MAC ${iface.mac}`}
+                {!isSub && (peer ? ` · ↔ ${peer.device.name}:${peer.name}` : ' · unplugged')}
                 {iface.link && (
                   <>
                     {' '}
@@ -235,6 +329,7 @@ export function InspectorPanel({
                   </>
                 )}
               </div>
+
               {ipDev && (
                 <div className="row">
                   <input
@@ -249,10 +344,135 @@ export function InspectorPanel({
                   <button onClick={() => applyIp(iface.name)}>Apply</button>
                 </div>
               )}
+
+              {swDev && swCfg && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div className="row">
+                    <select
+                      aria-label={`${iface.name} switchport mode`}
+                      value={swCfg.mode}
+                      onChange={(e) => {
+                        setErr(null);
+                        const nextMode = e.target.value === 'trunk' ? 'trunk' : 'access';
+                        const res = swDev.setPortMode(iface.name, nextMode);
+                        if (res) setErr(res);
+                        else onStateChanged();
+                      }}
+                    >
+                      <option value="access">Access</option>
+                      <option value="trunk">Trunk (802.1Q)</option>
+                    </select>
+
+                    {swCfg.mode === 'access' ? (
+                      <>
+                        <input
+                          type="text"
+                          style={{ width: 84 }}
+                          value={vlanDrafts[iface.name] ?? String(swCfg.accessVlan)}
+                          onChange={(e) =>
+                            setVlanDrafts((p) => ({ ...p, [iface.name]: e.target.value }))
+                          }
+                          aria-label={`${iface.name} access VLAN`}
+                          placeholder="VLAN 1..4094"
+                        />
+                        <button
+                          onClick={() => {
+                            setErr(null);
+                            const vid = Number((vlanDrafts[iface.name] ?? '').trim());
+                            const res = swDev.setAccessVlan(iface.name, vid);
+                            if (res) setErr(res);
+                            else onStateChanged();
+                          }}
+                        >
+                          Set VLAN
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <input
+                          type="text"
+                          style={{ width: 76 }}
+                          value={trunkNativeDrafts[iface.name] ?? String(swCfg.nativeVlan)}
+                          onChange={(e) =>
+                            setTrunkNativeDrafts((p) => ({ ...p, [iface.name]: e.target.value }))
+                          }
+                          aria-label={`${iface.name} trunk native VLAN`}
+                          placeholder="Native"
+                        />
+                        <input
+                          type="text"
+                          style={{ width: 110 }}
+                          value={
+                            trunkAllowedDrafts[iface.name] ??
+                            (swCfg.allowedVlans === 'all' ? 'all' : swCfg.allowedVlans.join(','))
+                          }
+                          onChange={(e) =>
+                            setTrunkAllowedDrafts((p) => ({ ...p, [iface.name]: e.target.value }))
+                          }
+                          aria-label={`${iface.name} trunk allowed VLANs`}
+                          placeholder="all or 10,20"
+                        />
+                        <button
+                          onClick={() => {
+                            setErr(null);
+                            const nat = Number((trunkNativeDrafts[iface.name] ?? '').trim());
+                            const allowed = parseAllowedInput(trunkAllowedDrafts[iface.name] ?? 'all');
+                            if (!allowed) {
+                              setErr('Allowed VLANs must be "all" or a list/range (e.g. 10,20).');
+                              return;
+                            }
+                            const nErr = swDev.setTrunkNativeVlan(iface.name, nat);
+                            if (nErr) {
+                              setErr(nErr);
+                              return;
+                            }
+                            const aErr = swDev.setTrunkAllowedVlans(iface.name, allowed);
+                            if (aErr) {
+                              setErr(aErr);
+                              return;
+                            }
+                            onStateChanged();
+                          }}
+                        >
+                          Apply trunk
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
+
+      {ipDev && isRouter && physicalPorts.length > 0 && (
+        <div className="card">
+          <strong>Add 802.1Q subinterface</strong>
+          <div className="row">
+            <select
+              value={subParent}
+              onChange={(e) => setSubParent(e.target.value)}
+              aria-label="Subinterface parent port"
+            >
+              {physicalPorts.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              style={{ width: 92 }}
+              value={subVlanDraft}
+              onChange={(e) => setSubVlanDraft(e.target.value)}
+              placeholder="VLAN 10"
+              aria-label="Subinterface VLAN ID"
+            />
+            <button onClick={addSubinterface}>Add dot1Q</button>
+          </div>
+        </div>
+      )}
 
       {ipDev && !isRouter && (
         <div className="card">
@@ -329,7 +549,12 @@ export function InspectorPanel({
 
       {swDev && (
         <div className="card">
-          <strong>Switch MAC table</strong>
+          <strong>Switch VLANs &amp; MAC table</strong>
+          {swDev.getVlanSummary().map((v) => (
+            <div key={v.vlan} className="mono">
+              VLAN {v.vlan}: {v.ports.length ? v.ports.join(', ') : '(trunk only / empty)'}
+            </div>
+          ))}
           {swDev.getMacEntries().length === 0 ? (
             <span className="muted">No learned MACs yet.</span>
           ) : (

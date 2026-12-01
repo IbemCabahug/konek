@@ -235,6 +235,69 @@ export abstract class IpDevice extends Device {
     return this.interfaces.some((i) => i.ip && i.ip.addr === ip);
   }
 
+  ensureSubinterface(name: string): { iface: NetInterface | null; error: string | null } {
+    if (!this.forwarding) {
+      return { iface: null, error: 'Subinterfaces are only supported on routers' };
+    }
+    const existing = this.getInterface(name);
+    if (existing) {
+      if (!existing.parent) {
+        return { iface: null, error: `"${name}" is a physical interface, not a subinterface` };
+      }
+      return { iface: existing, error: null };
+    }
+    const dot = name.indexOf('.');
+    if (dot <= 0) {
+      return { iface: null, error: `Invalid subinterface "${name}" (expected <port>.<id>, e.g. g0/0.10)` };
+    }
+    const parentName = name.slice(0, dot);
+    const subStr = name.slice(dot + 1);
+    const subId = Number(subStr);
+    if (!/^\d+$/.test(subStr) || !Number.isInteger(subId) || subId < 1 || subId > 4094) {
+      return { iface: null, error: `Invalid subinterface ID "${subStr}" (expected 1..4094)` };
+    }
+    const parent = this.getInterface(parentName);
+    if (!parent || parent.parent !== null) {
+      return { iface: null, error: `Parent interface "${parentName}" not found` };
+    }
+    const sub = new NetInterface(this, name, parent.mac);
+    sub.parent = parent;
+    sub.up = true;
+    this.interfaces.push(sub);
+    return { iface: sub, error: null };
+  }
+
+  setSubinterfaceVlan(name: string, vlanId: number | null): string | null {
+    const iface = this.getInterface(name);
+    if (!iface || !iface.parent) {
+      return `"${name}" is not a dot1Q subinterface`;
+    }
+    if (vlanId === null) {
+      iface.vlanId = null;
+      return null;
+    }
+    if (!Number.isInteger(vlanId) || vlanId < 1 || vlanId > 4094) {
+      return `Invalid VLAN ID ${vlanId} (expected 1..4094)`;
+    }
+    const clash = this.interfaces.find(
+      (i) => i !== iface && i.parent === iface.parent && i.vlanId === vlanId,
+    );
+    if (clash) {
+      return `VLAN ${vlanId} is already assigned to ${clash.name}`;
+    }
+    iface.vlanId = vlanId;
+    return null;
+  }
+
+  removeSubinterface(name: string): string | null {
+    const idx = this.interfaces.findIndex((i) => i.name === name);
+    if (idx < 0) return `Interface "${name}" not found`;
+    if (!this.interfaces[idx].parent) return `Cannot delete physical interface "${name}"`;
+    this.interfaces.splice(idx, 1);
+    this.staticRoutes = this.staticRoutes.filter((r) => r.ifaceName !== name);
+    return null;
+  }
+
   routes(): Route[] {
     const rs: Route[] = [];
     for (const i of this.interfaces) {
@@ -637,12 +700,31 @@ export abstract class IpDevice extends Device {
 
   receiveFrame(iface: NetInterface, frame: EthernetFrame): void {
     if (!iface.up) return;
+    let targetIface = iface;
+    if (frame.vlanTag !== undefined) {
+      const sub = this.interfaces.find((i) => i.parent === iface && i.vlanId === frame.vlanTag);
+      if (!sub || !sub.up) {
+        this.network.emitTrace({
+          deviceId: this.id,
+          deviceName: this.name,
+          iface: iface.name,
+          protocol: 'ethernet',
+          action: 'drop',
+          srcMac: frame.srcMac,
+          dstMac: frame.dstMac,
+          vlan: frame.vlanTag,
+          reason: `no active 802.1Q subinterface for VLAN ${frame.vlanTag} on ${iface.name}`,
+        });
+        return;
+      }
+      targetIface = sub;
+    }
     if (frame.payload.kind === 'arp') {
-      this.handleArp(iface, frame.payload);
+      this.handleArp(targetIface, frame.payload);
       return;
     }
-    if (frame.dstMac !== iface.mac && frame.dstMac !== BROADCAST_MAC) return;
-    this.handleIp(frame.payload, iface.name);
+    if (frame.dstMac !== targetIface.mac && frame.dstMac !== BROADCAST_MAC) return;
+    this.handleIp(frame.payload, targetIface.name);
   }
 
   private handleIp(pktIn: Ipv4Packet, iif: string): void {
@@ -880,7 +962,7 @@ export abstract class IpDevice extends Device {
 
   private resolveAndSend(iface: NetInterface, nextHop: U32, pkt: Ipv4Packet): void {
     const cached = this.arpTable.get(nextHop);
-    if (cached) {
+    if (cached && cached.ifaceName === iface.name) {
       if (this.network.now - cached.at < this.arpTimeoutMs) {
         this.network.emitTrace({
           deviceId: this.id,

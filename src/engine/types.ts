@@ -135,5 +135,6 @@ export type FramePayload = ArpPayload | Ipv4Packet;
 export interface EthernetFrame {
   srcMac: string;
   dstMac: string;
+  vlanTag?: number;
   payload: FramePayload;
 }

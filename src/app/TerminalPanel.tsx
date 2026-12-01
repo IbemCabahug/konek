@@ -16,21 +16,36 @@ interface TerminalPanelProps {
 }
 
 const COMPLETIONS_BY_MODE: Record<string, string[]> = {
-  pc: ['ipconfig', 'ping ', 'arp -a', 'help'],
-  user: ['enable', 'ping ', '?'],
+  pc: ['ipconfig', 'ping ', 'tracert ', 'traceroute ', 'arp -a', 'help'],
+  user: ['enable', 'ping ', 'traceroute ', '?'],
   privileged: [
     'configure terminal',
     'show ip interface brief',
     'show ip route',
     'show running-config',
     'show mac address-table',
+    'show vlan brief',
+    'show interfaces trunk',
     'copy running-config startup-config',
     'ping ',
+    'traceroute ',
     'disable',
     'exit',
   ],
-  config: ['hostname ', 'interface ', 'ip route ', 'no ip route ', 'exit', 'end'],
-  'config-if': ['ip address ', 'no ip address', 'shutdown', 'no shutdown', 'exit', 'end'],
+  config: ['hostname ', 'vlan ', 'interface ', 'ip route ', 'no ip route ', 'exit', 'end'],
+  'config-if': [
+    'ip address ',
+    'no ip address',
+    'encapsulation dot1q ',
+    'switchport mode ',
+    'switchport access vlan ',
+    'switchport trunk native vlan ',
+    'switchport trunk allowed vlan ',
+    'shutdown',
+    'no shutdown',
+    'exit',
+    'end',
+  ],
 };
 
 export function TerminalPanel({

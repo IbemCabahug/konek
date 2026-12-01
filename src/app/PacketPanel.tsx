@@ -114,6 +114,12 @@ export function PacketPanel({
                       <span>{ev.ttl}</span>
                     </>
                   )}
+                  {ev.vlan !== undefined && (
+                    <>
+                      <span>802.1Q VLAN</span>
+                      <span>{ev.vlan}</span>
+                    </>
+                  )}
                   {ev.srcMac && (
                     <>
                       <span>L2 src → dst</span>

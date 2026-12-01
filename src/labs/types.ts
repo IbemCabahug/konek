@@ -1,5 +1,7 @@
 export type AppMode = 'sandbox' | 'learning' | 'troubleshooting';
 
+export type BaseTopologyKey = 'A' | 'B' | 'C' | 'VLAN_ISO' | 'ROAS';
+
 export type LabCheck =
   | {
       check: 'interfaceIPv4';
@@ -43,12 +45,34 @@ export type LabCheck =
       check: 'coldArpExchange';
       source: string;
       destination: string;
+    }
+  | {
+      check: 'switchPortVlan';
+      device: string;
+      port: string;
+      mode: 'access' | 'trunk';
+      accessVlan?: number;
+      allowedVlan?: number;
+    }
+  | {
+      check: 'subinterface';
+      device: string;
+      port: string;
+      vlanId: number;
+      address: string;
+      prefix: number;
+    }
+  | {
+      check: 'tracerouteHops';
+      source: string;
+      destination: string;
+      expectedHops: string[];
     };
 
 export interface LabDefinition {
   id: string;
   mode: 'learning' | 'troubleshooting';
-  base: 'A' | 'B' | 'C';
+  base: BaseTopologyKey;
   title: string;
   objectives: string[];
   hints: string[];

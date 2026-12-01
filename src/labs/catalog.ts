@@ -1,5 +1,5 @@
 import { IpDevice, Network, createDevice, parseIp } from '../engine';
-import type { LabDefinition } from './types';
+import type { BaseTopologyKey, LabDefinition } from './types';
 
 interface TopoDeviceDef {
   id: string;
@@ -24,7 +24,7 @@ interface TopoDef {
 
 const ip = (s: string) => parseIp(s)!;
 
-export const BASE_TOPOLOGIES: Record<'A' | 'B' | 'C', TopoDef> = {
+export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
   A: {
     devices: [
       {
@@ -205,6 +205,104 @@ export const BASE_TOPOLOGIES: Record<'A' | 'B' | 'C', TopoDef> = {
       { id: 'S2:p2-H2:eth0', a: { device: 'S2', port: 'p2' }, b: { device: 'H2', port: 'eth0' } },
     ],
   },
+  VLAN_ISO: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 20,
+        y: 200,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 160,
+        y: 200,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.20', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H3',
+        kind: 'host',
+        x: 300,
+        y: 200,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.30', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 160,
+        y: 55,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-S1:p1', a: { device: 'H1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'H2:eth0-S1:p2', a: { device: 'H2', port: 'eth0' }, b: { device: 'S1', port: 'p2' } },
+      { id: 'H3:eth0-S1:p3', a: { device: 'H3', port: 'eth0' }, b: { device: 'S1', port: 'p3' } },
+    ],
+  },
+  ROAS: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 30,
+        y: 220,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: '192.168.10.1',
+        routes: [],
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 160,
+        y: 135,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 160,
+        y: 35,
+        ports: [{ id: 'g0/0', ipv4: null, prefix: null, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 290,
+        y: 220,
+        ports: [{ id: 'eth0', ipv4: '192.168.20.20', prefix: 24, adminUp: true }],
+        gateway: '192.168.20.1',
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-S1:p1', a: { device: 'H1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'H2:eth0-S1:p2', a: { device: 'H2', port: 'eth0' }, b: { device: 'S1', port: 'p2' } },
+      { id: 'S1:p3-R1:g0/0', a: { device: 'S1', port: 'p3' }, b: { device: 'R1', port: 'g0/0' } },
+    ],
+  },
 };
 
 export const MVP_LABS: LabDefinition[] = [
@@ -327,7 +425,83 @@ export const MVP_LABS: LabDefinition[] = [
   },
 ];
 
-export function buildBaseTopology(key: 'A' | 'B' | 'C'): {
+export const M3_LABS: LabDefinition[] = [
+  {
+    id: 'L06',
+    mode: 'learning',
+    base: 'VLAN_ISO',
+    title: 'Access VLANs & broadcast isolation',
+    objectives: [
+      'Assign S1 p1 and p2 to access VLAN 10.',
+      'Assign S1 p3 to access VLAN 20.',
+      'Verify H1 can ping H2 (same VLAN), while H1 cannot ping H3 (isolated VLAN) even in the same IPv4 subnet.',
+    ],
+    hints: [
+      'Use Switch CLI (`vlan 10`, `interface p1`, `switchport access vlan 10`) or the Configure tab.',
+      'All three hosts share 192.168.10.0/24; Layer 2 VLAN boundaries isolate broadcast/ARP frames.',
+    ],
+    checks: [
+      { check: 'switchPortVlan', device: 'S1', port: 'p1', mode: 'access', accessVlan: 10 },
+      { check: 'switchPortVlan', device: 'S1', port: 'p2', mode: 'access', accessVlan: 10 },
+      { check: 'switchPortVlan', device: 'S1', port: 'p3', mode: 'access', accessVlan: 20 },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+      { check: 'ping', source: 'H1', destination: 'H3', success: false },
+    ],
+    explanation: 'A switch separates MAC learning and flooding by VLAN, isolating VLAN 20 from VLAN 10 at Layer 2.',
+  },
+  {
+    id: 'L07',
+    mode: 'learning',
+    base: 'ROAS',
+    title: '802.1Q trunk & Router-on-a-Stick',
+    objectives: [
+      'Configure S1 p3 as an 802.1Q trunk allowing VLANs 10 and 20 (p1=VLAN 10, p2=VLAN 20).',
+      'Create R1 subinterfaces g0/0.10 (dot1q 10, 192.168.10.1/24) and g0/0.20 (dot1q 20, 192.168.20.1/24).',
+      'Verify bidirectional ping between H1 and H2.',
+    ],
+    hints: [
+      'Keep R1 physical g0/0 UP with no IPv4 address.',
+      'In R1 config mode: `interface g0/0.10`, `encapsulation dot1q 10`, `ip address 192.168.10.1 255.255.255.0`.',
+    ],
+    checks: [
+      { check: 'switchPortVlan', device: 'S1', port: 'p1', mode: 'access', accessVlan: 10 },
+      { check: 'switchPortVlan', device: 'S1', port: 'p2', mode: 'access', accessVlan: 20 },
+      { check: 'switchPortVlan', device: 'S1', port: 'p3', mode: 'trunk', allowedVlan: 10 },
+      { check: 'switchPortVlan', device: 'S1', port: 'p3', mode: 'trunk', allowedVlan: 20 },
+      { check: 'subinterface', device: 'R1', port: 'g0/0.10', vlanId: 10, address: '192.168.10.1', prefix: 24 },
+      { check: 'subinterface', device: 'R1', port: 'g0/0.20', vlanId: 20, address: '192.168.20.1', prefix: 24 },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+      { check: 'ping', source: 'H2', destination: 'H1', success: true },
+    ],
+    explanation: 'The 802.1Q trunk carries tagged VLAN 10 and 20 frames to R1, which routes between subinterfaces at Layer 3.',
+  },
+  {
+    id: 'L08',
+    mode: 'troubleshooting',
+    base: 'C',
+    title: 'Trace and repair a routed path',
+    objectives: [
+      'Run `tracert 192.168.20.20` on H1 and notice replies stall because R2 cannot reach 192.168.10.0/24.',
+      'Restore R2 static route to 192.168.10.0/24 via 10.0.0.1.',
+      'Verify full 3-hop traceroute (R1 -> R2 -> H2) and bidirectional ping.',
+    ],
+    hints: [
+      'Compare `show ip route` on R1 and R2.',
+      'Hop 1 (192.168.10.1) replies with Time Exceeded only if R1 knows how to return ICMP to 192.168.10.10; Hop 2 needs R2 to have a route back.',
+    ],
+    checks: [
+      { check: 'routePresent', device: 'R2', network: '192.168.10.0', prefix: 24, via: '10.0.0.1' },
+      { check: 'tracerouteHops', source: 'H1', destination: 'H2', expectedHops: ['192.168.10.1', '10.0.0.2', '192.168.20.20'] },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+      { check: 'ping', source: 'H2', destination: 'H1', success: true },
+    ],
+    explanation: 'Traceroute reveals every working router hop before a missing return route causes silent timeouts.',
+  },
+];
+
+export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS];
+
+export function buildBaseTopology(key: BaseTopologyKey): {
   network: Network;
   positions: Record<string, { x: number; y: number }>;
 } {
@@ -368,7 +542,7 @@ export function buildLabNetwork(labId: string): {
   network: Network;
   positions: Record<string, { x: number; y: number }>;
 } {
-  const lab = MVP_LABS.find((l) => l.id === labId);
+  const lab = ALL_LABS.find((l) => l.id === labId);
   if (!lab) throw new Error(`Unknown lab "${labId}"`);
   const { network, positions } = buildBaseTopology(lab.base);
 
@@ -400,6 +574,22 @@ export function buildLabNetwork(labId: string): {
     }
     case 'L05': {
       network.devices.get('R1')!.getInterface('g0/1')!.up = false;
+      break;
+    }
+    case 'L06': {
+      // H1/H2/H3 start together in default VLAN 1; student assigns p1,p2=VLAN 10, p3=VLAN 20
+      break;
+    }
+    case 'L07': {
+      const s1 = network.devices.get('S1');
+      if (s1 && 'setAccessVlan' in s1) {
+        (s1 as import('../engine').SwitchDevice).setAccessVlan('p1', 10);
+        (s1 as import('../engine').SwitchDevice).setAccessVlan('p2', 20);
+      }
+      break;
+    }
+    case 'L08': {
+      (network.devices.get('R2') as IpDevice).delRoute(ip('192.168.10.0'), 24);
       break;
     }
   }

@@ -1,6 +1,7 @@
 import {
   IpDevice,
   Network,
+  SwitchDevice,
   ipToString,
   networkOf,
   parseIp,
@@ -64,6 +65,59 @@ function runIsolatedPing(
   return { ok: false, arpCount, reason: 'request timed out' };
 }
 
+function runIsolatedTraceroute(
+  sourceNet: Network,
+  srcIdOrName: string,
+  dstIdOrName: string,
+  maxHops = 10,
+): { hops: string[]; reached: boolean; reason: string } {
+  const clone = restoreNetwork(serializeNetwork(sourceNet, {})).network;
+  clone.resetDynamicState();
+
+  const src = findByIdOrName(clone, srcIdOrName);
+  const dst = findByIdOrName(clone, dstIdOrName);
+  if (!(src instanceof IpDevice) || !(dst instanceof IpDevice)) {
+    return { hops: [], reached: false, reason: 'missing source or destination IP device' };
+  }
+  const dstIp = dst.interfaces.find((i) => i.ip)?.ip?.addr;
+  if (dstIp === undefined) {
+    return { hops: [], reached: false, reason: `${dst.name} has no IPv4 address` };
+  }
+
+  const hops: string[] = [];
+  for (let ttl = 1; ttl <= maxHops; ttl++) {
+    const evs: IcmpEvent[] = [];
+    const id = src.allocIcmpId();
+    src.onIcmp(id, (e) => evs.push(e));
+    const err = src.sendEcho(dstIp, id, ttl, ttl);
+    if (err) {
+      src.offIcmp(id);
+      return { hops, reached: false, reason: err };
+    }
+    clone.scheduler.advanceTo(clone.scheduler.now + 5_000);
+    src.offIcmp(id);
+
+    const ev = evs[0];
+    if (!ev) {
+      return { hops, reached: false, reason: `hop ${ttl} timed out` };
+    }
+    if (ev.type === 'time-exceeded') {
+      hops.push(ipToString(ev.from));
+      continue;
+    }
+    if (ev.type === 'reply') {
+      hops.push(ipToString(ev.from));
+      return { hops, reached: true, reason: `reached ${ipToString(dstIp)} in ${hops.length} hops` };
+    }
+    return {
+      hops,
+      reached: false,
+      reason: ev.type === 'unreachable' ? `ICMP ${ev.code} unreachable` : ev.message,
+    };
+  }
+  return { hops, reached: false, reason: 'max hops reached' };
+}
+
 function checkLabel(c: LabCheck): string {
   switch (c.check) {
     case 'interfaceIPv4':
@@ -80,6 +134,14 @@ function checkLabel(c: LabCheck): string {
       return `Ping ${c.source} → ${c.destination}`;
     case 'coldArpExchange':
       return `Cold ARP exchange ${c.source} → ${c.destination}`;
+    case 'switchPortVlan':
+      return c.mode === 'access'
+        ? `${c.device} ${c.port} access VLAN ${c.accessVlan ?? 1}`
+        : `${c.device} ${c.port} trunk${c.allowedVlan ? ` allowing VLAN ${c.allowedVlan}` : ''}`;
+    case 'subinterface':
+      return `${c.device} ${c.port} (dot1q ${c.vlanId}) = ${c.address}/${c.prefix}`;
+    case 'tracerouteHops':
+      return `Traceroute ${c.source} → ${c.destination}`;
   }
 }
 
@@ -156,6 +218,54 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           detail: pass
             ? `${probe.arpCount} ARP frames observed`
             : `${probe.reason} (ARP frames: ${probe.arpCount})`,
+        };
+      }
+      case 'switchPortVlan': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof SwitchDevice)) return { index, label, pass: false, detail: 'not a switch' };
+        const cfg = dev.getPortConfig(c.port);
+        if (cfg.mode !== c.mode) {
+          return { index, label, pass: false, detail: `current mode: ${cfg.mode}` };
+        }
+        if (c.mode === 'access' && c.accessVlan !== undefined) {
+          const pass = cfg.accessVlan === c.accessVlan;
+          return { index, label, pass, detail: `access VLAN ${cfg.accessVlan}` };
+        }
+        if (c.mode === 'trunk' && c.allowedVlan !== undefined) {
+          const pass = dev.isVlanAllowed(c.port, c.allowedVlan);
+          return {
+            index,
+            label,
+            pass,
+            detail: `allowed: ${cfg.allowedVlans === 'all' ? 'all' : cfg.allowedVlans.join(',')}`,
+          };
+        }
+        return { index, label, pass: true, detail: cfg.mode };
+      }
+      case 'subinterface': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
+        const iface = dev.getInterface(c.port);
+        if (!iface || !iface.parent) return { index, label, pass: false, detail: 'subinterface not found' };
+        if (iface.vlanId !== c.vlanId) {
+          return { index, label, pass: false, detail: `dot1q: ${iface.vlanId ?? 'unset'}` };
+        }
+        if (!iface.ip) return { index, label, pass: false, detail: 'no IPv4 configured' };
+        const got = `${ipToString(iface.ip.addr)}/${iface.ip.prefix}`;
+        const pass = ipToString(iface.ip.addr) === c.address && iface.ip.prefix === c.prefix && iface.up;
+        return { index, label, pass, detail: `${got} (${iface.up ? 'up' : 'down'})` };
+      }
+      case 'tracerouteHops': {
+        const tr = runIsolatedTraceroute(net, c.source, c.destination);
+        const match =
+          tr.reached &&
+          tr.hops.length === c.expectedHops.length &&
+          tr.hops.every((h, idx) => h === c.expectedHops[idx]);
+        return {
+          index,
+          label,
+          pass: match,
+          detail: tr.hops.length ? `hops: ${tr.hops.join(' → ')} (${tr.reason})` : tr.reason,
         };
       }
     }
