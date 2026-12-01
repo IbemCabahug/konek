@@ -107,21 +107,12 @@ export function LabOverlay({ lab, report, onCheck, onReset }: LabOverlayProps) {
             </span>
           </div>
           {report.results.map((r) => (
-            <div
-              key={r.index}
-              style={{
-                borderTop: '1px solid var(--border)',
-                paddingTop: 5,
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <div>
+            <div key={r.index} className="lab-check-row">
+              <div className="lab-check-info">
                 <div style={{ fontWeight: 600, fontSize: 13 }}>{r.label}</div>
                 <div className="muted">{r.detail}</div>
               </div>
-              <span className={`pill ${r.pass ? 'ok' : 'fail'}`}>
+              <span className={`pill status-badge ${r.pass ? 'ok' : 'fail'}`}>
                 {r.pass ? 'PASS' : 'FAIL'}
               </span>
             </div>

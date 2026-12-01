@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Network, type SaveFile } from '../engine';
 import { buildBaseTopology, buildLabNetwork, type AppMode, type LabProgressRecord } from '../labs';
 import {
@@ -10,7 +10,7 @@ import {
   saveLabProgress,
   type StoredProject,
 } from '../storage';
-import { HomeView } from './HomeView';
+import { HomeView, type TrackFilter } from './HomeView';
 import { WorkspaceView, type WorkspaceSession } from './WorkspaceView';
 
 export function App() {
@@ -18,6 +18,8 @@ export function App() {
   const [progress, setProgress] = useState<Record<string, LabProgressRecord>>({});
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [session, setSession] = useState<WorkspaceSession | null>(null);
+  const homeScrollTopRef = useRef(0);
+  const [homeTrackFilter, setHomeTrackFilter] = useState<TrackFilter>('all');
 
   const refreshHome = useCallback(async () => {
     try {
@@ -135,6 +137,12 @@ export function App() {
         projects={projects}
         progress={progress}
         storageNotice={storageNotice}
+        initialScrollTop={homeScrollTopRef.current}
+        onScrollChange={(top) => {
+          homeScrollTopRef.current = top;
+        }}
+        trackFilter={homeTrackFilter}
+        onTrackFilterChange={setHomeTrackFilter}
         onNewBlank={openBlank}
         onNewTemplate={openTemplate}
         onOpenLab={openLab}

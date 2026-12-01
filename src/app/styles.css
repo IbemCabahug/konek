@@ -317,10 +317,12 @@ textarea {
 .pill {
   display: inline-flex;
   align-items: center;
+  align-self: center;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
   flex-shrink: 0;
   border: 1px solid var(--border);
@@ -338,6 +340,26 @@ textarea {
   background: #fee2e2;
   border-color: var(--fail);
   color: var(--fail);
+}
+
+.pill.status-badge {
+  min-width: 54px;
+  height: 24px;
+  justify-content: center;
+}
+
+.lab-check-row {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lab-check-info {
+  flex: 1;
+  min-width: 0;
 }
 
 .saved-row {
@@ -390,17 +412,17 @@ textarea {
   padding: 5px 8px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
-  overflow-x: auto;
+  overflow: hidden;
 }
 
 .ws-title {
+  flex: 1 1 0;
+  min-width: 0;
   font-weight: 700;
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-right: auto;
-  min-width: 60px;
 }
 
 .ws-tools {
@@ -424,6 +446,18 @@ textarea {
   background: var(--surface);
   flex-shrink: 0;
   overflow-x: auto;
+}
+
+.ws-bar-landscape .ws-title {
+  flex: 1 1 80px;
+  min-width: 60px;
+}
+
+.ws-header button,
+.ws-tools button,
+.ws-bar-landscape button,
+.ws-bar-landscape .device-menu-wrap {
+  flex-shrink: 0;
 }
 
 .ws-bar-landscape button {

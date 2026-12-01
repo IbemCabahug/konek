@@ -348,7 +348,9 @@ function WorkspaceInner({
       <div className="ws-bars-portrait">
         <header className="ws-header">
           <button onClick={onBackHome}>← Home</button>
-          <span className="ws-title">{projectName}</span>
+          <span className="ws-title" title={projectName}>
+            {projectName}
+          </span>
           <button className="primary" onClick={handleSave}>
             Save
           </button>
@@ -384,7 +386,9 @@ function WorkspaceInner({
         <button onClick={onBackHome} aria-label="Back to Home">
           ←
         </button>
-        <span className="ws-title">{projectName}</span>
+        <span className="ws-title" title={projectName}>
+          {projectName}
+        </span>
         <div className="device-menu-wrap">
           <button
             className={deviceMenuOpen ? 'active' : ''}

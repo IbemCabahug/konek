@@ -1,12 +1,18 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ALL_LABS, COURSE_MODULES, type CourseLesson, type LabProgressRecord } from '../labs';
 import type { StoredProject } from '../storage';
 import { KonekLogo } from './DeviceNode';
+
+export type TrackFilter = 'all' | 'learning' | 'troubleshooting';
 
 interface HomeViewProps {
   projects: StoredProject[];
   progress: Record<string, LabProgressRecord>;
   storageNotice: string | null;
+  initialScrollTop: number;
+  onScrollChange: (scrollTop: number) => void;
+  trackFilter: TrackFilter;
+  onTrackFilterChange: (next: TrackFilter) => void;
   onNewBlank: () => void;
   onNewTemplate: (key: 'A' | 'B') => void;
   onOpenLab: (labId: string) => void;
@@ -15,12 +21,14 @@ interface HomeViewProps {
   onImportJsonText: (raw: string) => string | null;
 }
 
-type TrackFilter = 'all' | 'learning' | 'troubleshooting';
-
 export function HomeView({
   projects,
   progress,
   storageNotice,
+  initialScrollTop,
+  onScrollChange,
+  trackFilter,
+  onTrackFilterChange,
   onNewBlank,
   onNewTemplate,
   onOpenLab,
@@ -32,8 +40,14 @@ export function HomeView({
   const [importText, setImportText] = useState('');
   const [importErr, setImportErr] = useState<string | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
-  const [trackFilter, setTrackFilter] = useState<TrackFilter>('all');
   const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (scrollRef.current && initialScrollTop > 0) {
+      scrollRef.current.scrollTop = initialScrollTop;
+    }
+  }, [initialScrollTop]);
 
   const completedCount = ALL_LABS.filter((l) => progress[l.id]?.completed).length;
   const totalLabs = ALL_LABS.length;
@@ -42,7 +56,11 @@ export function HomeView({
   const pct = totalLabs > 0 ? Math.round((completedCount / totalLabs) * 100) : 0;
 
   return (
-    <div className="home-scroll">
+    <div
+      ref={scrollRef}
+      className="home-scroll"
+      onScroll={(e) => onScrollChange(e.currentTarget.scrollTop)}
+    >
       <div className="home-wrap">
         <header className="home-header">
           <div className="home-brand-row">
@@ -113,19 +131,19 @@ export function HomeView({
           <div className="row" style={{ marginBottom: 10 }}>
             <button
               className={trackFilter === 'all' ? 'active' : ''}
-              onClick={() => setTrackFilter('all')}
+              onClick={() => onTrackFilterChange('all')}
             >
               All ({totalLabs})
             </button>
             <button
               className={trackFilter === 'learning' ? 'active' : ''}
-              onClick={() => setTrackFilter('learning')}
+              onClick={() => onTrackFilterChange('learning')}
             >
               Learning ({learningTotal})
             </button>
             <button
               className={trackFilter === 'troubleshooting' ? 'active' : ''}
-              onClick={() => setTrackFilter('troubleshooting')}
+              onClick={() => onTrackFilterChange('troubleshooting')}
             >
               Troubleshooting ({troubleTotal})
             </button>
@@ -164,7 +182,10 @@ export function HomeView({
                         <div key={lesson.id} className="lesson-row">
                           <div className="lesson-info">
                             <div className="lesson-title-row">
-                              <span className="lesson-code">{lesson.code}</span>
+                              <span className="lesson-code">
+                                {lesson.code}
+                                {lesson.labId ? ` · ${lesson.labId}` : ''}
+                              </span>
                               <span className="lesson-title">{lesson.title}</span>
                               {lesson.mode ? (
                                 <span className="pill">
@@ -251,7 +272,8 @@ export function HomeView({
           <div className="modal-box">
             <div className="mode-card-head">
               <strong>
-                Lesson {activeLesson.code}: {activeLesson.title}
+                Lesson {activeLesson.code}
+                {activeLesson.labId ? ` · ${activeLesson.labId}` : ''}: {activeLesson.title}
               </strong>
               <span className="pill">~{activeLesson.durationMin} min</span>
             </div>
