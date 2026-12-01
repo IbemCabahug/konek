@@ -128,3 +128,18 @@
 | Storage | **Pass** | IndexedDB force-stop reload + JSON export/import + invalid JSON rejection verified on phone |
 | Performance | **Pass (debug baseline)** | `1330 ms` median cold launch, `132.1 MB` app PSS, `3.15 MB` unsigned release APK |
 | Architecture | **Recommended (pending approval)** | Option A (TypeScript/React/Vite/Capacitor 8 + audited NetSim core); see `docs/DECISIONS.md` |
+
+---
+
+## 8. Milestone M1 — Headless Vertical Slice Verification (2026-12-01)
+
+- **Scope implemented:** UI-independent engine (`src/engine/*`), PC & IOS-style CLI (`src/commands/*`), MIT license (`LICENSE`) + upstream attribution (`THIRD_PARTY_NOTICES.md`), protocol/CLI traceability (`docs/PROTOCOL_MATRIX.md`, `docs/CLI_SPEC.md`), and deterministic tests (`tests/*`).
+- **Coupling check (`Select-String` over `src/engine/*.ts` and `src/commands/*.ts`):** `0` matches for browser globals, wall-clock timers, `child_process`, `eval`, `fetch`, or `WebSocket` (`exit 0`).
+- **Checks executed after final edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `4` test files, **`26` passed, `0` failed** (`2.60s`):
+    - `tests/ip-and-routing.test.ts`: `4` passed (IPv4/mask/host validation + all 5 `route-vectors.json` LPM lookups + admin-down withdrawal)
+    - `tests/scenarios-s01-s14.test.ts`: `14` passed (`S01`–`S14` all passing natively, including `S02` `60s` ARP expiry, `S07` `300s` MAC aging, `S11` atomic CLI/mask validation, `S12` L2 switch cycle guard, `S13` deterministic `TraceEvent` + `stepNext()`, `S14` `konek` v1 restore + malformed/>1MB JSON rejection)
+    - `tests/cli.test.ts`: `3` passed (PC CLI + Router/Switch IOS modes, `show`, `copy running-config startup-config`, `shutdown`/`no shutdown`, negative mode/port/mask checks)
+    - `tests/labs-headless.test.ts`: `5` passed (all 5 MVP labs `L01`–`L05` start failing and pass after headless repair/CLI configuration)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`403.449ms`)

@@ -1,0 +1,273 @@
+import { Network } from './network';
+import { createDevice } from './factory';
+import { IpDevice } from './ipdevice';
+import { ApDevice, SwitchDevice } from './switch';
+import type { DeviceKind } from './device';
+import { cidrToString, ipToString, networkOf, parseCidr, parseIp } from './ip';
+import { firewallFromJSON, firewallToJSON, type FirewallJSON } from './firewall';
+
+const MAX_IMPORT_BYTES = 1_048_576; // 1 MB safety cap
+const VALID_KINDS = new Set<DeviceKind>(['host', 'switch', 'router', 'firewall', 'server', 'ap']);
+
+export interface SavedIface {
+  name: string;
+  ip: string | null;
+  up: boolean;
+}
+
+export interface SavedRoute {
+  dest: string;
+  via: string | null;
+  dev: string;
+}
+
+export interface SavedDevice {
+  id: string;
+  kind: DeviceKind;
+  name: string;
+  x: number;
+  y: number;
+  forwarding: boolean;
+  ifaces: SavedIface[];
+  routes: SavedRoute[];
+  startupConfig?: string | null;
+  services?: { tcp: number[]; udp: number[] };
+  firewall?: FirewallJSON;
+  nameserver?: string | null;
+  dhcpServer?: {
+    enabled: boolean;
+    rangeStart: string;
+    rangeEnd: string;
+    router: string | null;
+    dns: string | null;
+  };
+  dnsServer?: { enabled: boolean; records: [string, string][] };
+  httpServer?: { enabled: boolean; port: number; body: string };
+  ripEnabled?: boolean;
+  vlans?: Record<string, number>;
+  ssid?: string;
+}
+
+export interface SavedLink {
+  id: string;
+  a: [deviceId: string, ifaceName: string];
+  b: [deviceId: string, ifaceName: string];
+}
+
+export interface SaveFile {
+  app: 'konek';
+  schemaVersion: 1;
+  devices: SavedDevice[];
+  links: SavedLink[];
+}
+
+export function serializeNetwork(
+  net: Network,
+  positions: Record<string, { x: number; y: number }> = {},
+): SaveFile {
+  const devices: SavedDevice[] = [...net.devices.values()].map((d) => {
+    const pos = positions[d.id] ?? { x: 0, y: 0 };
+    const ipd = d instanceof IpDevice ? d : null;
+    const saved: SavedDevice = {
+      id: d.id,
+      kind: d.kind,
+      name: d.name,
+      x: pos.x,
+      y: pos.y,
+      forwarding: ipd?.forwarding ?? false,
+      ifaces: d.interfaces.map((i) => ({
+        name: i.name,
+        ip: i.ip ? cidrToString(i.ip.addr, i.ip.prefix) : null,
+        up: i.up,
+      })),
+      routes: (ipd?.staticRoutes ?? []).map((r) => ({
+        dest: cidrToString(r.dest, r.prefix),
+        via: r.via !== null ? ipToString(r.via) : null,
+        dev: r.ifaceName,
+      })),
+      ...(d.startupConfig !== null ? { startupConfig: d.startupConfig } : {}),
+    };
+    if (ipd) {
+      if (ipd.services.tcp.size || ipd.services.udp.size) {
+        saved.services = { tcp: [...ipd.services.tcp], udp: [...ipd.services.udp] };
+      }
+      const fwj = firewallToJSON(ipd.fw);
+      if (fwj) saved.firewall = fwj;
+      if (ipd.nameserver !== null) saved.nameserver = ipToString(ipd.nameserver);
+      if (ipd.dhcpServer) {
+        saved.dhcpServer = {
+          enabled: ipd.dhcpServer.enabled,
+          rangeStart: ipToString(ipd.dhcpServer.rangeStart),
+          rangeEnd: ipToString(ipd.dhcpServer.rangeEnd),
+          router: ipd.dhcpServer.router !== null ? ipToString(ipd.dhcpServer.router) : null,
+          dns: ipd.dhcpServer.dns !== null ? ipToString(ipd.dhcpServer.dns) : null,
+        };
+      }
+      if (ipd.dnsServer) {
+        saved.dnsServer = {
+          enabled: ipd.dnsServer.enabled,
+          records: [...ipd.dnsServer.records.entries()].map(([n, a]) => [n, ipToString(a)]),
+        };
+      }
+      if (ipd.httpServer) {
+        saved.httpServer = { ...ipd.httpServer };
+      }
+      if (ipd.ripEnabled) saved.ripEnabled = true;
+    }
+    if (d instanceof SwitchDevice) {
+      const vlans: Record<string, number> = {};
+      for (const [port, vlan] of d.vlans) if (vlan !== 1) vlans[port] = vlan;
+      if (Object.keys(vlans).length) saved.vlans = vlans;
+      if (d instanceof ApDevice) saved.ssid = d.ssid;
+    }
+    return saved;
+  });
+
+  const links: SavedLink[] = [...net.links.values()].map((l) => ({
+    id: l.id,
+    a: [l.a.device.id, l.a.name],
+    b: [l.b.device.id, l.b.name],
+  }));
+
+  return { app: 'konek', schemaVersion: 1, devices, links };
+}
+
+export function restoreNetwork(data: SaveFile): {
+  network: Network;
+  positions: Record<string, { x: number; y: number }>;
+} {
+  if (!data || typeof data !== 'object') {
+    throw new Error('Project data must be an object');
+  }
+  if (data.app !== 'konek' || data.schemaVersion !== 1) {
+    throw new Error('Unsupported project header or schemaVersion');
+  }
+  if (!Array.isArray(data.devices) || !Array.isArray(data.links)) {
+    throw new Error('Project must contain devices and links arrays');
+  }
+
+  const net = new Network();
+  const positions: Record<string, { x: number; y: number }> = {};
+
+  for (const sd of data.devices) {
+    if (!sd || typeof sd.id !== 'string' || typeof sd.name !== 'string' || !VALID_KINDS.has(sd.kind)) {
+      throw new Error('Invalid device entry in project file');
+    }
+    if (typeof sd.x !== 'number' || typeof sd.y !== 'number' || !Number.isFinite(sd.x) || !Number.isFinite(sd.y)) {
+      throw new Error(`Invalid coordinates for device ${sd.id}`);
+    }
+    if (!Array.isArray(sd.ifaces) || !Array.isArray(sd.routes)) {
+      throw new Error(`Invalid interfaces or routes for device ${sd.id}`);
+    }
+    if (net.devices.has(sd.id)) {
+      throw new Error(`Duplicate device id ${sd.id}`);
+    }
+
+    const d = createDevice(net, sd.kind, { id: sd.id, name: sd.name });
+    positions[sd.id] = { x: sd.x, y: sd.y };
+    if (typeof sd.startupConfig === 'string') {
+      d.startupConfig = sd.startupConfig;
+    }
+
+    for (const si of sd.ifaces) {
+      if (!si || typeof si.name !== 'string' || typeof si.up !== 'boolean') {
+        throw new Error(`Invalid interface entry on ${sd.id}`);
+      }
+      const iface = d.getInterface(si.name);
+      if (!iface) {
+        throw new Error(`Unknown interface ${si.name} on ${sd.id}`);
+      }
+      iface.up = si.up;
+      if (si.ip !== null) {
+        if (typeof si.ip !== 'string') throw new Error(`Invalid IP string on ${sd.id}:${si.name}`);
+        const cidr = parseCidr(si.ip);
+        if (!cidr) throw new Error(`Invalid CIDR "${si.ip}" on ${sd.id}:${si.name}`);
+        iface.ip = cidr;
+      }
+    }
+
+    if (d instanceof IpDevice) {
+      d.forwarding = Boolean(sd.forwarding);
+      if (sd.services) {
+        d.services.tcp = new Set(sd.services.tcp);
+        d.services.udp = new Set(sd.services.udp);
+      }
+      if (sd.firewall) firewallFromJSON(d.fw, sd.firewall);
+      if (sd.nameserver) {
+        const ns = parseIp(sd.nameserver);
+        if (ns === null) throw new Error(`Invalid nameserver on ${sd.id}`);
+        d.nameserver = ns;
+      }
+      if (sd.dhcpServer) {
+        const start = parseIp(sd.dhcpServer.rangeStart);
+        const end = parseIp(sd.dhcpServer.rangeEnd);
+        if (start === null || end === null) throw new Error(`Invalid DHCP range on ${sd.id}`);
+        d.dhcpServer = {
+          enabled: sd.dhcpServer.enabled,
+          rangeStart: start,
+          rangeEnd: end,
+          router: sd.dhcpServer.router !== null ? parseIp(sd.dhcpServer.router) : null,
+          dns: sd.dhcpServer.dns !== null ? parseIp(sd.dhcpServer.dns) : null,
+          leases: new Map(),
+        };
+      }
+      if (sd.dnsServer) {
+        const records = new Map<string, number>();
+        for (const [name, addr] of sd.dnsServer.records) {
+          const ip = parseIp(addr);
+          if (ip === null) throw new Error(`Invalid DNS record IP on ${sd.id}`);
+          records.set(name.toLowerCase(), ip);
+        }
+        d.dnsServer = { enabled: sd.dnsServer.enabled, records };
+      }
+      if (sd.httpServer) d.httpServer = { ...sd.httpServer };
+      for (const sr of sd.routes) {
+        const dest = parseCidr(sr.dest);
+        const via = sr.via !== null ? parseIp(sr.via) : null;
+        if (!dest || (sr.via !== null && via === null) || !d.getInterface(sr.dev)) {
+          throw new Error(`Invalid route on ${sd.id}`);
+        }
+        d.staticRoutes.push({
+          dest: networkOf(dest.addr, dest.prefix),
+          prefix: dest.prefix,
+          via,
+          ifaceName: sr.dev,
+          kind: 'static',
+        });
+      }
+    }
+
+    if (d instanceof SwitchDevice) {
+      if (sd.vlans) for (const [port, vlan] of Object.entries(sd.vlans)) d.vlans.set(port, vlan);
+      if (d instanceof ApDevice && sd.ssid) d.ssid = sd.ssid;
+    }
+  }
+
+  for (const sl of data.links) {
+    if (!sl || !Array.isArray(sl.a) || !Array.isArray(sl.b) || sl.a.length !== 2 || sl.b.length !== 2) {
+      throw new Error('Invalid link entry in project file');
+    }
+    net.connect(sl.a[0], sl.b[0], { id: sl.id, aIface: sl.a[1], bIface: sl.b[1] });
+  }
+
+  for (const sd of data.devices) {
+    if (!sd.ripEnabled) continue;
+    const d = net.devices.get(sd.id);
+    if (d instanceof IpDevice) d.enableRip(true);
+  }
+
+  return { network: net, positions };
+}
+
+export function parseAndRestoreProject(jsonText: string): {
+  save: SaveFile;
+  network: Network;
+  positions: Record<string, { x: number; y: number }>;
+} {
+  if (jsonText.length > MAX_IMPORT_BYTES) {
+    throw new Error(`Project file exceeds ${MAX_IMPORT_BYTES} byte limit`);
+  }
+  const parsed: unknown = JSON.parse(jsonText);
+  const result = restoreNetwork(parsed as SaveFile);
+  return { save: parsed as SaveFile, ...result };
+}

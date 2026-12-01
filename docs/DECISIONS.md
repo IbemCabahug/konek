@@ -33,8 +33,9 @@
 
 ---
 
-## Open Approvals Before M1
+## Gate M0 Approval & M1 Decisions (2026-12-01)
 
-1. **Architecture & M1 Kickoff:** Approve Option A (`TypeScript + React + Vite + React Flow + Capacitor 8` with audited NetSim core) and authorize starting **M1 (Headless Engine Vertical Slice & Tests in `C:\antigravity-proj\konek`)**.
-2. **KONEK License:** Confirm KONEK's own repository license (e.g., **MIT** or **Apache-2.0**, both compatible with NetSim's MIT core, or private/proprietary with MIT notice preserved).
-3. **Scratch Cleanup:** Confirm whether to keep or remove `C:\antigravity-proj\konek-scratch\` (`netsim-audit`, `m0-spike`, portable `jdk-21`) after M0. *(Note: keeping `jdk-21` or installing JDK 21 system-wide will be needed for M2 Android builds.)*
+- **Owner approval recorded:** Option A (`TypeScript + React 18 + Vite + @xyflow/react + Capacitor 8`) approved; scratch directory `C:\antigravity-proj\konek-scratch\` retained through M2.
+- **ADR-006 Project License:** Adopted **MIT License** in `LICENSE` (`Copyright (c) 2026 KONEK Contributors`), compatible with NetSim's MIT core, with full upstream attribution preserved in `THIRD_PARTY_NOTICES.md`.
+- **ADR-007 M1 Port Naming & Guardrails:** Standardized device interface names to match KONEK's validation fixtures (`eth0` on PCs/servers, `g0/0`–`g0/3` on routers/firewalls, `p1`–`p8` on switches/APs), added `60s` ARP aging, `300s` switch MAC aging, L2 switch cycle rejection until M3 STP, and a `500`-entry causal `TraceEvent` log.
+
