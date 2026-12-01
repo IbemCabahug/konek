@@ -1,0 +1,40 @@
+# KONEK — M0 Architecture Decisions
+
+**Date:** 2026-12-01  
+**Gate:** M0 (pending owner approval before M1)
+
+---
+
+## ADR-001: Simulation Engine & Upstream Reuse
+- **Decision:** Adopt `michael-borck/netsim` at pinned commit `c3075e7fe65b7e17515d802eaef625bab751af58` (MIT License, `Copyright (c) 2026 Michael Borck`) as KONEK's single TypeScript simulation core (`src/engine/`), rather than building a second engine from scratch or adopting the AGPL Rust/WASM candidate.
+- **Evidence:** All 72 upstream tests pass, `src/engine/`, `src/commands/`, and `src/labs/` have zero DOM/timer/shell/network coupling, and 11/14 KONEK scenarios pass natively (`S01`, `S03–S10`, `S13`, `S14`) with 3 well-scoped gaps (`S02`, `S11`, `S12`).
+- **Required M1 extensions on the shared engine:**
+  1. Add **ARP cache & switch MAC table aging** over virtual time (`S02`).
+  2. Add an **explicit L2 loop guard** (reject L2 switch cycles or enforce a clearly labeled simulation event bound until M3 STP) (`S12`).
+  3. Add a **structured causal event/trace stream** alongside `WireTransfer` so packet drops, ARP resolutions, and route lookups explain *why* a packet succeeded or failed.
+  4. Add an **IOS-style CLI parser & mode state machine** (`User >`, `Privileged #`, `(config)#`, `(config-if)#`, dotted-decimal masks) plus Windows-like host commands (`ipconfig`, `ping`, `arp -a`) operating on the exact same `IpDevice` state (`S11`). Keep NetSim's Linux `iproute2` dialect only if explicitly labeled or omitted per device model.
+- **License obligation:** Preserve Michael Borck's MIT copyright and permission notice in `THIRD_PARTY_NOTICES.md` and in the bundled Android app notices.
+
+## ADR-002: UI Stack, Renderer & Mobile Layout
+- **Decision:** Proceed with **Option A** — **TypeScript (strict) + React 18 + Vite + `@xyflow/react` (`12.11.2`)** in the approved Minimal Whiteboard style (`#FFFFFF` canvas, `#F1F5F9` surface, `#2563EB` accent, `#0F766E` up, `#B91C1C` down + explicit labels/icons). Do not pursue Flutter (Option B) because Option A passed all M0 device gates cleanly.
+- **Tap-first topology interaction:** Keep tap-to-connect port/device wiring (no small-handle drag precision required on phones).
+- **Landscape refinement (from Vivo V29e 5G feedback):** In landscape orientation, collapse or merge the header and editing toolbar into a single compact top bar (or slim side rail) so the whiteboard canvas retains maximum vertical space for panning and hovering.
+
+## ADR-003: Mobile Terminal Component
+- **Decision:** Build a lightweight **native-input, desktop-styled terminal component** instead of adopting `@xterm/xterm`.
+- **Rationale:** The native input passed Android 15 IME/soft-keyboard testing with zero issues and kept the JS bundle small (`413.68 kB` vs NetSim's `775.07 kB` with xterm). For M2, style it like a real desktop terminal: unified monospace viewport with inline prompt (`R1#`, `H1:~$`), command history (Up/Down), full-screen toggle, and quick-action bar (`Tab`, `?`, `Ctrl+C`, common flags).
+
+## ADR-004: Persistence & Schema
+- **Decision:** Use **IndexedDB** for local project/lab progress storage paired with **versioned portable JSON export/import** validated atomically before mutating live state. No backend, cloud sync, or native SQLite required.
+
+## ADR-005: Android Packaging & Build Toolchain
+- **Decision:** Package offline Android APKs with **Capacitor 8 (`8.6.3`)** bundling local Vite `dist/` assets (`minSdkVersion = 24`, `compileSdkVersion = 36`, `targetSdkVersion = 36`, no `server.url`), built with **OpenJDK 21** and local Android SDK.
+- **Evidence:** Unsigned release APK is `3.15 MB` (target `<= 50 MB`), cold launch median on Vivo V29e 5G is `1.33 s` (target `<= 3 s`), and app PSS is `132.1 MB` (target `<= 150 MB`).
+
+---
+
+## Open Approvals Before M1
+
+1. **Architecture & M1 Kickoff:** Approve Option A (`TypeScript + React + Vite + React Flow + Capacitor 8` with audited NetSim core) and authorize starting **M1 (Headless Engine Vertical Slice & Tests in `C:\antigravity-proj\konek`)**.
+2. **KONEK License:** Confirm KONEK's own repository license (e.g., **MIT** or **Apache-2.0**, both compatible with NetSim's MIT core, or private/proprietary with MIT notice preserved).
+3. **Scratch Cleanup:** Confirm whether to keep or remove `C:\antigravity-proj\konek-scratch\` (`netsim-audit`, `m0-spike`, portable `jdk-21`) after M0. *(Note: keeping `jdk-21` or installing JDK 21 system-wide will be needed for M2 Android builds.)*

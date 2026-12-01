@@ -1,0 +1,130 @@
+# KONEK — M0 Test & Audit Report
+
+**Date:** 2026-12-01  
+**Milestone:** M0 (Source/License Audit, Engine Verification & Physical Android Feasibility Spike)  
+**Status:** Complete — awaiting owner approval at Gate M0 before M1
+
+---
+
+## 1. Environment & Device Baseline
+
+| Item | Observed specification |
+|---|---|
+| Host OS / CPU / RAM | Windows, Intel Core i3-2100 (2 cores / 4 logical processors), 7.9 GB RAM, 43.9 GB free on `C:` |
+| Node / npm / Git | Node `v24.19.0`, `npm.cmd` `11.17.0` (`npm.ps1` blocked by PowerShell policy), Git `2.44.0.windows.1` |
+| Java (JDK) | System Temurin `17.0.19`; portable Temurin `21.0.13.1+2` verified via SHA-256 (`bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2`) in `konek-scratch/jdk-21` |
+| Android SDK | `%LOCALAPPDATA%\Android\Sdk` (`platforms` `android-33`..`36.1`, `build-tools` `34.0.0`..`37.0.0`, `platform-tools/adb.exe`) |
+| Physical phone | Vivo V29e 5G (`V2317`), Android `15` (SDK `35`), `12 GB` RAM, `1080x2400` @ `440 dpi`, `com.google.android.webview` `157.0.8103.50` |
+
+---
+
+## 2. Local Baseline & Fixture Check
+
+- Initialized local-only Git repository in `C:\antigravity-proj\konek` (`main`, commit `5af1576`, no remotes), keeping all 21 V2 baseline files and `first_prompt.txt` unmodified.
+- Command: `node --test validation/check-fixtures.mjs`
+  - **Exit code:** `0`
+  - **Result:** `29 passed, 0 failed, 0 skipped` (`388.9124ms`)
+
+---
+
+## 3. Upstream NetSim Audit (`konek-scratch/netsim-audit`)
+
+- **Repository:** `https://github.com/michael-borck/netsim`
+- **Pinned commit SHA:** `c3075e7fe65b7e17515d802eaef625bab751af58` (`2026-08-12 11:54:31 +0800 Point cross-links at borck.education custom domains`)
+- **License & dependency audit:**
+  - Root `LICENSE`: MIT (`Copyright (c) 2026 Michael Borck`). No extra `LICENSE*`, `NOTICE*`, or `COPYING*` files found.
+  - Lockfile (`package-lock.json`, `172` entries): `152 MIT`, `14 ISC`, `3 Apache-2.0`, `2 BSD-3-Clause`, `1 CC-BY-4.0` (`caniuse-lite`, dev-only).
+  - Direct dependencies (`react 18.3.1`, `react-dom 18.3.1`, `@xyflow/react 12.11.2`, `@xterm/xterm 5.5.0`, `@xterm/addon-fit 0.10.0`, `zustand 5.0.14`, `fflate`, `lz-string`) are all MIT.
+  - Zero external CDN/font URLs in `app.html`, `src/styles.css`, `src/App.tsx`.
+  - `.npmrc` sets `bin-links=false`; `package.json` invokes `node node_modules/...` directly with no `preinstall`/`postinstall` scripts (`esbuild@0.21.5` and `fsevents@2.3.3` are dev-only).
+  - `npm.cmd audit --omit=dev` -> `found 0 vulnerabilities` (`exit 0`).
+- **Coupling audit (`src/engine/`, `src/commands/`, `src/labs/`):**
+  - Zero `window`, `document`, `localStorage`, `setTimeout`, `setInterval`, `Date.now`, `performance.now`, `child_process`, `eval`, `fetch`, or `WebSocket` calls.
+- **Core symbol map:**
+  - `Network`, `WireTransfer` (`src/engine/network.ts`)
+  - `Scheduler` (`src/engine/scheduler.ts`)
+  - `Device`, `NetInterface`, `Link` (`src/engine/device.ts`)
+  - `SwitchDevice`, `ApDevice` (`src/engine/switch.ts`)
+  - `IpDevice`, `Host`, `RouterDevice`, `ServerDevice`, `FirewallDevice` (`src/engine/ipdevice.ts`)
+  - `createDevice` (`src/engine/factory.ts`), `parseIp`/`parseCidr`/`networkOf`/`ipToString` (`src/engine/ip.ts`)
+  - `serializeNetwork`, `restoreNetwork` (`src/engine/serialize.ts`)
+  - `Shell` (`src/commands/shell.ts`), `runChecks` (`src/labs/checker.ts`)
+- **Upstream install, tests, and build:**
+  - `npm.cmd ci` -> `exit 0` (`added 125 packages`)
+  - `npm.cmd test` (`node node_modules/vitest/vitest.mjs run`) -> `exit 0`, `7` test files, `72 passed, 0 failed` (`4.88s`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`) -> `exit 0` (`8.09s`; `dist/assets/app-u7l0H_bA.js` `775.07 kB` / `229.44 kB` gzip)
+
+---
+
+## 4. KONEK Acceptance Scenarios (`S01–S14` + `route-vectors.json`)
+
+- **Test file:** `C:\antigravity-proj\konek-scratch\netsim-audit\src\konek-m0-scenarios.test.ts`
+- **Command:** `node node_modules/vitest/vitest.mjs run src/konek-m0-scenarios.test.ts --reporter=verbose`
+- **Exit code:** `0` (`14 passed`, `1.71s`)
+
+| ID | Outcome | Observed behavior & documented gaps |
+|---|---|---|
+| `S01` | Pass | Cold ARP request/reply, switch MAC learning (`vlan\|mac`), 4 ICMP wire hops, reply `ttl=64` |
+| `S02` | Partial | Warm ARP avoids redundant ARP (`0` ARP frames on 2nd ping). **Gap:** `IpDevice.arpTable` and `SwitchDevice.macTable` never expire entries over virtual time |
+| `S03` | Pass | Off-link ping with no gateway returns `'Network is unreachable'` immediately with `0` wire frames |
+| `S04` | Pass | Disconnected link fails (`send-error: Destination Host Unreachable` after ARP retries); reconnect succeeds |
+| `S05` | Pass | H1 ARPs for gateway `192.168.10.1`; L2 MACs rewritten across R1; L3 preserved; TTL decremented `64 -> 63` |
+| `S06` | Pass | Removing R2 return route fails echo; restoring route succeeds (`ttl=62`) |
+| `S07` | Pass | Broadcast ARP flooded to H3; learned H1↔H2 unicast ICMP frames isolated from H3 |
+| `S08` | Pass | `R1:eth1.up = false` removes route from `lookupRoute` and returns ICMP net unreachable; `up = true` recovers |
+| `S09` | Pass | Longest-prefix match matches all 5 `route-vectors.json` vectors (`/32`, `/24`, `/16`, `/0`) |
+| `S10` | Pass | Echo with `ttl=1` expires at R1 and returns ICMP `time-exceeded` from `192.168.10.1` |
+| `S11` | Partial | Rejects `256.1.1.1` and unsupported CLI atomically without state mutation. **Gap:** NetSim uses Linux `iproute2` CIDR syntax only (no IOS modes or dotted-decimal masks yet) |
+| `S12` | Gap | **Unsupported:** Two-switch L2 cycle has no STP or storm bound (`> 20` frames in `1000ms`, `scheduler.pending > 0`) |
+| `S13` | Pass | Identical ordered `WireTransfer` traces across runs; virtual clock stays frozen until `advanceTo()` |
+| `S14` | Pass | Topology B serialize/restore preserves positions, config, and ping; invalid JSON/header throws cleanly |
+
+---
+
+## 5. Disposable Capacitor 8 Android Spike (`konek-scratch/m0-spike`)
+
+- **Web build:** `npm.cmd run build` (`tsc --noEmit && vite build`) -> `exit 0` (`11.31s`; `dist/index.html` `0.44 kB`, CSS `20.61 kB`, JS `413.68 kB` / `133.59 kB` gzip)
+- **Capacitor config:** `@capacitor/core@8.6.3`, `@capacitor/cli@8.6.3`, `@capacitor/android@8.6.3`; telemetry off; `minSdkVersion = 24`, `compileSdkVersion = 36`, `targetSdkVersion = 36`; no `server.url`; verified `assets/public/index.html` inside APK.
+- **APK builds (with portable JDK `21.0.13.1+2`):**
+  - `gradlew.bat assembleDebug --no-daemon` -> `exit 0` (`10m 43s`), `app-debug.apk` = `4,281,102` bytes (**`4.08 MB`**)
+  - `gradlew.bat assembleRelease --no-daemon` -> `exit 0` (`3m 51s`), `app-release-unsigned.apk` = `3,299,054` bytes (**`3.15 MB`**, well under `<= 50 MB` target)
+
+---
+
+## 6. Physical Device Results (Vivo V29e 5G / `V2317`)
+
+- **Install (`adb install -r` of `app-debug.apk`):** `Success` (`exit 0`).
+- **Cold launch (`am force-stop io.konek.spike` + `am start -W -n io.konek.spike/.MainActivity`, `LaunchState: COLD`, `TotalTime`, debug APK):**
+  - 5 verified cold runs: `1479 ms`, `1377 ms`, `1330 ms`, `1311 ms`, `1172 ms`
+  - **Median:** **`1330 ms`** (`1.33 s`; target `<= 3 s`)
+  - *(Note: an earlier 5th run with only a 700 ms pause after `force-stop` raced and was re-run cleanly with a 2 s pause.)*
+- **Memory (`adb shell dumpsys meminfo io.konek.spike`, settled 4s, `ViewRootImpl: 1`, `WebViews: 1`):**
+  - App process `TOTAL PSS`: **`135,226 KB` (`132.1 MB`)**, `TOTAL RSS`: `296,188 KB` (system summary lists `140,887 KB` PSS / `307,320 KB` RSS; WebView sandboxed renderer runs in separate system `com.google.android.webview:sandboxed_process0` processes).
+- **Logcat (`adb logcat -d -v brief *:E`):** Zero `chromium`, `Console`, `Capacitor`, or `AndroidRuntime` errors.
+- **Owner interactive physical verification (6/6 passed with zero errors):**
+  1. Airplane Mode cold launch -> Topo A loaded offline.
+  2. Touch pan, drag, pinch-zoom, Fit, `+ PC`, tap-to-`Connect`, `Delete` confirm -> all worked.
+  3. Soft keyboard + CLI `ping -c 2 192.168.20.20` (`Topo B`) + Trace timeline -> worked cleanly.
+  4. `R1:eth1` admin `DOWN` -> ping failed accurately and link turned red dashed.
+  5. Portrait ↔ landscape rotation -> state preserved.
+  6. `Save` + force-stop + reopen (IndexedDB reload) + JSON import/invalid JSON rejection -> worked cleanly.
+- **Owner UX findings for M2:**
+  1. Replace the spike's split input/log CLI feel with a **real desktop-style unified terminal UI** (keeping native IME compatibility).
+  2. **Slim down/collapse the upper toolbars in landscape** so they do not occupy excessive vertical canvas space while spanning/hovering.
+- **Measurement scope & limits:** Tested `debug` APK on a 12 GB RAM Android 15 phone. Signed `release` APK profiling, 20-device/30-link sustained pan/zoom FPS, 30-minute stability soak, and testing on a 3–4 GB RAM baseline device remain for M2.
+
+---
+
+## 7. M0 Acceptance Gate Summary
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Hardware | **Pass** | PC + Vivo V29e 5G (`V2317`, Android 15, 12 GB RAM) + toolchain recorded |
+| License | **Pass** | NetSim SHA `c3075e7fe65b7e17515d802eaef625bab751af58` MIT; all 172 deps permissive; `0` prod vulns |
+| Upstream | **Pass** | `npm ci` (`0`), `npm test` (`7` files / `72` passed, `0`), `npm run build` (`0`) |
+| Protocol | **Pass (with M1 gaps logged)** | `14/14` scenario checks run; `S02` aging, `S11` IOS CLI, `S12` L2 loop guard logged for M1 |
+| Touch | **Pass** | Verified on Vivo V29e 5G; landscape top-bar height & desktop-like CLI UX noted for M2 |
+| APK | **Pass** | Debug (`4.08 MB`) & unsigned release (`3.15 MB`) built; Airplane Mode cold launch verified |
+| Storage | **Pass** | IndexedDB force-stop reload + JSON export/import + invalid JSON rejection verified on phone |
+| Performance | **Pass (debug baseline)** | `1330 ms` median cold launch, `132.1 MB` app PSS, `3.15 MB` unsigned release APK |
+| Architecture | **Recommended (pending approval)** | Option A (TypeScript/React/Vite/Capacitor 8 + audited NetSim core); see `docs/DECISIONS.md` |
