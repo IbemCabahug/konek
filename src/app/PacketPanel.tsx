@@ -15,8 +15,9 @@ interface PacketPanelProps {
 
 const SVC_PROTOCOLS = new Set<TraceProtocol>(['dhcp', 'dns', 'tcp', 'http']);
 const RTG_PROTOCOLS = new Set<TraceProtocol>(['rip', 'ospf']);
+const SEC_PROTOCOLS = new Set<TraceProtocol>(['firewall', 'nat']);
 
-const FILTERS: { id: 'all' | 'svc' | 'rtg' | TraceProtocol; label: string }[] = [
+const FILTERS: { id: 'all' | 'svc' | 'rtg' | 'sec' | TraceProtocol; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'wifi', label: 'Wi-Fi' },
   { id: 'arp', label: 'ARP' },
@@ -25,6 +26,7 @@ const FILTERS: { id: 'all' | 'svc' | 'rtg' | TraceProtocol; label: string }[] = 
   { id: 'ethernet', label: 'ETH' },
   { id: 'stp', label: 'STP' },
   { id: 'rtg', label: 'RTG' },
+  { id: 'sec', label: 'SEC' },
   { id: 'svc', label: 'SVC' },
 ];
 
@@ -39,7 +41,7 @@ export function PacketPanel({
   onResetDynamic,
   onClearTrace,
 }: PacketPanelProps) {
-  const [filter, setFilter] = useState<'all' | 'svc' | 'rtg' | TraceProtocol>('all');
+  const [filter, setFilter] = useState<'all' | 'svc' | 'rtg' | 'sec' | TraceProtocol>('all');
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const visible = (
@@ -49,7 +51,9 @@ export function PacketPanel({
         ? traces.filter((t) => SVC_PROTOCOLS.has(t.protocol))
         : filter === 'rtg'
           ? traces.filter((t) => RTG_PROTOCOLS.has(t.protocol))
-          : traces.filter((t) => t.protocol === filter)
+          : filter === 'sec'
+            ? traces.filter((t) => SEC_PROTOCOLS.has(t.protocol))
+            : traces.filter((t) => t.protocol === filter)
   )
     .slice()
     .reverse();

@@ -10,7 +10,9 @@ export type BaseTopologyKey =
   | 'SVC_DHCP'
   | 'SVC_WEB'
   | 'WIFI_LAN'
-  | 'OSPF_TRI';
+  | 'OSPF_TRI'
+  | 'FW_ACL'
+  | 'NAT_EDGE';
 
 export type LabCheck =
   | {
@@ -127,6 +129,17 @@ export type LabCheck =
       check: 'ospfNeighbors';
       device: string;
       minCount: number;
+    }
+  | {
+      check: 'aclRulePresent';
+      device: string;
+      verdict: 'accept' | 'drop';
+      proto?: 'icmp' | 'tcp' | 'udp';
+    }
+  | {
+      check: 'natEnabled';
+      device: string;
+      outIface: string;
     };
 
 export interface LabDefinition {

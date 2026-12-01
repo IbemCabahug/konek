@@ -16,8 +16,8 @@ import type {
   UdpDatagram,
 } from './types';
 import { BROADCAST_IP, BROADCAST_MAC, ipToString, networkOf, type U32 } from './ip';
-import { FirewallModel, type EvalResult, type FilterHook } from './firewall';
-import { ConnTrack, tupleOf } from './conntrack';
+import { FirewallModel, type EvalResult, type FilterHook, type RuleMatch } from './firewall';
+import { ConnTrack, tupleOf, type CtEntry } from './conntrack';
 import { filterRuleText } from './firewall-fmt';
 import type { Network } from './network';
 
@@ -221,6 +221,7 @@ export abstract class IpDevice extends Device {
   private ephemeralPort = 39999;
   private dnsQidSeq = 0;
   private dhcpXidSeq = 0;
+  private natPortSeq = 0;
 
   clearDynamicState(): void {
     for (const p of this.pendingArp.values()) {
@@ -229,6 +230,8 @@ export abstract class IpDevice extends Device {
     this.pendingArp.clear();
     this.arpTable.clear();
     this.dhcpServer?.leases.clear();
+    this.ct = new ConnTrack();
+    this.fwLog = [];
     this.ripRoutes = [];
     if (this.ripTimer) {
       this.network.scheduler.cancel(this.ripTimer);
@@ -1181,6 +1184,24 @@ export abstract class IpDevice extends Device {
     let pkt = proc.pkt;
     const ctState = proc.state;
     const origTuple = proc.dir === 'none' ? tupleOf(pkt) : null;
+    if (
+      proc.dir === 'reply' &&
+      proc.entry &&
+      (proc.entry.orig.srcIp !== proc.entry.trans.srcIp ||
+        proc.entry.orig.srcPort !== proc.entry.trans.srcPort)
+    ) {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iif,
+        protocol: 'nat',
+        action: 'nat-reply',
+        correlationId: correlationOf(pkt),
+        srcIp: ipToString(pkt.src),
+        dstIp: ipToString(pkt.dst),
+        reason: `NAT/PAT reverse-translated reply to ${ipToString(pkt.dst)}`,
+      });
+    }
 
     if (proc.dir === 'none' && ctState === 'new') {
       const nr = this.fw.evalNat('prerouting', pkt, { iif, ctState });
@@ -1425,7 +1446,99 @@ export abstract class IpDevice extends Device {
     if (action.type === 'dnat') return pkt;
     const newSrc = action.type === 'masquerade' ? oiface.ip?.addr : action.addr;
     if (newSrc === undefined) return pkt;
-    return { ...pkt, src: newSrc };
+    let outPkt: Ipv4Packet = { ...pkt, src: newSrc };
+    if (newSrc !== pkt.src && (outPkt.l4.kind === 'tcp' || outPkt.l4.kind === 'udp')) {
+      const l4 = outPkt.l4;
+      const conflict = this.ct
+        .list(this.network.now)
+        .some(
+          (e) =>
+            e.trans.proto === l4.kind &&
+            e.trans.srcIp === newSrc &&
+            e.trans.srcPort === l4.srcPort &&
+            e.trans.dstIp === outPkt.dst &&
+            e.trans.dstPort === l4.dstPort,
+        );
+      if (conflict) {
+        const mappedPort = 50000 + (++this.natPortSeq % 14000);
+        outPkt = { ...outPkt, l4: { ...l4, srcPort: mappedPort } };
+      }
+    }
+    this.network.emitTrace({
+      deviceId: this.id,
+      deviceName: this.name,
+      iface: oiface.name,
+      protocol: 'nat',
+      action: 'nat-snat',
+      correlationId: correlationOf(pkt),
+      srcIp: ipToString(pkt.src),
+      dstIp: ipToString(outPkt.dst),
+      reason: `NAT/PAT translated ${ipToString(pkt.src)} -> ${ipToString(newSrc)} on ${oiface.name}`,
+    });
+    return outPkt;
+  }
+
+  addAclRule(opts: {
+    verdict: 'accept' | 'drop';
+    proto?: 'icmp' | 'tcp' | 'udp';
+    srcNet?: { addr: U32; prefix: number };
+    dstNet?: { addr: U32; prefix: number };
+    dport?: number;
+    iif?: string;
+    oif?: string;
+  }): number {
+    this.fw.tables.filter = true;
+    const curPolicy = this.fw.filter.forward.declared ? this.fw.filter.forward.policy : 'accept';
+    this.fw.declareFilter('forward', 'forward', curPolicy);
+    const match: RuleMatch = {
+      ...(opts.proto ? { proto: opts.proto } : {}),
+      ...(opts.srcNet ? { srcNet: opts.srcNet } : {}),
+      ...(opts.dstNet ? { dstNet: opts.dstNet } : {}),
+      ...(opts.dport !== undefined ? { dport: { from: opts.dport, to: opts.dport } } : {}),
+      ...(opts.iif ? { iif: opts.iif } : {}),
+      ...(opts.oif ? { oif: opts.oif } : {}),
+    };
+    return this.fw.addFilterRule('forward', match, opts.verdict);
+  }
+
+  enableNatOverload(outIfaceName: string, srcNet?: { addr: U32; prefix: number }): string | null {
+    if (!this.getInterface(outIfaceName)) {
+      return `Invalid outside interface "${outIfaceName}"`;
+    }
+    this.fw.tables.nat = true;
+    this.fw.declareNat('postrouting', 'postrouting');
+    const dup = this.fw.nat.postrouting.rules.some(
+      (r) =>
+        r.action.type === 'masquerade' &&
+        r.match.oif === outIfaceName &&
+        r.match.srcNet?.addr === srcNet?.addr &&
+        r.match.srcNet?.prefix === srcNet?.prefix,
+    );
+    if (!dup) {
+      this.fw.addNatRule(
+        'postrouting',
+        { oif: outIfaceName, ...(srcNet ? { srcNet } : {}) },
+        { type: 'masquerade' },
+      );
+    }
+    return null;
+  }
+
+  disableNatOverload(outIfaceName: string): void {
+    this.fw.nat.postrouting.rules = this.fw.nat.postrouting.rules.filter(
+      (r) => !(r.action.type === 'masquerade' && r.match.oif === outIfaceName),
+    );
+  }
+
+  getNatTranslations(): CtEntry[] {
+    return this.ct
+      .list(this.network.now)
+      .filter(
+        (e) =>
+          e.orig.srcIp !== e.trans.srcIp ||
+          e.orig.dstIp !== e.trans.dstIp ||
+          e.orig.srcPort !== e.trans.srcPort,
+      );
   }
 
   private rejectPacket(pkt: Ipv4Packet): void {
@@ -1435,15 +1548,29 @@ export abstract class IpDevice extends Device {
 
   private logFw(res: EvalResult, pkt: Ipv4Packet): void {
     if (!res.filtered) return;
+    const ruleDesc = res.rule ? filterRuleText(res.rule) : `policy ${res.verdict}`;
     this.fwLog.unshift({
       t: this.network.now,
       hook: res.hook,
       verdict: res.verdict,
-      rule: res.rule ? filterRuleText(res.rule) : `policy ${res.verdict}`,
+      rule: ruleDesc,
       pkt: summarizePacket(pkt),
     });
     if (this.fwLog.length > FW_LOG_MAX) this.fwLog.length = FW_LOG_MAX;
-    if (res.verdict !== 'accept') this.network.onFwDrop?.(this.id);
+    if (res.verdict !== 'accept') {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        protocol: 'firewall',
+        action: 'acl-deny',
+        correlationId: correlationOf(pkt),
+        srcIp: ipToString(pkt.src),
+        dstIp: ipToString(pkt.dst),
+        ttl: pkt.ttl,
+        reason: `Firewall ${res.verdict} (${res.hook}): ${ruleDesc}`,
+      });
+      this.network.onFwDrop?.(this.id);
+    }
   }
 
   private routePacket(pkt: Ipv4Packet, route: Route): void {

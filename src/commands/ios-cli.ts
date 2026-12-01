@@ -2,13 +2,16 @@ import type { Device } from '../engine/device';
 import { IpDevice } from '../engine/ipdevice';
 import { ApDevice, SwitchDevice, isValidVlanId } from '../engine/switch';
 import {
+  cidrToString,
   ipToString,
   isValidHostAddress,
   networkOf,
+  parseCidr,
   parseIp,
   parseMask,
   prefixToMaskString,
 } from '../engine/ip';
+import { filterRuleText, natRuleText } from '../engine/firewall-fmt';
 import { runPingCommand } from './ping-runner';
 import { runTracerouteCommand } from './traceroute-runner';
 import type { CliMode, CliSession, Running, TermIO } from './types';
@@ -191,6 +194,22 @@ export class IosCliSession implements CliSession {
         return;
       }
       io.write(this.formatOspfNeighbors(this.device));
+      return;
+    }
+    if (sub === 'access-lists') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% show access-lists is only supported on Layer 3 devices\n');
+        return;
+      }
+      io.write(this.formatAccessLists(this.device));
+      return;
+    }
+    if (sub === 'ip nat translations') {
+      if (!(this.device instanceof IpDevice)) {
+        io.write('% show ip nat translations is only supported on routers/firewalls\n');
+        return;
+      }
+      io.write(this.formatNatTranslations(this.device));
       return;
     }
     if (sub === 'running-config') {
@@ -381,6 +400,80 @@ export class IosCliSession implements CliSession {
       if (this.device.ospfEnabled) this.device.enableOspf(true, this.device.ospfArea);
       return;
     }
+    if (cmd === 'access-list') {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% access-list is only supported on routers and firewalls\n');
+        return;
+      }
+      this.handleAccessList(args, io);
+      return;
+    }
+    if (cmd === 'no' && args[0] === 'access-list') {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% access-list is only supported on routers and firewalls\n');
+        return;
+      }
+      if (args.length !== 2) {
+        io.write('% Usage: no access-list <handle | all>\n');
+        return;
+      }
+      if (args[1] === 'all') {
+        this.device.fw.filter.forward.rules = [];
+        return;
+      }
+      const handle = Number(args[1]);
+      if (!Number.isInteger(handle) || !this.device.fw.deleteHandle(handle)) {
+        io.write(`% ACL handle "${args[1]}" not found\n`);
+      }
+      return;
+    }
+    if (
+      cmd === 'ip' &&
+      args[0] === 'nat' &&
+      args[1] === 'inside' &&
+      args[2] === 'source' &&
+      args[3] === 'overload'
+    ) {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% NAT overload is only supported on routers and firewalls\n');
+        return;
+      }
+      if (args.length < 5 || args.length > 6) {
+        io.write('% Usage: ip nat inside source overload <out-iface> [<src-cidr>]\n');
+        return;
+      }
+      let srcNet: { addr: number; prefix: number } | undefined;
+      if (args[5]) {
+        const parsed = this.parseNetArg(args[5]);
+        if (!parsed) {
+          io.write(`% Invalid source CIDR "${args[5]}"\n`);
+          return;
+        }
+        srcNet = parsed;
+      }
+      const err = this.device.enableNatOverload(args[4], srcNet);
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (
+      cmd === 'no' &&
+      args[0] === 'ip' &&
+      args[1] === 'nat' &&
+      args[2] === 'inside' &&
+      args[3] === 'source' &&
+      args[4] === 'overload'
+    ) {
+      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+        io.write('% NAT overload is only supported on routers and firewalls\n');
+        return;
+      }
+      if (args.length !== 6) {
+        io.write('% Usage: no ip nat inside source overload <out-iface>\n');
+        return;
+      }
+      this.device.disableNatOverload(args[5]);
+      return;
+    }
 
     io.write(`% Invalid command "${[cmd, ...args].join(' ')}" in global config mode\n`);
   }
@@ -554,6 +647,71 @@ export class IosCliSession implements CliSession {
     if (err) io.write(`% ${err}\n`);
   }
 
+  private parseNetArg(tok: string): { addr: number; prefix: number } | null {
+    if (tok.includes('/')) {
+      const parsed = parseCidr(tok);
+      if (!parsed) return null;
+      return { addr: networkOf(parsed.addr, parsed.prefix), prefix: parsed.prefix };
+    }
+    const single = parseIp(tok);
+    if (single === null) return null;
+    return { addr: single, prefix: 32 };
+  }
+
+  private handleAccessList(args: string[], io: TermIO): void {
+    const dev = this.device;
+    if (!(dev instanceof IpDevice)) return;
+    if (args.length < 4) {
+      io.write('% Usage: access-list <permit|deny> <ip|icmp|tcp|udp> <src|any> <dst|any> [eq <port>]\n');
+      return;
+    }
+    const verdictRaw = args[0].toLowerCase();
+    const verdict = verdictRaw === 'permit' ? 'accept' : verdictRaw === 'deny' ? 'drop' : null;
+    if (!verdict) {
+      io.write('% Verdict must be "permit" or "deny"\n');
+      return;
+    }
+    const protoRaw = args[1].toLowerCase();
+    let proto: 'icmp' | 'tcp' | 'udp' | undefined;
+    if (protoRaw === 'icmp' || protoRaw === 'tcp' || protoRaw === 'udp') proto = protoRaw;
+    else if (protoRaw !== 'ip') {
+      io.write('% Protocol must be ip, icmp, tcp, or udp\n');
+      return;
+    }
+    let srcNet: { addr: number; prefix: number } | undefined;
+    if (args[2].toLowerCase() !== 'any') {
+      const parsed = this.parseNetArg(args[2]);
+      if (!parsed) {
+        io.write(`% Invalid source "${args[2]}"\n`);
+        return;
+      }
+      srcNet = parsed;
+    }
+    let dstNet: { addr: number; prefix: number } | undefined;
+    if (args[3].toLowerCase() !== 'any') {
+      const parsed = this.parseNetArg(args[3]);
+      if (!parsed) {
+        io.write(`% Invalid destination "${args[3]}"\n`);
+        return;
+      }
+      dstNet = parsed;
+    }
+    let dport: number | undefined;
+    if (args.length >= 5) {
+      if (args.length !== 6 || args[4].toLowerCase() !== 'eq' || (proto !== 'tcp' && proto !== 'udp')) {
+        io.write('% Port filter syntax: eq <1-65535> (tcp/udp only)\n');
+        return;
+      }
+      const p = Number(args[5]);
+      if (!Number.isInteger(p) || p < 1 || p > 65535) {
+        io.write(`% Invalid TCP/UDP port "${args[5]}"\n`);
+        return;
+      }
+      dport = p;
+    }
+    dev.addAclRule({ verdict, proto, srcNet, dstNet, dport });
+  }
+
   private formatIpInterfaceBrief(): string {
     const lines = ['Interface              IP-Address      Status                Protocol'];
     for (const iface of this.device.interfaces) {
@@ -614,6 +772,42 @@ export class IosCliSession implements CliSession {
       lines.push(
         `${n.routerId.padEnd(16)}${n.state.padEnd(9)}${ipToString(n.ip).padEnd(16)}${n.ifaceName}`,
       );
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  private formatAccessLists(dev: IpDevice): string {
+    const fwd = dev.fw.filter.forward;
+    if (!fwd.declared || fwd.rules.length === 0) {
+      return `Forward chain policy: ${fwd.declared ? fwd.policy : 'accept'} (no ACL rules)\n`;
+    }
+    const lines = [`Forward ACL (default policy: ${fwd.policy}):`];
+    for (const r of fwd.rules) {
+      lines.push(`  #${r.handle} ${filterRuleText(r)}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  private formatNatTranslations(dev: IpDevice): string {
+    const lines: string[] = [];
+    const rules = dev.fw.nat.postrouting.rules;
+    if (rules.length === 0) {
+      lines.push('No NAT rules configured.');
+    } else {
+      lines.push('Configured NAT rules:');
+      for (const r of rules) lines.push(`  #${r.handle} ${natRuleText(r)}`);
+    }
+    const xlats = dev.getNatTranslations();
+    if (xlats.length === 0) {
+      lines.push('Active translations: (none)');
+    } else {
+      lines.push('Proto  Inside Local         Inside Global        Outside');
+      for (const e of xlats) {
+        const local = `${ipToString(e.orig.srcIp)}:${e.orig.srcPort}`;
+        const global = `${ipToString(e.trans.srcIp)}:${e.trans.srcPort}`;
+        const out = `${ipToString(e.trans.dstIp)}:${e.trans.dstPort}`;
+        lines.push(`${e.orig.proto.toUpperCase().padEnd(7)}${local.padEnd(21)}${global.padEnd(21)}${out}`);
+      }
     }
     return lines.join('\n') + '\n';
   }
@@ -753,6 +947,20 @@ export class IosCliSession implements CliSession {
         if (this.device.ospfRouterId) lines.push(` ospf router-id ${this.device.ospfRouterId}`);
         lines.push('!');
       }
+      for (const r of this.device.fw.filter.forward.rules) {
+        const v = r.verdict === 'accept' ? 'permit' : 'deny';
+        const proto = r.match.proto ?? 'ip';
+        const src = r.match.srcNet ? cidrToString(r.match.srcNet.addr, r.match.srcNet.prefix) : 'any';
+        const dst = r.match.dstNet ? cidrToString(r.match.dstNet.addr, r.match.dstNet.prefix) : 'any';
+        const eq = r.match.dport ? ` eq ${r.match.dport.from}` : '';
+        lines.push(`access-list ${v} ${proto} ${src} ${dst}${eq}`);
+      }
+      for (const nr of this.device.fw.nat.postrouting.rules) {
+        if (nr.action.type === 'masquerade' && nr.match.oif) {
+          const src = nr.match.srcNet ? ` ${cidrToString(nr.match.srcNet.addr, nr.match.srcNet.prefix)}` : '';
+          lines.push(`ip nat inside source overload ${nr.match.oif}${src}`);
+        }
+      }
     }
     lines.push('end');
     return lines.join('\n') + '\n';
@@ -784,6 +992,8 @@ export class IosCliSession implements CliSession {
               '  show ip route\n' +
               '  show ip protocols\n' +
               '  show ip ospf neighbor\n' +
+              '  show access-lists\n' +
+              '  show ip nat translations\n' +
               '  show running-config\n' +
               '  ping [-c N] [-t TTL] <IPv4>\n' +
               '  traceroute [-m N] <IPv4>\n' +
@@ -807,6 +1017,8 @@ export class IosCliSession implements CliSession {
               '  router rip | no router rip\n' +
               '  router ospf [1] | no router ospf\n' +
               '  ospf router-id <IPv4>\n' +
+              '  access-list <permit|deny> <ip|icmp|tcp|udp> <src|any> <dst|any> [eq <port>]\n' +
+              '  ip nat inside source overload <out-iface> [<src-cidr>]\n' +
               '  exit | end | ?\n';
       case 'config-if':
         return isSw

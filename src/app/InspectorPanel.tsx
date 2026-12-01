@@ -4,9 +4,11 @@ import {
   IpDevice,
   SwitchDevice,
   cidrToString,
+  filterRuleText,
   ipToString,
   isValidHostAddress,
   isValidVlanId,
+  natRuleText,
   networkOf,
   parseCidr,
   parseIp,
@@ -84,6 +86,15 @@ export function InspectorPanel({
   const [apChannelDraft, setApChannelDraft] = useState('6');
   const [wifiClientSsidDraft, setWifiClientSsidDraft] = useState('KONEK-WiFi');
   const [wifiClientPassDraft, setWifiClientPassDraft] = useState('');
+
+  // ACL & NAT drafts
+  const [aclVerdictDraft, setAclVerdictDraft] = useState<'drop' | 'accept'>('drop');
+  const [aclProtoDraft, setAclProtoDraft] = useState<'any' | 'icmp' | 'tcp' | 'udp'>('icmp');
+  const [aclSrcDraft, setAclSrcDraft] = useState('');
+  const [aclDstDraft, setAclDstDraft] = useState('');
+  const [aclPortDraft, setAclPortDraft] = useState('');
+  const [natIfaceDraft, setNatIfaceDraft] = useState('g0/1');
+  const [natSrcDraft, setNatSrcDraft] = useState('');
 
   const [err, setErr] = useState<string | null>(null);
 
@@ -1090,6 +1101,222 @@ export function InspectorPanel({
             );
           })}
         </div>
+      )}
+
+      {ipDev && isRouter && (
+        <>
+          <div className="card">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>Firewall / ACL Rules</strong>
+              <button
+                onClick={() => {
+                  ipDev.fw.tables.filter = true;
+                  const next =
+                    ipDev.fw.filter.forward.declared && ipDev.fw.filter.forward.policy === 'drop'
+                      ? 'accept'
+                      : 'drop';
+                  ipDev.fw.declareFilter('forward', 'forward', next);
+                  onStateChanged();
+                }}
+              >
+                Policy: {ipDev.fw.filter.forward.declared ? ipDev.fw.filter.forward.policy.toUpperCase() : 'ACCEPT'}
+              </button>
+            </div>
+            <div className="row">
+              <select
+                aria-label="ACL verdict"
+                value={aclVerdictDraft}
+                onChange={(e) => setAclVerdictDraft(e.target.value === 'accept' ? 'accept' : 'drop')}
+              >
+                <option value="drop">Deny (drop)</option>
+                <option value="accept">Permit (accept)</option>
+              </select>
+              <select
+                aria-label="ACL protocol"
+                value={aclProtoDraft}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setAclProtoDraft(v === 'icmp' || v === 'tcp' || v === 'udp' ? v : 'any');
+                }}
+              >
+                <option value="any">Any IP</option>
+                <option value="icmp">ICMP</option>
+                <option value="tcp">TCP</option>
+                <option value="udp">UDP</option>
+              </select>
+              {(aclProtoDraft === 'tcp' || aclProtoDraft === 'udp') && (
+                <input
+                  type="text"
+                  style={{ width: 84 }}
+                  value={aclPortDraft}
+                  onChange={(e) => setAclPortDraft(e.target.value)}
+                  placeholder="Port 80"
+                  aria-label="ACL destination port"
+                />
+              )}
+            </div>
+            <div className="row">
+              <input
+                type="text"
+                value={aclSrcDraft}
+                onChange={(e) => setAclSrcDraft(e.target.value)}
+                placeholder="Src CIDR or any"
+                aria-label="ACL source CIDR"
+              />
+              <input
+                type="text"
+                value={aclDstDraft}
+                onChange={(e) => setAclDstDraft(e.target.value)}
+                placeholder="Dst CIDR or any"
+                aria-label="ACL destination CIDR"
+              />
+              <button
+                onClick={() => {
+                  setErr(null);
+                  const parseNet = (raw: string) => {
+                    const t = raw.trim();
+                    if (!t || t.toLowerCase() === 'any') return undefined;
+                    if (t.includes('/')) {
+                      const p = parseCidr(t);
+                      return p ? { addr: networkOf(p.addr, p.prefix), prefix: p.prefix } : null;
+                    }
+                    const s = parseIp(t);
+                    return s !== null ? { addr: s, prefix: 32 } : null;
+                  };
+                  const srcNet = parseNet(aclSrcDraft);
+                  const dstNet = parseNet(aclDstDraft);
+                  if (srcNet === null || dstNet === null) {
+                    setErr('Enter ACL Src/Dst as CIDR (e.g. 192.168.10.0/24), host IP, or blank/any.');
+                    return;
+                  }
+                  let dport: number | undefined;
+                  if ((aclProtoDraft === 'tcp' || aclProtoDraft === 'udp') && aclPortDraft.trim()) {
+                    const p = Number(aclPortDraft.trim());
+                    if (!Number.isInteger(p) || p < 1 || p > 65535) {
+                      setErr('Enter a valid port 1..65535.');
+                      return;
+                    }
+                    dport = p;
+                  }
+                  ipDev.addAclRule({
+                    verdict: aclVerdictDraft,
+                    proto: aclProtoDraft === 'any' ? undefined : aclProtoDraft,
+                    srcNet,
+                    dstNet,
+                    dport,
+                  });
+                  setAclSrcDraft('');
+                  setAclDstDraft('');
+                  setAclPortDraft('');
+                  onStateChanged();
+                }}
+              >
+                Add ACL
+              </button>
+            </div>
+            {ipDev.fw.filter.forward.rules.length === 0 ? (
+              <span className="muted">No forward ACL rules configured.</span>
+            ) : (
+              ipDev.fw.filter.forward.rules.map((r) => (
+                <div key={r.handle} className="row" style={{ justifyContent: 'space-between' }}>
+                  <span className="mono">
+                    #{r.handle} {filterRuleText(r)}
+                  </span>
+                  <button
+                    style={{ minHeight: 32, padding: '2px 8px', fontSize: 12 }}
+                    onClick={() => {
+                      ipDev.fw.deleteHandle(r.handle);
+                      onStateChanged();
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="card">
+            <strong>NAT / PAT Overload</strong>
+            <div className="row">
+              <select
+                aria-label="NAT outside interface"
+                value={physicalPorts.some((p) => p.name === natIfaceDraft) ? natIfaceDraft : physicalPorts[0]?.name ?? 'g0/0'}
+                onChange={(e) => setNatIfaceDraft(e.target.value)}
+              >
+                {physicalPorts.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={natSrcDraft}
+                onChange={(e) => setNatSrcDraft(e.target.value)}
+                placeholder="Inside CIDR (optional)"
+                aria-label="NAT inside CIDR"
+              />
+              <button
+                onClick={() => {
+                  setErr(null);
+                  const outIf = physicalPorts.some((p) => p.name === natIfaceDraft)
+                    ? natIfaceDraft
+                    : physicalPorts[0]?.name ?? 'g0/0';
+                  let srcNet: { addr: number; prefix: number } | undefined;
+                  if (natSrcDraft.trim()) {
+                    const p = parseCidr(natSrcDraft.trim());
+                    if (!p) {
+                      setErr('Enter inside source as CIDR (e.g. 192.168.10.0/24).');
+                      return;
+                    }
+                    srcNet = { addr: networkOf(p.addr, p.prefix), prefix: p.prefix };
+                  }
+                  const res = ipDev.enableNatOverload(outIf, srcNet);
+                  if (res) {
+                    setErr(res);
+                    return;
+                  }
+                  setNatSrcDraft('');
+                  onStateChanged();
+                }}
+              >
+                Enable NAT
+              </button>
+            </div>
+            {ipDev.fw.nat.postrouting.rules.length === 0 ? (
+              <span className="muted">No NAT overload rules configured.</span>
+            ) : (
+              ipDev.fw.nat.postrouting.rules.map((nr) => (
+                <div key={nr.handle} className="row" style={{ justifyContent: 'space-between' }}>
+                  <span className="mono">
+                    #{nr.handle} {natRuleText(nr)}
+                  </span>
+                  <button
+                    style={{ minHeight: 32, padding: '2px 8px', fontSize: 12 }}
+                    onClick={() => {
+                      ipDev.fw.deleteHandle(nr.handle);
+                      onStateChanged();
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            )}
+            {ipDev.getNatTranslations().length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span className="muted">Active NAT translations:</span>
+                {ipDev.getNatTranslations().map((e, idx) => (
+                  <div key={idx} className="mono">
+                    {e.orig.proto.toUpperCase()} {ipToString(e.orig.srcIp)}:{e.orig.srcPort} →{' '}
+                    {ipToString(e.trans.srcIp)}:{e.trans.srcPort}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {ipDev && (

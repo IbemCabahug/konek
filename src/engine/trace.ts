@@ -11,6 +11,8 @@ export type TraceProtocol =
   | 'http'
   | 'rip'
   | 'ospf'
+  | 'firewall'
+  | 'nat'
   | 'sim';
 
 export interface TraceEvent {

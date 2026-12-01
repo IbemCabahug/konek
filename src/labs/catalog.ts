@@ -3,7 +3,7 @@ import type { BaseTopologyKey, LabDefinition } from './types';
 
 interface TopoDeviceDef {
   id: string;
-  kind: 'host' | 'switch' | 'router' | 'server' | 'ap';
+  kind: 'host' | 'switch' | 'router' | 'firewall' | 'server' | 'ap';
   x: number;
   y: number;
   ports: { id: string; ipv4: string | null; prefix: number | null; adminUp: boolean }[];
@@ -625,6 +625,97 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'R3:g0/0-H2:eth0', a: { device: 'R3', port: 'g0/0' }, b: { device: 'H2', port: 'eth0' } },
     ],
   },
+  FW_ACL: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 30,
+        y: 120,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: '192.168.10.1',
+        routes: [],
+      },
+      {
+        id: 'FW1',
+        kind: 'firewall',
+        x: 165,
+        y: 120,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.10.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '192.168.20.1', prefix: 24, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 300,
+        y: 120,
+        ports: [{ id: 'eth0', ipv4: '192.168.20.50', prefix: 24, adminUp: true }],
+        gateway: '192.168.20.1',
+        routes: [],
+        httpServer: { enabled: true, port: 80, body: '<h1>Firewall Protected Server</h1>' },
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-FW1:g0/0', a: { device: 'H1', port: 'eth0' }, b: { device: 'FW1', port: 'g0/0' } },
+      { id: 'FW1:g0/1-SRV1:eth0', a: { device: 'FW1', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
+    ],
+  },
+  NAT_EDGE: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 20,
+        y: 165,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: '192.168.10.1',
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 120,
+        y: 95,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.10.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '203.0.113.1', prefix: 30, adminUp: true },
+        ],
+        gateway: '203.0.113.2',
+        routes: [],
+      },
+      {
+        id: 'ISP',
+        kind: 'router',
+        x: 225,
+        y: 95,
+        ports: [
+          { id: 'g0/0', ipv4: '203.0.113.2', prefix: 30, adminUp: true },
+          { id: 'g0/1', ipv4: '198.51.100.1', prefix: 24, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 320,
+        y: 165,
+        ports: [{ id: 'eth0', ipv4: '198.51.100.50', prefix: 24, adminUp: true }],
+        gateway: '198.51.100.1',
+        routes: [],
+        httpServer: { enabled: true, port: 80, body: '<h1>Public Web via NAT/PAT</h1>' },
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-R1:g0/0', a: { device: 'H1', port: 'eth0' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-ISP:g0/0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'ISP', port: 'g0/0' } },
+      { id: 'ISP:g0/1-SRV1:eth0', a: { device: 'ISP', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
+    ],
+  },
 };
 
 export const MVP_LABS: LabDefinition[] = [
@@ -953,6 +1044,48 @@ export const M4_LABS: LabDefinition[] = [
       { check: 'ping', source: 'H2', destination: 'H1', success: true },
     ],
     explanation: 'OSPF builds a complete link-state topology map per area and runs Dijkstra SPF to choose shortest paths and reconverge on failures.',
+  },
+  {
+    id: 'L15',
+    mode: 'learning',
+    base: 'FW_ACL',
+    title: 'Firewall ACL filtering (block ICMP, allow HTTP)',
+    objectives: [
+      'Configure FW1 forward ACL to drop ICMP traffic (`access-list deny icmp any any`).',
+      'Verify H1 ping to SRV1 (192.168.20.50) is blocked and inspect the `acl-deny` event in Packets.',
+      'Verify HTTP (`curl http://192.168.20.50/`) from H1 still returns 200 OK.',
+    ],
+    hints: [
+      'In FW1 Terminal: `enable` -> `conf t` -> `access-list deny icmp any any`.',
+      'Or add a Drop + ICMP rule under Firewall / ACL Rules in Configure.',
+    ],
+    checks: [
+      { check: 'aclRulePresent', device: 'FW1', verdict: 'drop', proto: 'icmp' },
+      { check: 'ping', source: 'H1', destination: 'SRV1', success: false },
+      { check: 'httpGetCheck', source: 'H1', url: 'http://192.168.20.50/', expectedStatus: 200 },
+    ],
+    explanation: 'Stateful forward rules filter matching protocols like ICMP without interrupting allowed services such as TCP port 80.',
+  },
+  {
+    id: 'L16',
+    mode: 'learning',
+    base: 'NAT_EDGE',
+    title: 'Overload NAT/PAT for private-to-public access',
+    objectives: [
+      'ISP has no route back to H1 private subnet 192.168.10.0/24, so pings initially time out.',
+      'Configure Overload NAT (PAT) on R1 WAN interface g0/1 (`ip nat inside source overload g0/1 192.168.10.0/24`).',
+      'Verify H1 can now ping SRV1 (198.51.100.50) and fetch `curl http://198.51.100.50/` (200 OK).',
+    ],
+    hints: [
+      'In R1 Terminal: `enable` -> `conf t` -> `ip nat inside source overload g0/1 192.168.10.0/24`.',
+      'Or open R1 Configure -> NAT / PAT Overload, select g0/1, and tap Enable NAT.',
+    ],
+    checks: [
+      { check: 'natEnabled', device: 'R1', outIface: 'g0/1' },
+      { check: 'ping', source: 'H1', destination: 'SRV1', success: true },
+      { check: 'httpGetCheck', source: 'H1', url: 'http://198.51.100.50/', expectedStatus: 200 },
+    ],
+    explanation: 'Overload NAT/PAT translates private inside source addresses onto the router public WAN interface IP so upstream routers return replies.',
   },
 ];
 

@@ -341,6 +341,53 @@ export const COURSE_MODULES: CourseModule[] = [
       },
     ],
   },
+  {
+    id: 'MOD-5',
+    number: 5,
+    title: 'Module 5: Network Security, NAT & IPv6',
+    subtitle: 'Stateful firewall ACLs, overload NAT/PAT address translation, and dual-stack IPv6.',
+    status: 'available',
+    badge: '2 Hands-On Labs',
+    lessons: [
+      {
+        id: '5.1',
+        code: '5.1',
+        title: 'Firewall ACL Filtering (ICMP vs HTTP)',
+        durationMin: 4,
+        mode: 'learning',
+        summary: 'Filter forwarded traffic by protocol and port so web traffic passes while ICMP pings are denied.',
+        keyPoints: [
+          'A firewall inspects forwarded packets sequentially against rules before falling back to its default chain policy.',
+          'Protocol-specific rules (such as denying ICMP while permitting TCP/80) allow fine-grained service control.',
+          'Blocked packets emit firewall drop trace events with the exact rule reason.',
+        ],
+        commands: [
+          { cmd: 'FW1(config)# access-list deny icmp any any', note: 'Block forwarded ICMP pings on FW1' },
+          { cmd: 'FW1# show access-lists', note: 'Inspect active forward ACL rules and policy' },
+          { cmd: 'H1> curl http://192.168.20.50/', note: 'Confirm HTTP still returns 200 OK' },
+        ],
+        labId: 'L15',
+      },
+      {
+        id: '5.2',
+        code: '5.2',
+        title: 'Overload NAT / PAT at the Network Edge',
+        durationMin: 4,
+        mode: 'learning',
+        summary: 'Translate private RFC 1918 LAN addresses onto a public router WAN interface using stateful NAT/PAT.',
+        keyPoints: [
+          'Without NAT, upstream routers drop replies to private addresses (e.g. 192.168.10.0/24) that lack return routes.',
+          'Overload NAT (masquerade) rewrites source IP to the egress interface IP and remaps colliding TCP/UDP source ports.',
+          'Connection tracking (conntrack) reverses the translation automatically for returning reply packets.',
+        ],
+        commands: [
+          { cmd: 'R1(config)# ip nat inside source overload g0/1 192.168.10.0/24', note: 'Enable PAT on WAN port g0/1' },
+          { cmd: 'R1# show ip nat translations', note: 'Inspect active Inside Local/Global mappings' },
+        ],
+        labId: 'L16',
+      },
+    ],
+  },
 ];
 
 export function getLessonForLab(labId: string): CourseLesson | undefined {

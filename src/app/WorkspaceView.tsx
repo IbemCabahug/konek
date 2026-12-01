@@ -403,6 +403,7 @@ function WorkspaceInner({
           <button onClick={() => addDevice('host')}>+ PC</button>
           <button onClick={() => addDevice('switch')}>+ Switch</button>
           <button onClick={() => addDevice('router')}>+ Router</button>
+          <button onClick={() => addDevice('firewall')}>+ Firewall</button>
           <button onClick={() => addDevice('server')}>+ Server</button>
           <button onClick={() => addDevice('ap')}>+ AP</button>
           <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
@@ -474,6 +475,7 @@ function WorkspaceInner({
           <button onClick={() => addDevice('host')}>+ PC</button>
           <button onClick={() => addDevice('switch')}>+ Switch</button>
           <button onClick={() => addDevice('router')}>+ Router</button>
+          <button onClick={() => addDevice('firewall')}>+ Firewall</button>
           <button onClick={() => addDevice('server')}>+ Server</button>
           <button onClick={() => addDevice('ap')}>+ AP</button>
         </div>

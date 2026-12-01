@@ -175,6 +175,10 @@ function checkLabel(c: LabCheck): string {
       return `${c.device} learns ${c.network}/${c.prefix} via ${c.protocol.toUpperCase()}`;
     case 'ospfNeighbors':
       return `${c.device} has >= ${c.minCount} FULL OSPF neighbor(s)`;
+    case 'aclRulePresent':
+      return `${c.device} ACL ${c.verdict === 'drop' ? 'deny' : 'permit'}${c.proto ? ` ${c.proto}` : ''}`;
+    case 'natEnabled':
+      return `${c.device} Overload NAT enabled on ${c.outIface}`;
   }
 }
 
@@ -468,6 +472,30 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass: fullCount >= c.minCount,
           detail: `${fullCount} FULL neighbor(s)`,
+        };
+      }
+      case 'aclRulePresent': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
+        const fwd = dev.fw.filter.forward;
+        const match = fwd.declared && fwd.rules.some((r) => r.verdict === c.verdict && (!c.proto || r.match.proto === c.proto));
+        return {
+          index,
+          label,
+          pass: Boolean(match),
+          detail: match ? 'rule configured' : 'missing matching ACL rule',
+        };
+      }
+      case 'natEnabled': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
+        const nat = dev.fw.nat.postrouting;
+        const match = nat.declared && nat.rules.some((r) => r.action.type === 'masquerade' && r.match.oif === c.outIface);
+        return {
+          index,
+          label,
+          pass: Boolean(match),
+          detail: match ? `masquerade active on ${c.outIface}` : `no NAT rule on ${c.outIface}`,
         };
       }
     }
