@@ -1,6 +1,6 @@
 export type AppMode = 'sandbox' | 'learning' | 'troubleshooting';
 
-export type BaseTopologyKey = 'A' | 'B' | 'C' | 'VLAN_ISO' | 'ROAS';
+export type BaseTopologyKey = 'A' | 'B' | 'C' | 'VLAN_ISO' | 'ROAS' | 'STP_RING';
 
 export type LabCheck =
   | {
@@ -67,6 +67,14 @@ export type LabCheck =
       source: string;
       destination: string;
       expectedHops: string[];
+    }
+  | {
+      check: 'stpRoot';
+      device: string;
+    }
+  | {
+      check: 'stpConverged';
+      blockedMin: number;
     };
 
 export interface LabDefinition {

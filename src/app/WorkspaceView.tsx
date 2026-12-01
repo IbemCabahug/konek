@@ -10,6 +10,7 @@ import {
 } from '@xyflow/react';
 import {
   Network,
+  SwitchDevice,
   createDevice,
   serializeNetwork,
   type Device,
@@ -79,17 +80,31 @@ function projectNodes(
 function projectEdges(net: Network, selectedEdgeId: string | null): Edge[] {
   return [...net.links.values()].map((l) => {
     const up = l.a.up && l.b.up;
+    const blocked =
+      up &&
+      ((l.a.device instanceof SwitchDevice &&
+        l.a.device.stpEnabled &&
+        l.a.device.getStpPort(l.a.name).state === 'blocking') ||
+        (l.b.device instanceof SwitchDevice &&
+          l.b.device.stpEnabled &&
+          l.b.device.getStpPort(l.b.name).state === 'blocking'));
     const isSel = l.id === selectedEdgeId;
     return {
       id: l.id,
       type: 'straight',
       source: l.a.device.id,
       target: l.b.device.id,
-      label: isSel ? `${l.a.name} ↔ ${l.b.name}` : undefined,
+      label: blocked
+        ? isSel
+          ? `BLK · ${l.a.name} ↔ ${l.b.name}`
+          : 'BLK'
+        : isSel
+          ? `${l.a.name} ↔ ${l.b.name}`
+          : undefined,
       style: {
-        stroke: isSel ? '#2563eb' : up ? '#0f766e' : '#b91c1c',
+        stroke: isSel ? '#2563eb' : !up ? '#b91c1c' : blocked ? '#d97706' : '#0f766e',
         strokeWidth: isSel ? 3 : 2,
-        strokeDasharray: up ? undefined : '5 4',
+        strokeDasharray: !up ? '5 4' : blocked ? '6 4' : undefined,
       },
     };
   });

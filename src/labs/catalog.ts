@@ -1,4 +1,4 @@
-import { IpDevice, Network, createDevice, parseIp } from '../engine';
+import { IpDevice, Network, SwitchDevice, createDevice, parseIp } from '../engine';
 import type { BaseTopologyKey, LabDefinition } from './types';
 
 interface TopoDeviceDef {
@@ -9,6 +9,7 @@ interface TopoDeviceDef {
   ports: { id: string; ipv4: string | null; prefix: number | null; adminUp: boolean }[];
   gateway: string | null;
   routes: { network: string; prefix: number; via: string }[];
+  stp?: { enabled: boolean; priority: number };
 }
 
 interface TopoLinkDef {
@@ -303,6 +304,77 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'S1:p3-R1:g0/0', a: { device: 'S1', port: 'p3' }, b: { device: 'R1', port: 'g0/0' } },
     ],
   },
+  STP_RING: {
+    devices: [
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 160,
+        y: 30,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        stp: { enabled: true, priority: 32768 },
+      },
+      {
+        id: 'S2',
+        kind: 'switch',
+        x: 40,
+        y: 155,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        stp: { enabled: true, priority: 32768 },
+      },
+      {
+        id: 'S3',
+        kind: 'switch',
+        x: 280,
+        y: 155,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        stp: { enabled: true, priority: 16384 },
+      },
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 40,
+        y: 265,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 280,
+        y: 265,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.20', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'S1:p1-S2:p1', a: { device: 'S1', port: 'p1' }, b: { device: 'S2', port: 'p1' } },
+      { id: 'S2:p2-S3:p1', a: { device: 'S2', port: 'p2' }, b: { device: 'S3', port: 'p1' } },
+      { id: 'S3:p2-S1:p2', a: { device: 'S3', port: 'p2' }, b: { device: 'S1', port: 'p2' } },
+      { id: 'H1:eth0-S2:p3', a: { device: 'H1', port: 'eth0' }, b: { device: 'S2', port: 'p3' } },
+      { id: 'H2:eth0-S3:p3', a: { device: 'H2', port: 'eth0' }, b: { device: 'S3', port: 'p3' } },
+    ],
+  },
 };
 
 export const MVP_LABS: LabDefinition[] = [
@@ -497,6 +569,28 @@ export const M3_LABS: LabDefinition[] = [
     ],
     explanation: 'Traceroute reveals every working router hop before a missing return route causes silent timeouts.',
   },
+  {
+    id: 'L09',
+    mode: 'learning',
+    base: 'STP_RING',
+    title: 'Spanning Tree root election & loop protection',
+    objectives: [
+      'Inspect STP state across S1, S2, and S3 (`show spanning-tree`). S3 is currently Root Bridge (priority 16384).',
+      'Lower S1 bridge priority to 4096 so S1 becomes the Root Bridge.',
+      'Confirm at least one redundant ring port transitions to BLK (Alternate) and verify H1 ↔ H2 ping succeeds.',
+    ],
+    hints: [
+      'Lower priority number wins Root Bridge election (`spanning-tree priority 4096`).',
+      'On the Configure tab for S1, select Priority 4096 under Spanning Tree (STP).',
+    ],
+    checks: [
+      { check: 'stpRoot', device: 'S1' },
+      { check: 'stpConverged', blockedMin: 1 },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+      { check: 'ping', source: 'H2', destination: 'H1', success: true },
+    ],
+    explanation: 'STP elects the lowest bridge priority as Root Bridge and blocks one redundant path so Ethernet broadcasts never storm.',
+  },
 ];
 
 export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS];
@@ -512,6 +606,10 @@ export function buildBaseTopology(key: BaseTopologyKey): {
   for (const d of def.devices) {
     const dev = createDevice(network, d.kind, { id: d.id, name: d.id });
     positions[d.id] = { x: d.x, y: d.y };
+    if (d.stp && dev instanceof SwitchDevice) {
+      dev.setStpPriority(d.stp.priority);
+      if (d.stp.enabled) dev.enableStp(true);
+    }
     for (const p of d.ports) {
       const iface = dev.getInterface(p.id);
       if (!iface) continue;
@@ -524,6 +622,12 @@ export function buildBaseTopology(key: BaseTopologyKey): {
 
   for (const l of def.links) {
     network.connect(l.a.device, l.b.device, { id: l.id, aIface: l.a.port, bIface: l.b.port });
+  }
+
+  for (const dev of network.devices.values()) {
+    if (dev instanceof SwitchDevice && dev.stpEnabled) {
+      dev.clearDynamicState();
+    }
   }
 
   for (const d of def.devices) {

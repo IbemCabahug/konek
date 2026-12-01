@@ -295,6 +295,7 @@ export function InspectorPanel({
                     className={iface.up ? '' : 'ok'}
                     onClick={() => {
                       iface.up = !iface.up;
+                      device.network.notifyTopologyChange();
                       onStateChanged();
                     }}
                   >
@@ -544,6 +545,61 @@ export function InspectorPanel({
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {swDev && (
+        <div className="card">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong>Spanning Tree (STP)</strong>
+            <button
+              className={swDev.stpEnabled ? 'active' : ''}
+              onClick={() => {
+                setErr(null);
+                const res = swDev.enableStp(!swDev.stpEnabled);
+                if (res) setErr(res);
+                else onStateChanged();
+              }}
+            >
+              {swDev.stpEnabled ? 'STP Enabled' : 'Enable STP'}
+            </button>
+          </div>
+          {swDev.stpEnabled && (() => {
+            const sum = swDev.getStpSummary();
+            return (
+              <>
+                <div className="row">
+                  <span className="muted">Priority:</span>
+                  <select
+                    aria-label="STP bridge priority"
+                    value={String(swDev.stpPriority)}
+                    onChange={(e) => {
+                      setErr(null);
+                      const res = swDev.setStpPriority(Number(e.target.value));
+                      if (res) setErr(res);
+                      else onStateChanged();
+                    }}
+                  >
+                    {[4096, 8192, 16384, 24576, 32768, 40960, 49152, 57344].map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                  <span className={`pill ${sum.isRoot ? 'ok' : ''}`}>
+                    {sum.isRoot ? 'Root Bridge' : `Root prio ${sum.rootPriority}`}
+                  </span>
+                </div>
+                {sum.ports
+                  .filter((p) => p.state !== 'disabled')
+                  .map((p) => (
+                    <div key={p.port} className="mono">
+                      {p.port} · {p.role.toUpperCase()} · {p.state === 'forwarding' ? 'FWD' : 'BLK'}
+                    </div>
+                  ))}
+              </>
+            );
+          })()}
         </div>
       )}
 

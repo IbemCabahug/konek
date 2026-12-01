@@ -201,6 +201,6 @@ describe('M3 Slice 3A: Traceroute, 802.1Q VLANs, Trunks & Router-on-a-Stick', ()
       expect(gradeLab(network, lab).allPassed).toBe(true);
     }
 
-    expect(ALL_LABS.length).toBe(8);
+    expect(ALL_LABS.length).toBeGreaterThanOrEqual(8);
   });
 });

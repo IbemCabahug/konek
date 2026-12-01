@@ -19,6 +19,7 @@ const FILTERS: { id: 'all' | TraceProtocol; label: string }[] = [
   { id: 'icmp', label: 'ICMP' },
   { id: 'ipv4', label: 'IPv4' },
   { id: 'ethernet', label: 'ETH' },
+  { id: 'stp', label: 'STP' },
 ];
 
 export function PacketPanel({

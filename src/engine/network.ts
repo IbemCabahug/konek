@@ -11,7 +11,7 @@ export interface WireTransfer {
   linkId: string;
   fromDeviceId: string;
   toDeviceId: string;
-  kind: 'arp' | 'icmp' | 'tcp' | 'udp';
+  kind: 'arp' | 'icmp' | 'tcp' | 'udp' | 'stp';
   start: number;
   end: number;
 }
@@ -99,19 +99,47 @@ export class Network {
     return removedLinks;
   }
 
-  private hasSwitchPath(start: SwitchDevice, target: SwitchDevice): boolean {
+  private hasSwitchPath(start: SwitchDevice, target: SwitchDevice, skipLink?: Link): boolean {
     const visited = new Set<string>([start.id]);
     const queue: SwitchDevice[] = [start];
     while (queue.length) {
       const cur = queue.shift()!;
       if (cur === target) return true;
       for (const iface of cur.interfaces) {
-        if (!iface.link) continue;
+        if (!iface.link || iface.link === skipLink) continue;
         const peerDev = iface.link.other(iface).device;
         if (peerDev instanceof SwitchDevice && !visited.has(peerDev.id)) {
           visited.add(peerDev.id);
           queue.push(peerDev);
         }
+      }
+    }
+    return false;
+  }
+
+  private switchComponent(start: SwitchDevice): SwitchDevice[] {
+    const visited = new Set<string>([start.id]);
+    const list: SwitchDevice[] = [start];
+    for (let i = 0; i < list.length; i++) {
+      const cur = list[i];
+      for (const iface of cur.interfaces) {
+        if (!iface.link) continue;
+        const peerDev = iface.link.other(iface).device;
+        if (peerDev instanceof SwitchDevice && !visited.has(peerDev.id)) {
+          visited.add(peerDev.id);
+          list.push(peerDev);
+        }
+      }
+    }
+    return list;
+  }
+
+  isSwitchInCycle(sw: SwitchDevice): boolean {
+    for (const iface of sw.interfaces) {
+      if (!iface.link) continue;
+      const peerDev = iface.link.other(iface).device;
+      if (peerDev instanceof SwitchDevice && this.hasSwitchPath(sw, peerDev, iface.link)) {
+        return true;
       }
     }
     return false;
@@ -127,7 +155,10 @@ export class Network {
     if (!a || !b) throw new Error('unknown device');
     if (aId === bId) throw new Error('cannot connect a device to itself');
     if (a instanceof SwitchDevice && b instanceof SwitchDevice && this.hasSwitchPath(a, b)) {
-      throw new Error('L2 loop rejected: switch cycles are unsupported before STP (M3)');
+      const comp = this.switchComponent(a);
+      if (comp.some((sw) => !sw.stpEnabled)) {
+        throw new Error('L2 loop rejected: enable STP on all switches before creating a switch cycle');
+      }
     }
     const ia = opts.aIface ? a.getInterface(opts.aIface) : a.freeInterface();
     const ib = opts.bIface ? b.getInterface(opts.bIface) : b.freeInterface();
@@ -136,6 +167,7 @@ export class Network {
     if (ia.link || ib.link) throw new Error('interface already connected');
     const link = new Link(this, opts.id ?? this.allocId('link-'), ia, ib);
     this.links.set(link.id, link);
+    this.notifyTopologyChange();
     return link;
   }
 
@@ -144,6 +176,15 @@ export class Network {
     if (!l) return;
     l.detach();
     this.links.delete(linkId);
+    this.notifyTopologyChange();
+  }
+
+  notifyTopologyChange(): void {
+    for (const dev of this.devices.values()) {
+      if (dev instanceof SwitchDevice && dev.stpEnabled) {
+        dev.onTopologyChange();
+      }
+    }
   }
 
   interfaceOwner(iface: NetInterface): Device {
@@ -172,7 +213,7 @@ export class Network {
     this.scheduler.clear();
     this.traceLog = [];
     for (const dev of this.devices.values()) {
-      if (dev instanceof SwitchDevice) dev.macTable.clear();
+      if (dev instanceof SwitchDevice) dev.clearDynamicState();
       if (dev instanceof IpDevice) dev.clearDynamicState();
     }
   }
@@ -184,7 +225,12 @@ export class Network {
       linkId: link.id,
       fromDeviceId: from.id,
       toDeviceId: to.id,
-      kind: frame.payload.kind === 'arp' ? 'arp' : frame.payload.l4.kind,
+      kind:
+        frame.payload.kind === 'arp'
+          ? 'arp'
+          : frame.payload.kind === 'bpdu'
+            ? 'stp'
+            : frame.payload.l4.kind,
       start: this.scheduler.now,
       end: this.scheduler.now + link.latency,
     });

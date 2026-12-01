@@ -9,6 +9,16 @@ export interface ArpPayload {
   targetMac: string | null;
 }
 
+export interface BpduPayload {
+  kind: 'bpdu';
+  rootPriority: number;
+  rootMac: string;
+  rootPathCost: number;
+  senderPriority: number;
+  senderMac: string;
+  senderPortNum: number;
+}
+
 // Reference back to the packet that triggered an ICMP error, so the
 // original sender's ping/traceroute/socket session can be matched.
 export interface OriginalRef {
@@ -130,7 +140,7 @@ export interface Ipv4Packet {
   l4: L4;
 }
 
-export type FramePayload = ArpPayload | Ipv4Packet;
+export type FramePayload = ArpPayload | Ipv4Packet | BpduPayload;
 
 export interface EthernetFrame {
   srcMac: string;

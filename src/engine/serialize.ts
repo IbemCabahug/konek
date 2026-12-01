@@ -1,7 +1,7 @@
 import { Network } from './network';
 import { createDevice } from './factory';
 import { IpDevice } from './ipdevice';
-import { ApDevice, SwitchDevice, isValidVlanId } from './switch';
+import { ApDevice, SwitchDevice, isValidStpPriority, isValidVlanId } from './switch';
 import type { DeviceKind } from './device';
 import { cidrToString, ipToString, networkOf, parseCidr, parseIp } from './ip';
 import { firewallFromJSON, firewallToJSON, type FirewallJSON } from './firewall';
@@ -53,6 +53,7 @@ export interface SavedDevice {
   vlans?: Record<string, number>;
   trunks?: Record<string, SavedTrunk>;
   createdVlans?: number[];
+  stp?: { enabled: boolean; priority: number };
   ssid?: string;
 }
 
@@ -141,6 +142,9 @@ export function serializeNetwork(
       if (Object.keys(trunks).length) saved.trunks = trunks;
       const customVlans = [...d.createdVlans].filter((v) => v !== 1).sort((a, b) => a - b);
       if (customVlans.length) saved.createdVlans = customVlans;
+      if (d.stpEnabled || d.stpPriority !== 32768) {
+        saved.stp = { enabled: d.stpEnabled, priority: d.stpPriority };
+      }
       if (d instanceof ApDevice) saved.ssid = d.ssid;
     }
     return saved;
@@ -297,6 +301,16 @@ export function restoreNetwork(data: SaveFile): {
           if (aErr) throw new Error(aErr);
         }
       }
+      if (sd.stp) {
+        if (!isValidStpPriority(sd.stp.priority)) {
+          throw new Error(`Invalid STP priority on ${sd.id}`);
+        }
+        d.stpPriority = sd.stp.priority;
+        d.stpRootPriority = sd.stp.priority;
+        if (sd.stp.enabled) {
+          d.stpEnabled = true; // pre-mark so cycle check passes while connecting links
+        }
+      }
       if (d instanceof ApDevice && sd.ssid) d.ssid = sd.ssid;
     }
   }
@@ -306,6 +320,12 @@ export function restoreNetwork(data: SaveFile): {
       throw new Error('Invalid link entry in project file');
     }
     net.connect(sl.a[0], sl.b[0], { id: sl.id, aIface: sl.a[1], bIface: sl.b[1] });
+  }
+
+  for (const d of net.devices.values()) {
+    if (d instanceof SwitchDevice && d.stpEnabled) {
+      d.clearDynamicState();
+    }
   }
 
   for (const sd of data.devices) {

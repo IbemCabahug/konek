@@ -220,3 +220,19 @@
     - `app-debug.apk`: `4,406,693` bytes (**`4.20 MB`**)
     - `app-release-unsigned.apk`: `3,250,757` bytes (**`3.10 MB`**)
   - Note: Phone USB install skipped (`ADB_SKIPPED_NO_DEVICE`) while device unplugged.
+
+---
+
+## 12. Milestone M3 — Slice 3B: Spanning Tree Protocol (STP) (2026-12-02)
+
+- **Scope implemented:**
+  - Single-tree STP engine (`src/engine/types.ts`, `trace.ts`, `ipdevice.ts`, `switch.ts`, `network.ts`, `serialize.ts`) with real BPDU exchange (`01:80:c2:00:00:00`), deterministic Root Bridge election (`priority` + lowest MAC tie-break), `root`/`designated`/`alternate` (`blocking`) port roles, link-failure recomputation/unblocking, component-checked switch loop allowance, and v1 JSON save/restore.
+  - IOS CLI commands (`spanning-tree mode stp`, `spanning-tree priority <0-61440>`, `no spanning-tree`, `show spanning-tree`) in `src/commands/ios-cli.ts` + autocomplete in `TerminalPanel.tsx`.
+  - Graded Lab `L09` (`STP_RING` triangle switches, unlocking Module 2 Lesson `2.3`) in `src/labs/` (`types.ts`, `catalog.ts`, `grader.ts`, `course.ts`).
+  - UI controls in `InspectorPanel.tsx` (Spanning Tree toggle, priority selector, role/state list), `PacketPanel.tsx` (`STP` filter), and `WorkspaceView.tsx` (amber dashed `BLK` edges).
+- **Verification after final edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `9` test files, **`38` passed, `0` failed** (`tests/m3-stp.test.ts` `3/3`, plus all M1/M2/3A tests)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`1033.95ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.06 kB`), `dist/assets/index-B7DaRkoi.css` (`27.66 kB` / `5.10 kB` gzip), `dist/assets/index-CcaoRGZs.js` (`488.66 kB` / `151.24 kB` gzip)
+  - Note: Android APK build & phone install deferred until M3 Slice 3C completion per owner direction.

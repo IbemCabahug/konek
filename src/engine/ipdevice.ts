@@ -700,6 +700,7 @@ export abstract class IpDevice extends Device {
 
   receiveFrame(iface: NetInterface, frame: EthernetFrame): void {
     if (!iface.up) return;
+    if (frame.payload.kind === 'bpdu') return;
     let targetIface = iface;
     if (frame.vlanTag !== undefined) {
       const sub = this.interfaces.find((i) => i.parent === iface && i.vlanId === frame.vlanTag);

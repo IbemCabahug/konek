@@ -19,6 +19,15 @@ function findByIdOrName(net: Network, idOrName: string) {
   );
 }
 
+function convergeIfStp(net: Network): void {
+  const hasStp = [...net.devices.values()].some(
+    (d) => d instanceof SwitchDevice && d.stpEnabled,
+  );
+  if (hasStp) {
+    net.scheduler.advanceTo(net.scheduler.now + 10_000);
+  }
+}
+
 function runIsolatedPing(
   sourceNet: Network,
   srcIdOrName: string,
@@ -26,6 +35,7 @@ function runIsolatedPing(
 ): { ok: boolean; arpCount: number; reason: string } {
   const clone = restoreNetwork(serializeNetwork(sourceNet, {})).network;
   clone.resetDynamicState();
+  convergeIfStp(clone);
 
   const src = findByIdOrName(clone, srcIdOrName);
   const dst = findByIdOrName(clone, dstIdOrName);
@@ -142,6 +152,10 @@ function checkLabel(c: LabCheck): string {
       return `${c.device} ${c.port} (dot1q ${c.vlanId}) = ${c.address}/${c.prefix}`;
     case 'tracerouteHops':
       return `Traceroute ${c.source} → ${c.destination}`;
+    case 'stpRoot':
+      return `${c.device} elected STP Root Bridge`;
+    case 'stpConverged':
+      return `STP loop blocked (>= ${c.blockedMin} alternate port)`;
   }
 }
 
@@ -266,6 +280,47 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass: match,
           detail: tr.hops.length ? `hops: ${tr.hops.join(' → ')} (${tr.reason})` : tr.reason,
+        };
+      }
+      case 'stpRoot': {
+        const clone = restoreNetwork(serializeNetwork(net, {})).network;
+        clone.resetDynamicState();
+        convergeIfStp(clone);
+        const dev = findByIdOrName(clone, c.device);
+        if (!(dev instanceof SwitchDevice)) {
+          return { index, label, pass: false, detail: 'not a switch' };
+        }
+        if (!dev.stpEnabled) {
+          return { index, label, pass: false, detail: 'STP disabled' };
+        }
+        const sum = dev.getStpSummary();
+        return {
+          index,
+          label,
+          pass: sum.isRoot,
+          detail: sum.isRoot
+            ? `root (prio ${sum.bridgePriority})`
+            : `current root prio ${sum.rootPriority} (${sum.rootMac})`,
+        };
+      }
+      case 'stpConverged': {
+        const clone = restoreNetwork(serializeNetwork(net, {})).network;
+        clone.resetDynamicState();
+        convergeIfStp(clone);
+        let blocked = 0;
+        for (const d of clone.devices.values()) {
+          if (d instanceof SwitchDevice && d.stpEnabled) {
+            for (const p of d.getStpSummary().ports) {
+              if (p.role === 'alternate' && p.state === 'blocking') blocked++;
+            }
+          }
+        }
+        const pass = blocked >= c.blockedMin;
+        return {
+          index,
+          label,
+          pass,
+          detail: `${blocked} alternate blocking port(s)`,
         };
       }
     }

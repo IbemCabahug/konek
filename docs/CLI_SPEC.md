@@ -41,10 +41,12 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 | `privileged` | `show mac address-table` | Switch | Prints live non-expired learned MAC entries (`< 300s`) (rejected on routers) |
 | `privileged` | `show vlan brief` | Switch | Prints configured VLAN IDs and access port assignments (rejected on routers) |
 | `privileged` | `show interfaces trunk` | Switch | Prints trunk ports, native VLAN, and allowed VLAN lists (rejected on routers) |
+| `privileged` | `show spanning-tree` | Switch | Prints Root ID, Bridge ID, and forwarding/blocking port roles (rejected on routers) |
 | `privileged` | `copy running-config startup-config` | Router, Switch | Snapshots rendered running config into `device.startupConfig` |
 | `privileged` | `disable` / `exit` | Router, Switch | Returns to `user` mode |
 | `config` | `hostname <name>` | Router, Switch | Validates `^[A-Za-z][A-Za-z0-9_-]{0,31}$` and updates `device.name` |
 | `config` | `vlan <1-4094>` | Switch | Creates/registers VLAN ID in `SwitchDevice.createdVlans` |
+| `config` | `spanning-tree [mode stp \| priority <0-61440>]` / `no spanning-tree` | Switch | Enables STP, sets bridge priority (multiple of `4096`), or disables STP (rejected if active L2 loop) |
 | `config`, `config-if` | `interface <port \| port.id>` | Router, Switch | Selects physical port (`g0/0`–`g0/3`, `p1`–`p8`) or creates/selects router dot1Q subinterface (`g0/0.10`) |
 | `config` | `no interface <port.id>` | Router | Deletes router dot1Q subinterface and removes routes bound to it |
 | `config` | `ip route <net> <mask> <next-hop>` | Router | Validates IPv4, contiguous mask, zero host bits in `<net>`, and reachable connected next-hop |
@@ -60,4 +62,4 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 | `config`, `config-if` | `exit` / `end` | Router, Switch | `exit` steps up one mode; `end` returns to `privileged` |
 | Any | `?` / `help` | Router, Switch | Prints commands valid for the active mode |
 
-**Tested in:** `tests/cli.test.ts`, `tests/scenarios-s01-s14.test.ts` (`S11`), `tests/labs-headless.test.ts` (`L03`–`L05`), `tests/m3-vlan-traceroute.test.ts`.
+**Tested in:** `tests/cli.test.ts`, `tests/scenarios-s01-s14.test.ts` (`S11`), `tests/labs-headless.test.ts` (`L03`–`L05`), `tests/m3-vlan-traceroute.test.ts`, `tests/m3-stp.test.ts`.

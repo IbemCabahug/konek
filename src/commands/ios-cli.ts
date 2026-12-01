@@ -205,6 +205,14 @@ export class IosCliSession implements CliSession {
       io.write(this.formatTrunkTable(this.device));
       return;
     }
+    if (sub === 'spanning-tree') {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% show spanning-tree is only supported on switches\n');
+        return;
+      }
+      io.write(this.formatSpanningTree(this.device));
+      return;
+    }
     io.write(`% Unsupported show command: "show ${sub}"\n`);
   }
 
@@ -232,6 +240,33 @@ export class IosCliSession implements CliSession {
         return;
       }
       const err = this.device.createVlan(Number(args[0]));
+      if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (cmd === 'spanning-tree') {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% spanning-tree is only supported on switches\n');
+        return;
+      }
+      if (args.length === 0 || (args.length === 2 && args[0] === 'mode' && args[1] === 'stp')) {
+        const err = this.device.enableStp(true);
+        if (err) io.write(`% ${err}\n`);
+        return;
+      }
+      if (args.length === 2 && args[0] === 'priority') {
+        const err = this.device.setStpPriority(Number(args[1]));
+        if (err) io.write(`% ${err}\n`);
+        return;
+      }
+      io.write('% Usage: spanning-tree [mode stp | priority <0-61440>]\n');
+      return;
+    }
+    if (cmd === 'no' && args[0] === 'spanning-tree' && args.length === 1) {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% spanning-tree is only supported on switches\n');
+        return;
+      }
+      const err = this.device.enableStp(false);
       if (err) io.write(`% ${err}\n`);
       return;
     }
@@ -314,10 +349,12 @@ export class IosCliSession implements CliSession {
     }
     if (cmd === 'shutdown' && args.length === 0) {
       iface.up = false;
+      this.device.network.notifyTopologyChange();
       return;
     }
     if (cmd === 'no' && args.length === 1 && args[0] === 'shutdown') {
       iface.up = true;
+      this.device.network.notifyTopologyChange();
       return;
     }
     if (cmd === 'encapsulation' && args[0]?.toLowerCase() === 'dot1q') {
@@ -523,12 +560,35 @@ export class IosCliSession implements CliSession {
     return lines.join('\n') + '\n';
   }
 
+  private formatSpanningTree(sw: SwitchDevice): string {
+    const s = sw.getStpSummary();
+    if (!s.enabled) return 'Spanning tree is disabled.\n';
+    const lines = [
+      'Spanning tree enabled protocol stp',
+      `  Root ID    Priority ${s.rootPriority}   Address ${s.rootMac}${s.isRoot ? ' (This bridge is the root)' : ''}`,
+      `             Cost ${s.rootCost}   Root Port ${s.rootPort ?? 'none'}`,
+      `  Bridge ID  Priority ${s.bridgePriority}   Address ${s.bridgeMac}`,
+      'Interface   Role       State        Cost',
+    ];
+    for (const p of s.ports) {
+      if (p.state === 'disabled') continue;
+      const roleCol = p.role.toUpperCase().padEnd(11);
+      const stateCol = (p.state === 'forwarding' ? 'FWD' : 'BLK').padEnd(13);
+      lines.push(`${p.port.padEnd(12)}${roleCol}${stateCol}${p.cost}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
   private renderRunningConfig(): string {
     const lines: string[] = ['!', `hostname ${this.device.name}`, '!'];
     if (this.device instanceof SwitchDevice) {
+      if (this.device.stpEnabled) lines.push('spanning-tree mode stp');
+      if (this.device.stpPriority !== 32768) {
+        lines.push(`spanning-tree priority ${this.device.stpPriority}`);
+      }
       const custom = [...this.device.createdVlans].filter((v) => v !== 1).sort((a, b) => a - b);
       for (const v of custom) lines.push(`vlan ${v}`);
-      if (custom.length) lines.push('!');
+      if (custom.length || this.device.stpEnabled || this.device.stpPriority !== 32768) lines.push('!');
     }
     for (const iface of this.device.interfaces) {
       lines.push(`interface ${iface.name}`);
@@ -584,6 +644,7 @@ export class IosCliSession implements CliSession {
               '  configure terminal | conf t\n' +
               '  show vlan brief\n' +
               '  show interfaces trunk\n' +
+              '  show spanning-tree\n' +
               '  show mac address-table\n' +
               '  show ip interface brief\n' +
               '  show running-config\n' +
@@ -600,7 +661,13 @@ export class IosCliSession implements CliSession {
               '  disable | exit | ?\n';
       case 'config':
         return isSw
-          ? 'Global config commands:\n  hostname <name>\n  vlan <1-4094>\n  interface <port>\n  exit | end | ?\n'
+          ? 'Global config commands:\n' +
+              '  hostname <name>\n' +
+              '  vlan <1-4094>\n' +
+              '  spanning-tree [mode stp | priority <0-61440>]\n' +
+              '  no spanning-tree\n' +
+              '  interface <port>\n' +
+              '  exit | end | ?\n'
           : 'Global config commands:\n' +
               '  hostname <name>\n' +
               '  interface <port | port.vlan>\n' +

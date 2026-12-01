@@ -141,7 +141,7 @@ export const COURSE_MODULES: CourseModule[] = [
     title: 'Module 2: Switching, VLANs & Loop Protection',
     subtitle: 'Segment broadcast domains with IEEE 802.1Q VLANs, trunks, Router-on-a-Stick, and Spanning Tree.',
     status: 'available',
-    badge: '2 Labs · STP Coming',
+    badge: '3 Hands-On Labs',
     lessons: [
       {
         id: '2.1',
@@ -189,9 +189,20 @@ export const COURSE_MODULES: CourseModule[] = [
         code: '2.3',
         title: 'Spanning Tree Protocol (STP) Loop Prevention',
         durationMin: 4,
-        summary: 'Elect a root bridge and block redundant switch links without broadcast storms (Planned · M3).',
-        keyPoints: [],
-        commands: [],
+        mode: 'learning',
+        summary: 'Elect a Root Bridge and block redundant switch links automatically to prevent broadcast storms.',
+        keyPoints: [
+          'Without loop protection, redundant Ethernet switch links flood broadcasts endlessly.',
+          'STP exchanges BPDUs (`01:80:c2:00:00:00`) to elect one Root Bridge (lowest priority, tie-broken by lowest MAC).',
+          'Each switch picks its lowest-cost path toward the Root Bridge (`Root Port`) and places redundant ports into `BLK` (`Alternate`). If an active link fails, alternate ports recover forwarding.',
+        ],
+        commands: [
+          { cmd: 'show spanning-tree', note: 'Inspect Root ID, Bridge ID, and port FWD/BLK roles' },
+          { cmd: 'S1(config)# spanning-tree mode stp', note: 'Enable STP on a switch' },
+          { cmd: 'S1(config)# spanning-tree priority 4096', note: 'Lower priority to win Root Bridge election' },
+          { cmd: 'S1(config)# no spanning-tree', note: 'Disable STP (blocked while an L2 loop exists)' },
+        ],
+        labId: 'L09',
       },
     ],
   },
