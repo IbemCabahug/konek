@@ -274,3 +274,36 @@
   - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`298.21ms`)
   - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.06 kB`), `dist/assets/index-fJ7eL26j.css` (`28.09 kB` / `5.18 kB` gzip), `dist/assets/index-DPpKqH3e.js` (`583.47 kB` / `175.41 kB` gzip)
   - Playwright mobile check (`390x844`): confirmed `0/17 completed` (`4.1 · L12`–`5.3 · L17`), `Wi-Fi ·` dotted edge + `+ AP`/`+ Firewall`, and `L17` `Apply IPv6` / `Set v6 gw` UI (`0` console errors/warnings).
+
+---
+
+## 15. Milestone M5 — Release Readiness, UX Polish & Compatibility Matrix (2026-12-02)
+
+- **Scope implemented (M5):**
+  - **Cisco-Style CLI & Tab Completions (`src/commands/ios-cli.ts`, `src/app/TerminalPanel.tsx`):** Enabled read-only `show` commands in `user` EXEC mode (`show running-config` stays restricted to `privileged`), added `do show <command>` in `config` and `config-if` modes, and expanded Tab completions across `pc`, `user`, `privileged`, `config`, and `config-if` modes for all M4/M5 features.
+  - **Configure Confirmation Feedback & Accessibility (`src/app/InspectorPanel.tsx`, `src/app/styles.css`):** Added tactile button confirmation (`button.btn-confirmed` with `✓ Applied`/`✓ Saved`/`✓ Added`/`✓ Enabled`/`✓ Renamed`/`✓ Updated`/`✓ Renewed`/`✓ Released`), auto-clearing `.status-banner.ok` confirmation banner, `button:disabled` styling, and `@media (prefers-reduced-motion: reduce)` overrides.
+  - **Workspace Undo/Redo & Enhanced Accessible Device List (`src/app/WorkspaceView.tsx`):** Added 30-step topology/config snapshot history (`↶ Undo` / `↷ Redo` toolbar controls + `Ctrl/Cmd+Z`, `Ctrl/Cmd+Y`, `Ctrl/Cmd+Shift+Z`), a 1-tap `Devices` toolbar trigger, and enhanced non-drag device rows showing primary IPv4/IPv6/SSID label, `UP`/`DOWN` status, and a direct `Connect` workflow.
+  - **Teacher Custom Lab Import/Export (`konek-lab` v1):** Extended `src/labs/types.ts` & `catalog.ts`, added strict schema/check validation and starter lab builder in `src/storage/export.ts`, added IndexedDB v2 `customLabs` store in `src/storage/db.ts`, wired `Custom / Teacher labs` UI in `App.tsx`, `HomeView.tsx`, and `WorkspaceView.tsx`, and added secret-export notices.
+  - **Scale Benchmarks, Docs & Release Signing:** Added `tests/m5-release.test.ts` (including **20-device / 30-link** target and **50-device / 100-link** stretch topologies), created root `README.md`, updated `docs/CLI_SPEC.md`, and added optional `keystore.properties` release signing in `android/app/build.gradle` (untracked in `.gitignore`).
+- **Automated & Visual Verification after final code edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `15` test files, **`55` passed, `0` failed** (`17.73s`; `tests/m5-release.test.ts` `3/3`, including 20-device/30-link and 50-device/100-link topology tests in `628ms`)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`1176.28ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.06 kB`), `dist/assets/index-BJfZGdYa.css` (`28.62 kB` / `5.36 kB` gzip), `dist/assets/index-Yq4CNAfk.js` (`602.35 kB` / `180.35 kB` gzip)
+  - **Playwright Mobile Viewport (`390×844` & `844×390`):** Verified `0/17 completed`, `Devices (3)` modal (`UP` pill + `Connect`), `L17` `Apply IPv6` `.btn-confirmed` (`✓ Applied`) + `.status-banner.ok`, `+ PC` -> `Undo` -> `Redo`, `Export as Teacher Lab` (`konek-lab`) -> Home import -> `Custom / Teacher labs (1)` IndexedDB persistence, landscape `844×390` bar with `↶`/`↷` (`0` overlaps), and `0` console errors / `0` warnings.
+- **Android Build & Physical Device Metrics:**
+  - Capacitor sync (`npx.cmd cap sync android`): `0.797s`
+  - Gradle (`.\gradlew.bat assembleDebug assembleRelease` with Temurin JDK 21): **BUILD SUCCESSFUL in 3m 44s** (`216` actionable tasks)
+    - `app-debug.apk`: **`4,446,531` bytes** (`4.24 MB`)
+    - `app-release-unsigned.apk`: **`3,283,789` bytes** (`3.13 MB`, within `<= 50 MB` budget)
+  - Physical phone install & benchmark (`io.konek.app` on Android 15 test device, `adb install -r`): `Success`
+    - 5 cold launches (`am start -W`): `2489 ms`, `1638 ms`, `1642 ms`, `1878 ms`, `1603 ms` — **Median: `1642 ms`** (`<= 3000 ms` budget)
+    - Memory (`dumpsys meminfo`): **`TOTAL PSS: 127,223 KB` (`124.2 MB`)** (`TOTAL RSS: 296,328 KB`, `ViewRootImpl: 1`, `WebViews: 1`, within `<= 150 MB` target)
+    - Logcat app check: `APP_LOGCAT_ERRORS=0` (stock Android WebView offline `variations_seed_loader` and `am` `VM exiting` info lines excluded).
+
+| Compatibility / Gate Area | Status | Notes |
+|---|---|---|
+| Offline First Launch & Storage | **Verified** | Bundled Vite + Capacitor assets, IndexedDB v2 (`projects`, `labProgress`, `customLabs`) |
+| Portrait (`390×844`) & Landscape (`844×390`) | **Verified** | 0 overlaps, compact landscape bar with Undo/Redo & `Exit full` terminal control |
+| Scale Targets (`20/30` & stretch `50/100`) | **Verified (Engine)** | Deterministic ping & bounded trace log (`<= 500`) pass in Vitest; interactive 50-node touch drag profiling on low-RAM phones remains manual |
+| Signed Release APK | **Ready** | `app-release-unsigned.apk` builds cleanly; add local `android/keystore.properties` when ready to sign for distribution |

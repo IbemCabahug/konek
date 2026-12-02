@@ -1,6 +1,6 @@
 # KONEK — CLI Specification
 
-**Updated:** 2026-12-02 (Milestone M4 complete)  
+**Updated:** 2026-12-02 (Milestone M5 complete)  
 **Sources:** `docs/references/M1-CLI.md`, `docs/references/INDEX.md` (`CLI-01`..`CLI-04`)
 
 KONEK provides an educational simulated CLI backed directly by `src/engine/` device state (`HostCliSession` for PCs/servers, `IosCliSession` for routers/switches). Commands never invoke a real OS shell and invalid input never mutates configuration.
@@ -36,8 +36,10 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 | Mode | Command | Target | Effect & Validation |
 |---|---|---|---|
 | `user` | `enable` | Router, Switch | Enters `privileged` mode (no password model in M1) |
-| `user`, `privileged` | `ping [-c N] [-t TTL] <IPv4>` | Router | Runs simulated ICMP echo probes (rejected on L2 switches) |
-| `user`, `privileged` | `traceroute [-m N] <IPv4>` | Router | Runs incrementing-TTL ICMP probes (rejected on L2 switches) |
+| `user`, `privileged` | `ping [-c N] [-t TTL] <IPv4\|IPv6>` | Router | Runs simulated ICMP / ICMPv6 echo probes (rejected on L2 switches) |
+| `user`, `privileged` | `traceroute [-m N] <IPv4\|IPv6>` | Router | Runs incrementing-TTL ICMP / ICMPv6 probes (rejected on L2 switches) |
+| `user`, `privileged` | Read-only `show <...>` | Router, Switch, AP | All read-only `show` commands below run in both `user` and `privileged` modes; `show running-config` remains restricted to `privileged` |
+| `config`, `config-if` | `do show <...>` | Router, Switch, AP | Executes any `show` command directly from config modes without leaving configuration mode |
 | `privileged` | `configure terminal` (`conf t`) | Router, Switch | Enters `config` mode |
 | `privileged` | `show ip interface brief` | Router, Switch | Prints live interface IP, admin status, and operational protocol status |
 | `privileged` | `show ip route` | Router | Prints connected (`C`), static (`S`, `S*`), OSPF (`O [110/cost]`), and RIP (`R [120/metric]`) routes |

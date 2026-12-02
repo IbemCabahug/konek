@@ -1286,7 +1286,7 @@ export function buildLabNetwork(labId: string): {
   positions: Record<string, { x: number; y: number }>;
 } {
   const lab = ALL_LABS.find((l) => l.id === labId);
-  if (!lab) throw new Error(`Unknown lab "${labId}"`);
+  if (!lab || lab.base === 'CUSTOM') throw new Error(`Unknown built-in lab "${labId}"`);
   const { network, positions } = buildBaseTopology(lab.base);
 
   switch (lab.id) {

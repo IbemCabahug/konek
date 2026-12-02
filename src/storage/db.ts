@@ -1,5 +1,5 @@
 import type { SaveFile } from '../engine';
-import type { AppMode, LabProgressRecord } from '../labs';
+import type { AppMode, CustomLabFile, LabProgressRecord } from '../labs';
 
 export interface StoredProject {
   id: string;
@@ -11,9 +11,10 @@ export interface StoredProject {
 }
 
 const DB_NAME = 'konek-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_PROJECTS = 'projects';
 const STORE_PROGRESS = 'labProgress';
+const STORE_CUSTOM_LABS = 'customLabs';
 
 function openDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
@@ -28,6 +29,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_PROGRESS)) {
         db.createObjectStore(STORE_PROGRESS, { keyPath: 'labId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_CUSTOM_LABS)) {
+        db.createObjectStore(STORE_CUSTOM_LABS, { keyPath: 'id' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -122,6 +126,48 @@ export async function saveLabProgress(rec: LabProgressRecord): Promise<void> {
       tx.objectStore(STORE_PROGRESS).put(rec);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to save lab progress'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function listCustomLabs(): Promise<CustomLabFile[]> {
+  const db = await openDb();
+  try {
+    return await new Promise<CustomLabFile[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_CUSTOM_LABS, 'readonly');
+      const req = tx.objectStore(STORE_CUSTOM_LABS).getAll();
+      req.onsuccess = () => resolve((req.result as CustomLabFile[]) ?? []);
+      req.onerror = () => reject(req.error ?? new Error('Failed to list custom labs'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function putCustomLab(file: CustomLabFile): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_CUSTOM_LABS, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_LABS).put(file);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to save custom lab'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteCustomLab(id: string): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_CUSTOM_LABS, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_LABS).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to delete custom lab'));
     });
   } finally {
     db.close();

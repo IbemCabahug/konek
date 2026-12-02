@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ApDevice,
   IpDevice,
@@ -103,6 +103,50 @@ export function InspectorPanel({
   const [natSrcDraft, setNatSrcDraft] = useState('');
 
   const [err, setErr] = useState<string | null>(null);
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
+  const btnTimerRef = useRef<number | null>(null);
+  const msgTimerRef = useRef<number | null>(null);
+
+  const clearConfirmTimers = () => {
+    if (btnTimerRef.current !== null) {
+      window.clearTimeout(btnTimerRef.current);
+      btnTimerRef.current = null;
+    }
+    if (msgTimerRef.current !== null) {
+      window.clearTimeout(msgTimerRef.current);
+      msgTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearConfirmTimers, []);
+
+  const flashConfirm = (key: string, message: string) => {
+    clearConfirmTimers();
+    setErr(null);
+    setConfirmedKey(key);
+    setOkMsg(message);
+    btnTimerRef.current = window.setTimeout(() => {
+      setConfirmedKey(null);
+      btnTimerRef.current = null;
+    }, 1300);
+    msgTimerRef.current = window.setTimeout(() => {
+      setOkMsg(null);
+      msgTimerRef.current = null;
+    }, 2600);
+  };
+
+  const confirmBtnClass = (key: string, base?: string) =>
+    [base, confirmedKey === key ? 'btn-confirmed' : ''].filter(Boolean).join(' ') || undefined;
+
+  const confirmLabel = (key: string, label: string, doneLabel = '✓ Applied') =>
+    confirmedKey === key ? doneLabel : label;
+
+  useEffect(() => {
+    setConfirmedKey(null);
+    setOkMsg(null);
+    clearConfirmTimers();
+  }, [device?.id]);
 
   useEffect(() => {
     setErr(null);
@@ -197,6 +241,7 @@ export function InspectorPanel({
     setErr(null);
     if (!raw) {
       ipDev.setIp(ifaceName, null);
+      flashConfirm(`ip4:${ifaceName}`, `${device.name} ${ifaceName} IPv4 cleared`);
       onStateChanged();
       return;
     }
@@ -228,7 +273,9 @@ export function InspectorPanel({
       setErr(res);
       return;
     }
-    setIpDrafts((p) => ({ ...p, [ifaceName]: cidrToString(addr!, prefix!) }));
+    const formatted = cidrToString(addr!, prefix!);
+    setIpDrafts((p) => ({ ...p, [ifaceName]: formatted }));
+    flashConfirm(`ip4:${ifaceName}`, `${device.name} ${ifaceName} set to ${formatted}`);
     onStateChanged();
   };
 
@@ -238,6 +285,7 @@ export function InspectorPanel({
     const trimmed = gwDraft.trim();
     if (!trimmed) {
       ipDev.delRoute(0, 0);
+      flashConfirm('gw4', `${device.name} IPv4 gateway cleared`);
       onStateChanged();
       return;
     }
@@ -254,6 +302,7 @@ export function InspectorPanel({
       setErr(addErr);
       return;
     }
+    flashConfirm('gw4', `${device.name} gateway set to ${trimmed}`);
     onStateChanged();
   };
 
@@ -263,6 +312,7 @@ export function InspectorPanel({
     const trimmed = dnsClientDraft.trim();
     if (!trimmed) {
       ipDev.nameserver = null;
+      flashConfirm('dns4', `${device.name} DNS server cleared`);
       onStateChanged();
       return;
     }
@@ -272,6 +322,7 @@ export function InspectorPanel({
       return;
     }
     ipDev.nameserver = dnsIp;
+    flashConfirm('dns4', `${device.name} DNS set to ${trimmed}`);
     onStateChanged();
   };
 
@@ -299,6 +350,7 @@ export function InspectorPanel({
     }
     setRtNet('');
     setRtVia('');
+    flashConfirm('add-route', `Route ${cidrToString(netParsed.addr, netParsed.prefix)} added`);
     onStateChanged();
   };
 
@@ -321,6 +373,7 @@ export function InspectorPanel({
       setErr(vErr);
       return;
     }
+    flashConfirm('add-subif', `Subinterface ${subName} added (dot1Q ${vid})`);
     onStateChanged();
   };
 
@@ -353,6 +406,10 @@ export function InspectorPanel({
       dns,
       leases: prevLeases,
     };
+    flashConfirm(
+      enableOverride !== undefined ? 'dhcp-toggle' : 'dhcp-pool',
+      nextEnabled ? 'DHCP pool saved & enabled' : 'DHCP server disabled',
+    );
     onStateChanged();
   };
 
@@ -375,6 +432,7 @@ export function InspectorPanel({
     ipDev.dnsServer.records.set(host, addr);
     setDnsRecHost('');
     setDnsRecIp('');
+    flashConfirm('dns-add', `DNS A record ${host} added`);
     onStateChanged();
   };
 
@@ -386,17 +444,31 @@ export function InspectorPanel({
       setErr('Enter a valid TCP port (1..65535).');
       return;
     }
+    const nextEnabled = enableOverride ?? ipDev.httpServer?.enabled ?? true;
     ipDev.httpServer = {
-      enabled: enableOverride ?? ipDev.httpServer?.enabled ?? true,
+      enabled: nextEnabled,
       port,
       body: httpBodyDraft,
     };
+    flashConfirm(
+      enableOverride !== undefined ? 'http-toggle' : 'http-apply',
+      nextEnabled ? `HTTP server active on port ${port}` : 'HTTP server disabled',
+    );
     onStateChanged();
   };
 
   return (
     <>
-      {err && <div className="status-banner error">{err}</div>}
+      {err && (
+        <div className="status-banner error" role="alert">
+          {err}
+        </div>
+      )}
+      {okMsg && !err && (
+        <div className="status-banner ok" role="status" aria-live="polite">
+          ✓ {okMsg}
+        </div>
+      )}
 
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -422,12 +494,14 @@ export function InspectorPanel({
             aria-label="Device hostname"
           />
           <button
+            className={confirmBtnClass('rename')}
             onClick={() => {
               const msg = onRenameDevice(device.id, nameDraft);
               setErr(msg);
+              if (!msg) flashConfirm('rename', `Renamed device to ${nameDraft.trim()}`);
             }}
           >
-            Rename
+            {confirmLabel('rename', 'Rename', '✓ Renamed')}
           </button>
         </div>
       </div>
@@ -471,14 +545,18 @@ export function InspectorPanel({
                 </span>
                 <div className="row">
                   <button
-                    className={iface.up ? '' : 'ok'}
+                    className={confirmBtnClass(`shut:${iface.name}`, iface.up ? '' : 'ok')}
                     onClick={() => {
                       iface.up = !iface.up;
                       device.network.notifyTopologyChange();
+                      flashConfirm(
+                        `shut:${iface.name}`,
+                        `${device.name} ${iface.name} ${iface.up ? 'enabled (UP)' : 'administratively shut down'}`,
+                      );
                       onStateChanged();
                     }}
                   >
-                    {iface.up ? 'Shutdown' : 'No shutdown'}
+                    {confirmLabel(`shut:${iface.name}`, iface.up ? 'Shutdown' : 'No shutdown', '✓ Updated')}
                   </button>
                   {isSub && ipDev && (
                     <button
@@ -527,7 +605,12 @@ export function InspectorPanel({
                       }
                       aria-label={`${iface.name} IPv4 address`}
                     />
-                    <button onClick={() => applyIp(iface.name)}>Apply</button>
+                    <button
+                      className={confirmBtnClass(`ip4:${iface.name}`)}
+                      onClick={() => applyIp(iface.name)}
+                    >
+                      {confirmLabel(`ip4:${iface.name}`, 'Apply')}
+                    </button>
                   </div>
                   {!isSub && (
                     <div className="row">
@@ -541,11 +624,13 @@ export function InspectorPanel({
                         aria-label={`${iface.name} IPv6 address`}
                       />
                       <button
+                        className={confirmBtnClass(`ip6:${iface.name}`)}
                         onClick={() => {
                           setErr(null);
                           const raw = (ipv6Drafts[iface.name] ?? '').trim();
                           if (!raw) {
                             ipDev.setIpv6(iface.name, null);
+                            flashConfirm(`ip6:${iface.name}`, `${device.name} ${iface.name} IPv6 cleared`);
                             onStateChanged();
                             return;
                           }
@@ -559,14 +644,16 @@ export function InspectorPanel({
                             setErr(res);
                             return;
                           }
+                          const formatted = ipv6CidrToString(parsed.addr, parsed.prefix);
                           setIpv6Drafts((p) => ({
                             ...p,
-                            [iface.name]: ipv6CidrToString(parsed.addr, parsed.prefix),
+                            [iface.name]: formatted,
                           }));
+                          flashConfirm(`ip6:${iface.name}`, `${device.name} ${iface.name} set to ${formatted}`);
                           onStateChanged();
                         }}
                       >
-                        Apply IPv6
+                        {confirmLabel(`ip6:${iface.name}`, 'Apply IPv6')}
                       </button>
                     </div>
                   )}
@@ -584,7 +671,10 @@ export function InspectorPanel({
                         const nextMode = e.target.value === 'trunk' ? 'trunk' : 'access';
                         const res = swDev.setPortMode(iface.name, nextMode);
                         if (res) setErr(res);
-                        else onStateChanged();
+                        else {
+                          flashConfirm(`sw-mode:${iface.name}`, `${iface.name} set to ${nextMode} mode`);
+                          onStateChanged();
+                        }
                       }}
                     >
                       <option value="access">Access</option>
@@ -604,15 +694,19 @@ export function InspectorPanel({
                           placeholder="VLAN 1..4094"
                         />
                         <button
+                          className={confirmBtnClass(`sw-vlan:${iface.name}`)}
                           onClick={() => {
                             setErr(null);
                             const vid = Number((vlanDrafts[iface.name] ?? '').trim());
                             const res = swDev.setAccessVlan(iface.name, vid);
                             if (res) setErr(res);
-                            else onStateChanged();
+                            else {
+                              flashConfirm(`sw-vlan:${iface.name}`, `${iface.name} assigned to VLAN ${vid}`);
+                              onStateChanged();
+                            }
                           }}
                         >
-                          Set VLAN
+                          {confirmLabel(`sw-vlan:${iface.name}`, 'Set VLAN')}
                         </button>
                       </>
                     ) : (
@@ -641,6 +735,7 @@ export function InspectorPanel({
                           placeholder="all or 10,20"
                         />
                         <button
+                          className={confirmBtnClass(`sw-trunk:${iface.name}`)}
                           onClick={() => {
                             setErr(null);
                             const nat = Number((trunkNativeDrafts[iface.name] ?? '').trim());
@@ -659,10 +754,11 @@ export function InspectorPanel({
                               setErr(aErr);
                               return;
                             }
+                            flashConfirm(`sw-trunk:${iface.name}`, `${iface.name} trunk config applied`);
                             onStateChanged();
                           }}
                         >
-                          Apply trunk
+                          {confirmLabel(`sw-trunk:${iface.name}`, 'Apply trunk')}
                         </button>
                       </>
                     )}
@@ -697,7 +793,9 @@ export function InspectorPanel({
               placeholder="VLAN 10"
               aria-label="Subinterface VLAN ID"
             />
-            <button onClick={addSubinterface}>Add dot1Q</button>
+            <button className={confirmBtnClass('add-subif')} onClick={addSubinterface}>
+              {confirmLabel('add-subif', 'Add dot1Q', '✓ Added')}
+            </button>
           </div>
         </div>
       )}
@@ -713,7 +811,9 @@ export function InspectorPanel({
               onChange={(e) => setGwDraft(e.target.value)}
               aria-label="Default gateway"
             />
-            <button onClick={applyGateway}>Set gateway</button>
+            <button className={confirmBtnClass('gw4')} onClick={applyGateway}>
+              {confirmLabel('gw4', 'Set gateway', '✓ Saved')}
+            </button>
           </div>
           <div className="row">
             <input
@@ -723,7 +823,9 @@ export function InspectorPanel({
               onChange={(e) => setDnsClientDraft(e.target.value)}
               aria-label="DNS Server"
             />
-            <button onClick={applyClientDns}>Set DNS</button>
+            <button className={confirmBtnClass('dns4')} onClick={applyClientDns}>
+              {confirmLabel('dns4', 'Set DNS', '✓ Saved')}
+            </button>
           </div>
           <div className="row">
             <input
@@ -734,11 +836,13 @@ export function InspectorPanel({
               aria-label="IPv6 Default gateway"
             />
             <button
+              className={confirmBtnClass('gw6')}
               onClick={() => {
                 setErr(null);
                 const t = gw6Draft.trim();
                 if (!t) {
                   ipDev.delIpv6Route(0n, 0);
+                  flashConfirm('gw6', `${device.name} IPv6 gateway cleared`);
                   onStateChanged();
                   return;
                 }
@@ -755,15 +859,17 @@ export function InspectorPanel({
                   setErr(aErr);
                   return;
                 }
+                flashConfirm('gw6', `${device.name} IPv6 gateway set to ${ipv6ToString(gw6)}`);
                 onStateChanged();
               }}
             >
-              Set v6 gw
+              {confirmLabel('gw6', 'Set v6 gw', '✓ Saved')}
             </button>
           </div>
           {device.kind === 'host' && (
             <div className="row">
               <button
+                className={confirmBtnClass('dhcp-renew')}
                 onClick={() => {
                   setDhcpMsg('Requesting DHCP lease…');
                   let out = '';
@@ -772,7 +878,8 @@ export function InspectorPanel({
                     (s) => (out += s),
                     () => {
                       const lines = out.trim().split('\n');
-                      setDhcpMsg(lines[lines.length - 1] ?? 'DHCP finished');
+                      const summary = lines[lines.length - 1] ?? 'DHCP finished';
+                      setDhcpMsg(summary);
                       const updatedDrafts: Record<string, string> = {};
                       for (const iface of ipDev.interfaces) {
                         updatedDrafts[iface.name] = iface.ip
@@ -783,14 +890,16 @@ export function InspectorPanel({
                       const def = ipDev.staticRoutes.find((r) => r.prefix === 0);
                       setGwDraft(def && def.via !== null ? ipToString(def.via) : '');
                       setDnsClientDraft(ipDev.nameserver !== null ? ipToString(ipDev.nameserver) : '');
+                      flashConfirm('dhcp-renew', summary);
                       onStateChanged();
                     },
                   );
                 }}
               >
-                Renew DHCP
+                {confirmLabel('dhcp-renew', 'Renew DHCP', '✓ Renewed')}
               </button>
               <button
+                className={confirmBtnClass('dhcp-release')}
                 onClick={() => {
                   ipDev.releaseDhcp();
                   const clearedDrafts: Record<string, string> = {};
@@ -799,10 +908,11 @@ export function InspectorPanel({
                   setGwDraft('');
                   setDnsClientDraft('');
                   setDhcpMsg('DHCP lease released');
+                  flashConfirm('dhcp-release', `${device.name} DHCP lease released`);
                   onStateChanged();
                 }}
               >
-                Release DHCP
+                {confirmLabel('dhcp-release', 'Release DHCP', '✓ Released')}
               </button>
               {dhcpMsg && <span className="muted">{dhcpMsg}</span>}
             </div>
@@ -837,6 +947,7 @@ export function InspectorPanel({
                 aria-label="Host Wi-Fi passphrase"
               />
               <button
+                className={confirmBtnClass('host-wifi')}
                 onClick={() => {
                   const ssid = wifiClientSsidDraft.trim();
                   if (!ssid) {
@@ -858,10 +969,11 @@ export function InspectorPanel({
                       reason: st.reason,
                     });
                   }
+                  flashConfirm('host-wifi', `${device.name} Wi-Fi target set to "${ssid}"`);
                   onStateChanged();
                 }}
               >
-                Apply Wi-Fi
+                {confirmLabel('host-wifi', 'Apply Wi-Fi')}
               </button>
             </div>
           </div>
@@ -873,9 +985,10 @@ export function InspectorPanel({
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <strong>Wireless Access Point</strong>
             <button
-              className={apDev.wifiEnabled ? 'active' : ''}
+              className={confirmBtnClass('ap-radio', apDev.wifiEnabled ? 'active' : '')}
               onClick={() => {
                 apDev.wifiEnabled = !apDev.wifiEnabled;
+                flashConfirm('ap-radio', `AP radio ${apDev.wifiEnabled ? 'enabled' : 'disabled'}`);
                 onStateChanged();
               }}
             >
@@ -921,6 +1034,7 @@ export function InspectorPanel({
               />
             )}
             <button
+              className={confirmBtnClass('ap-wifi')}
               onClick={() => {
                 const ssid = apSsidDraft.trim();
                 if (!ssid) {
@@ -936,10 +1050,11 @@ export function InspectorPanel({
                 apDev.wifiSecurity = apSecDraft;
                 apDev.wifiPassphrase = apSecDraft === 'wpa2' ? apPassDraft : '';
                 apDev.wifiChannel = Number(apChannelDraft) || 6;
+                flashConfirm('ap-wifi', `AP "${ssid}" settings applied`);
                 onStateChanged();
               }}
             >
-              Apply Wi-Fi
+              {confirmLabel('ap-wifi', 'Apply Wi-Fi')}
             </button>
           </div>
           {apDev.associatedClients().length === 0 ? (
@@ -960,7 +1075,7 @@ export function InspectorPanel({
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <strong>DHCP Server</strong>
               <button
-                className={ipDev.dhcpServer?.enabled ? 'active' : ''}
+                className={confirmBtnClass('dhcp-toggle', ipDev.dhcpServer?.enabled ? 'active' : '')}
                 onClick={() => applyDhcpServer(!(ipDev.dhcpServer?.enabled ?? false))}
               >
                 {ipDev.dhcpServer?.enabled ? 'Enabled' : 'Disabled'}
@@ -1001,7 +1116,9 @@ export function InspectorPanel({
                 aria-label="DHCP DNS option"
                 placeholder="DNS (optional)"
               />
-              <button onClick={() => applyDhcpServer()}>Apply pool</button>
+              <button className={confirmBtnClass('dhcp-pool')} onClick={() => applyDhcpServer()}>
+                {confirmLabel('dhcp-pool', 'Apply pool', '✓ Saved')}
+              </button>
             </div>
             {ipDev.dhcpServer && (
               <div className="muted mono">
@@ -1019,13 +1136,14 @@ export function InspectorPanel({
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <strong>DNS Server (A records)</strong>
               <button
-                className={ipDev.dnsServer?.enabled ? 'active' : ''}
+                className={confirmBtnClass('dns-toggle', ipDev.dnsServer?.enabled ? 'active' : '')}
                 onClick={() => {
                   if (!ipDev.dnsServer) {
                     ipDev.dnsServer = { enabled: true, records: new Map() };
                   } else {
                     ipDev.dnsServer.enabled = !ipDev.dnsServer.enabled;
                   }
+                  flashConfirm('dns-toggle', `DNS server ${ipDev.dnsServer.enabled ? 'enabled' : 'disabled'}`);
                   onStateChanged();
                 }}
               >
@@ -1049,7 +1167,9 @@ export function InspectorPanel({
                 aria-label="DNS record IPv4"
                 placeholder="192.168.10.50"
               />
-              <button onClick={addDnsRecord}>Add record</button>
+              <button className={confirmBtnClass('dns-add')} onClick={addDnsRecord}>
+                {confirmLabel('dns-add', 'Add record', '✓ Added')}
+              </button>
             </div>
             {ipDev.dnsServer && ipDev.dnsServer.records.size > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -1077,7 +1197,7 @@ export function InspectorPanel({
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <strong>HTTP Server</strong>
               <button
-                className={ipDev.httpServer?.enabled ? 'active' : ''}
+                className={confirmBtnClass('http-toggle', ipDev.httpServer?.enabled ? 'active' : '')}
                 onClick={() => applyHttpServer(!(ipDev.httpServer?.enabled ?? false))}
               >
                 {ipDev.httpServer?.enabled ? 'Enabled' : 'Disabled'}
@@ -1100,7 +1220,9 @@ export function InspectorPanel({
                 aria-label="HTTP response body"
                 placeholder="<h1>Welcome to KONEK</h1>"
               />
-              <button onClick={() => applyHttpServer()}>Apply HTTP</button>
+              <button className={confirmBtnClass('http-apply')} onClick={() => applyHttpServer()}>
+                {confirmLabel('http-apply', 'Apply HTTP', '✓ Saved')}
+              </button>
             </div>
           </div>
         </>
@@ -1111,18 +1233,23 @@ export function InspectorPanel({
           <strong>Dynamic Routing (RIPv2 &amp; OSPF)</strong>
           <div className="row">
             <button
-              className={ipDev.ripEnabled ? 'active' : ''}
+              className={confirmBtnClass('rip-toggle', ipDev.ripEnabled ? 'active' : '')}
               onClick={() => {
                 ipDev.enableRip(!ipDev.ripEnabled);
+                flashConfirm('rip-toggle', `RIPv2 ${ipDev.ripEnabled ? 'enabled' : 'disabled'} on ${device.name}`);
                 onStateChanged();
               }}
             >
               {ipDev.ripEnabled ? 'RIPv2 Enabled' : 'Enable RIPv2'}
             </button>
             <button
-              className={ipDev.ospfEnabled ? 'active' : ''}
+              className={confirmBtnClass('ospf-toggle', ipDev.ospfEnabled ? 'active' : '')}
               onClick={() => {
                 ipDev.enableOspf(!ipDev.ospfEnabled, 0);
+                flashConfirm(
+                  'ospf-toggle',
+                  `OSPF Area 0 ${ipDev.ospfEnabled ? 'enabled' : 'disabled'} on ${device.name}`,
+                );
                 onStateChanged();
               }}
             >
@@ -1164,7 +1291,9 @@ export function InspectorPanel({
               onChange={(e) => setRtVia(e.target.value)}
               aria-label="Route next hop"
             />
-            <button onClick={addStaticRoute}>Add route</button>
+            <button className={confirmBtnClass('add-route')} onClick={addStaticRoute}>
+              {confirmLabel('add-route', 'Add route', '✓ Added')}
+            </button>
           </div>
           {ipDev.routes().map((r, idx) => {
             const code =
@@ -1199,6 +1328,7 @@ export function InspectorPanel({
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <strong>Firewall / ACL Rules</strong>
               <button
+                className={confirmBtnClass('fw-policy')}
                 onClick={() => {
                   ipDev.fw.tables.filter = true;
                   const next =
@@ -1206,6 +1336,7 @@ export function InspectorPanel({
                       ? 'accept'
                       : 'drop';
                   ipDev.fw.declareFilter('forward', 'forward', next);
+                  flashConfirm('fw-policy', `Forward policy set to ${next.toUpperCase()}`);
                   onStateChanged();
                 }}
               >
@@ -1261,6 +1392,7 @@ export function InspectorPanel({
                 aria-label="ACL destination CIDR"
               />
               <button
+                className={confirmBtnClass('add-acl')}
                 onClick={() => {
                   setErr(null);
                   const parseNet = (raw: string) => {
@@ -1298,10 +1430,14 @@ export function InspectorPanel({
                   setAclSrcDraft('');
                   setAclDstDraft('');
                   setAclPortDraft('');
+                  flashConfirm(
+                    'add-acl',
+                    `ACL rule added (${aclVerdictDraft === 'drop' ? 'deny' : 'permit'} ${aclProtoDraft})`,
+                  );
                   onStateChanged();
                 }}
               >
-                Add ACL
+                {confirmLabel('add-acl', 'Add ACL', '✓ Added')}
               </button>
             </div>
             {ipDev.fw.filter.forward.rules.length === 0 ? (
@@ -1348,6 +1484,7 @@ export function InspectorPanel({
                 aria-label="NAT inside CIDR"
               />
               <button
+                className={confirmBtnClass('nat-enable')}
                 onClick={() => {
                   setErr(null);
                   const outIf = physicalPorts.some((p) => p.name === natIfaceDraft)
@@ -1368,10 +1505,11 @@ export function InspectorPanel({
                     return;
                   }
                   setNatSrcDraft('');
+                  flashConfirm('nat-enable', `Overload NAT/PAT enabled on ${outIf}`);
                   onStateChanged();
                 }}
               >
-                Enable NAT
+                {confirmLabel('nat-enable', 'Enable NAT', '✓ Enabled')}
               </button>
             </div>
             {ipDev.fw.nat.postrouting.rules.length === 0 ? (
@@ -1414,9 +1552,13 @@ export function InspectorPanel({
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <strong>IPv6 Routing &amp; NDP</strong>
             <button
-              className={ipDev.ipv6UnicastRouting ? 'active' : ''}
+              className={confirmBtnClass('ipv6-routing', ipDev.ipv6UnicastRouting ? 'active' : '')}
               onClick={() => {
                 ipDev.ipv6UnicastRouting = !ipDev.ipv6UnicastRouting;
+                flashConfirm(
+                  'ipv6-routing',
+                  `IPv6 unicast routing ${ipDev.ipv6UnicastRouting ? 'enabled' : 'disabled'}`,
+                );
                 onStateChanged();
               }}
             >
@@ -1466,12 +1608,16 @@ export function InspectorPanel({
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <strong>Spanning Tree (STP)</strong>
             <button
-              className={swDev.stpEnabled ? 'active' : ''}
+              className={confirmBtnClass('stp-toggle', swDev.stpEnabled ? 'active' : '')}
               onClick={() => {
                 setErr(null);
-                const res = swDev.enableStp(!swDev.stpEnabled);
+                const next = !swDev.stpEnabled;
+                const res = swDev.enableStp(next);
                 if (res) setErr(res);
-                else onStateChanged();
+                else {
+                  flashConfirm('stp-toggle', `STP ${next ? 'enabled' : 'disabled'} on ${device.name}`);
+                  onStateChanged();
+                }
               }}
             >
               {swDev.stpEnabled ? 'STP Enabled' : 'Enable STP'}
@@ -1488,9 +1634,13 @@ export function InspectorPanel({
                     value={String(swDev.stpPriority)}
                     onChange={(e) => {
                       setErr(null);
-                      const res = swDev.setStpPriority(Number(e.target.value));
+                      const prio = Number(e.target.value);
+                      const res = swDev.setStpPriority(prio);
                       if (res) setErr(res);
-                      else onStateChanged();
+                      else {
+                        flashConfirm('stp-prio', `${device.name} STP priority set to ${prio}`);
+                        onStateChanged();
+                      }
                     }}
                   >
                     {[4096, 8192, 16384, 24576, 32768, 40960, 49152, 57344].map((p) => (

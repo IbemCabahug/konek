@@ -1,3 +1,5 @@
+import type { SaveFile } from '../engine';
+
 export type AppMode = 'sandbox' | 'learning' | 'troubleshooting';
 
 export type BaseTopologyKey =
@@ -161,12 +163,27 @@ export type LabCheck =
 export interface LabDefinition {
   id: string;
   mode: 'learning' | 'troubleshooting';
-  base: BaseTopologyKey;
+  base: BaseTopologyKey | 'CUSTOM';
   title: string;
   objectives: string[];
   hints: string[];
   checks: LabCheck[];
   explanation: string;
+  isCustom?: boolean;
+  customSave?: SaveFile;
+}
+
+export interface CustomLabFile {
+  schema: 'konek-lab';
+  schemaVersion: 1;
+  id: string;
+  mode: 'learning' | 'troubleshooting';
+  title: string;
+  objectives: string[];
+  hints: string[];
+  explanation: string;
+  checks: LabCheck[];
+  project: SaveFile;
 }
 
 export interface LabCheckResult {

@@ -91,6 +91,31 @@ button.ok {
   color: var(--ok);
 }
 
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@keyframes btnConfirmPulse {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+button.btn-confirmed {
+  background: #ecfdf5;
+  border-color: var(--ok);
+  color: var(--ok);
+  font-weight: 600;
+  animation: btnConfirmPulse 280ms ease-out;
+}
+
 input[type='text'],
 select,
 textarea {
@@ -503,6 +528,12 @@ textarea {
   color: var(--fail);
 }
 
+.status-banner.ok {
+  background: #ecfdf5;
+  border-color: #99f6e4;
+  color: var(--ok);
+}
+
 .ws-main {
   flex: 1;
   min-height: 0;
@@ -862,4 +893,14 @@ textarea {
 .modal-box textarea {
   min-height: 170px;
   width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

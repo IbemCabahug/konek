@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Network, type SaveFile } from '../engine';
-import { buildBaseTopology, buildLabNetwork, type AppMode, type LabProgressRecord } from '../labs';
 import {
+  buildBaseTopology,
+  buildLabNetwork,
+  type AppMode,
+  type CustomLabFile,
+  type LabProgressRecord,
+} from '../labs';
+import {
+  customLabToDefinition,
+  deleteCustomLab,
   deleteProject,
   importProjectJson,
+  listCustomLabs,
   listLabProgress,
   listProjects,
+  parseCustomLabJson,
+  putCustomLab,
   putProject,
   saveLabProgress,
   type StoredProject,
@@ -15,6 +26,7 @@ import { WorkspaceView, type WorkspaceSession } from './WorkspaceView';
 
 export function App() {
   const [projects, setProjects] = useState<StoredProject[]>([]);
+  const [customLabs, setCustomLabs] = useState<CustomLabFile[]>([]);
   const [progress, setProgress] = useState<Record<string, LabProgressRecord>>({});
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [session, setSession] = useState<WorkspaceSession | null>(null);
@@ -23,9 +35,14 @@ export function App() {
 
   const refreshHome = useCallback(async () => {
     try {
-      const [projs, prog] = await Promise.all([listProjects(), listLabProgress()]);
+      const [projs, prog, custom] = await Promise.all([
+        listProjects(),
+        listLabProgress(),
+        listCustomLabs(),
+      ]);
       setProjects(projs);
       setProgress(prog);
+      setCustomLabs(custom);
       setStorageNotice(null);
     } catch (err) {
       setStorageNotice(err instanceof Error ? err.message : 'Offline storage unavailable');
@@ -71,10 +88,31 @@ export function App() {
     });
   };
 
+  const openCustomLab = (file: CustomLabFile) => {
+    try {
+      const parsed = parseCustomLabJson(JSON.stringify(file));
+      setSession({
+        projectId: `custom-${file.id}-${Date.now()}`,
+        name: `${file.id}: ${file.title}`,
+        mode: file.mode,
+        lab: parsed.lab,
+        network: parsed.network,
+        positions: parsed.positions,
+      });
+    } catch (err) {
+      setStorageNotice(err instanceof Error ? err.message : 'Custom lab could not be opened');
+    }
+  };
+
   const openStoredProject = (proj: StoredProject) => {
     try {
       const restored = importProjectJson(JSON.stringify(proj.save));
-      const lab = proj.labId ? buildLabNetwork(proj.labId).lab : null;
+      const customMatch = proj.labId ? customLabs.find((c) => c.id === proj.labId) : undefined;
+      const lab = proj.labId
+        ? customMatch
+          ? customLabToDefinition(customMatch)
+          : buildLabNetwork(proj.labId).lab
+        : null;
       setSession({
         projectId: proj.id,
         name: proj.name,
@@ -135,6 +173,7 @@ export function App() {
     <div className="app-shell">
       <HomeView
         projects={projects}
+        customLabs={customLabs}
         progress={progress}
         storageNotice={storageNotice}
         initialScrollTop={homeScrollTopRef.current}
@@ -146,13 +185,33 @@ export function App() {
         onNewBlank={openBlank}
         onNewTemplate={openTemplate}
         onOpenLab={openLab}
+        onOpenCustomLab={openCustomLab}
+        onDeleteCustomLab={async (id) => {
+          await deleteCustomLab(id);
+          await refreshHome();
+        }}
         onOpenProject={openStoredProject}
         onDeleteProject={async (id) => {
           await deleteProject(id);
           await refreshHome();
         }}
-        onImportJsonText={(raw) => {
+        onImportJsonText={async (raw) => {
           try {
+            const parsedObj = JSON.parse(raw) as { schema?: unknown };
+            if (parsedObj?.schema === 'konek-lab') {
+              const imported = parseCustomLabJson(raw);
+              await putCustomLab(imported.file);
+              await refreshHome();
+              setSession({
+                projectId: `custom-${imported.file.id}-${Date.now()}`,
+                name: `${imported.file.id}: ${imported.file.title}`,
+                mode: imported.file.mode,
+                lab: imported.lab,
+                network: imported.network,
+                positions: imported.positions,
+              });
+              return null;
+            }
             const imported = importProjectJson(raw);
             setSession({
               projectId: `import-${Date.now()}`,

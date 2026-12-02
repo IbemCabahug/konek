@@ -112,6 +112,15 @@ export class IosCliSession implements CliSession {
       done();
       return null;
     }
+    if (cmd === 'show') {
+      if (args.join(' ') === 'running-config') {
+        io.write('% show running-config requires privileged EXEC mode (run "enable" first)\n');
+      } else {
+        this.execShow(args, io);
+      }
+      done();
+      return null;
+    }
     if (cmd === 'ping' || cmd === 'traceroute') {
       if (!(this.device instanceof IpDevice)) {
         io.write(`% ${cmd} is only supported on Layer 3 devices\n`);
@@ -294,6 +303,14 @@ export class IosCliSession implements CliSession {
     if ((cmd === 'exit' || cmd === 'end') && args.length === 0) {
       this.mode = 'privileged';
       this.selectedIface = null;
+      return;
+    }
+    if (cmd === 'do') {
+      if (args[0] === 'show' && args.length >= 2) {
+        this.execShow(args.slice(1), io);
+      } else {
+        io.write('% Usage: do show <command>\n');
+      }
       return;
     }
     if (cmd === 'hostname') {
@@ -568,6 +585,14 @@ export class IosCliSession implements CliSession {
     if (cmd === 'end' && args.length === 0) {
       this.selectedIface = null;
       this.mode = 'privileged';
+      return;
+    }
+    if (cmd === 'do') {
+      if (args[0] === 'show' && args.length >= 2) {
+        this.execShow(args.slice(1), io);
+      } else {
+        io.write('% Usage: do show <command>\n');
+      }
       return;
     }
     if (cmd === 'interface') {
@@ -1119,8 +1144,10 @@ export class IosCliSession implements CliSession {
     switch (this.mode) {
       case 'user':
         return isSw
-          ? 'User EXEC commands:\n  enable\n  ?\n'
-          : 'User EXEC commands:\n  enable\n  ping [-c N] [-t TTL] <IPv4|IPv6>\n  traceroute [-m N] <IPv4|IPv6>\n  ?\n';
+          ? 'User EXEC commands:\n  enable\n  show <vlan brief | interfaces trunk | spanning-tree | mac address-table | ip interface brief' +
+              (this.device instanceof ApDevice ? ' | wireless' : '') +
+              '>\n  ?\n'
+          : 'User EXEC commands:\n  enable\n  show <ip interface brief | ip route | ip protocols | ip ospf neighbor | access-lists | ip nat translations | ipv6 ...>\n  ping [-c N] [-t TTL] <IPv4|IPv6>\n  traceroute [-m N] <IPv4|IPv6>\n  ?\n';
       case 'privileged':
         return isSw
           ? 'Privileged EXEC commands:\n' +
@@ -1154,6 +1181,7 @@ export class IosCliSession implements CliSession {
               '  spanning-tree [mode stp | priority <0-61440>]\n' +
               '  no spanning-tree\n' +
               '  interface <port>\n' +
+              '  do show <command>\n' +
               '  exit | end | ?\n'
           : 'Global config commands:\n' +
               '  hostname <name>\n' +
@@ -1167,6 +1195,7 @@ export class IosCliSession implements CliSession {
               '  access-list <permit|deny> <ip|icmp|tcp|udp> <src|any> <dst|any> [eq <port>]\n' +
               '  ip nat inside source overload <out-iface> [<src-cidr>]\n' +
               '  ipv6 unicast-routing | ipv6 route <cidr> <next-hop>\n' +
+              '  do show <command>\n' +
               '  exit | end | ?\n';
       case 'config-if':
         return isSw
@@ -1176,12 +1205,14 @@ export class IosCliSession implements CliSession {
               '  switchport trunk native vlan <1-4094>\n' +
               '  switchport trunk allowed vlan <all | list>\n' +
               '  shutdown | no shutdown\n' +
+              '  do show <command>\n' +
               '  exit | end | ?\n'
           : 'Interface config commands:\n' +
               '  encapsulation dot1q <1-4094>   (subinterfaces only)\n' +
               '  ip address <IPv4> <mask> | no ip address\n' +
               '  ipv6 address <IPv6>/<prefix> | no ipv6 address\n' +
               '  shutdown | no shutdown\n' +
+              '  do show <command>\n' +
               '  exit | end | ?\n';
     }
   }

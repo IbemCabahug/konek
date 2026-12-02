@@ -14,6 +14,7 @@ import {
   SwitchDevice,
   createDevice,
   ipv6CidrToString,
+  restoreNetwork,
   serializeNetwork,
   type Device,
   type DeviceKind,
@@ -23,7 +24,13 @@ import {
 } from '../engine';
 import { createCliSession, type CliSession } from '../commands';
 import { buildLabNetwork, gradeLab, type AppMode, type LabDefinition, type LabGradeReport } from '../labs';
-import { exportProjectJson, importProjectJson } from '../storage';
+import {
+  buildStarterCustomLab,
+  exportCustomLabJson,
+  exportProjectJson,
+  importProjectJson,
+  parseCustomLabJson,
+} from '../storage';
 import { WbDeviceNode, type WbNode } from './DeviceNode';
 import { InspectorPanel } from './InspectorPanel';
 import { TerminalPanel } from './TerminalPanel';
@@ -31,6 +38,18 @@ import { PacketPanel } from './PacketPanel';
 import { LabOverlay } from './LabOverlay';
 
 const nodeTypes = { wb: WbDeviceNode };
+const MAX_HISTORY = 30;
+
+function formatDevicePrimaryLabel(d: Device): string {
+  if (d instanceof ApDevice) return `Wi-Fi: ${d.ssid}`;
+  const firstIp = d.interfaces.find((i) => i.ip);
+  if (firstIp?.ip) {
+    return `${(firstIp.ip.addr >>> 24) & 255}.${(firstIp.ip.addr >>> 16) & 255}.${(firstIp.ip.addr >>> 8) & 255}.${firstIp.ip.addr & 255}/${firstIp.ip.prefix}`;
+  }
+  const firstIp6 = d.interfaces.find((i) => i.ipv6);
+  if (firstIp6?.ipv6) return ipv6CidrToString(firstIp6.ipv6.addr, firstIp6.ipv6.prefix);
+  return '';
+}
 
 export interface WorkspaceSession {
   projectId: string;
@@ -60,20 +79,11 @@ function projectNodes(
   connectFrom: string | null,
 ): WbNode[] {
   return [...net.devices.values()].map((d) => {
-    const firstIp = d.interfaces.find((i) => i.ip);
-    const firstIp6 = d.interfaces.find((i) => i.ipv6);
     const allUp =
       d instanceof ApDevice
         ? d.wifiEnabled && d.interfaces.every((i) => i.up)
         : d.interfaces.every((i) => i.up);
-    const ipLabel =
-      d instanceof ApDevice
-        ? `Wi-Fi: ${d.ssid}`
-        : firstIp?.ip
-          ? `${(firstIp.ip.addr >>> 24) & 255}.${(firstIp.ip.addr >>> 16) & 255}.${(firstIp.ip.addr >>> 8) & 255}.${firstIp.ip.addr & 255}/${firstIp.ip.prefix}`
-          : firstIp6?.ipv6
-            ? ipv6CidrToString(firstIp6.ipv6.addr, firstIp6.ipv6.prefix)
-            : '';
+    const ipLabel = formatDevicePrimaryLabel(d);
     return {
       id: d.id,
       type: 'wb',
@@ -199,6 +209,12 @@ function WorkspaceInner({
   const [cliHistories, setCliHistories] = useState<Record<string, string[]>>({});
   const [, setPulse] = useState(0);
 
+  const historyRef = useRef<{ stack: SaveFile[]; index: number }>({
+    stack: [serializeNetwork(initial.network, initial.positions)],
+    index: 0,
+  });
+  const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
+
   const { fitView } = useReactFlow();
 
   const attachNetworkHooks = useCallback((net: Network) => {
@@ -211,6 +227,88 @@ function WorkspaceInner({
       setWireToast(`${t.kind.toUpperCase()} ${from} → ${to}`);
     };
   }, []);
+
+  const syncHistoryMeta = useCallback(() => {
+    const h = historyRef.current;
+    setHistoryMeta({
+      canUndo: h.index > 0,
+      canRedo: h.index < h.stack.length - 1,
+    });
+  }, []);
+
+  const resetHistory = useCallback(
+    (net: Network, pos: Record<string, { x: number; y: number }>) => {
+      historyRef.current = {
+        stack: [serializeNetwork(net, pos)],
+        index: 0,
+      };
+      syncHistoryMeta();
+    },
+    [syncHistoryMeta],
+  );
+
+  const recordHistorySnapshot = useCallback(() => {
+    const snap = serializeNetwork(netRef.current, posRef.current);
+    const h = historyRef.current;
+    const current = h.stack[h.index];
+    if (current && JSON.stringify(current) === JSON.stringify(snap)) return;
+    const trimmed = h.stack.slice(0, h.index + 1);
+    trimmed.push(snap);
+    if (trimmed.length > MAX_HISTORY) trimmed.shift();
+    historyRef.current = { stack: trimmed, index: trimmed.length - 1 };
+    syncHistoryMeta();
+  }, [syncHistoryMeta]);
+
+  const applyHistoryStep = useCallback(
+    (delta: -1 | 1) => {
+      const h = historyRef.current;
+      const nextIdx = h.index + delta;
+      if (nextIdx < 0 || nextIdx >= h.stack.length) return;
+      const targetSnap = h.stack[nextIdx];
+      const restored = restoreNetwork(targetSnap);
+      netRef.current = restored.network;
+      posRef.current = restored.positions;
+      sessionsRef.current.clear();
+      attachNetworkHooks(restored.network);
+      h.index = nextIdx;
+      syncHistoryMeta();
+      setSelectedId((prev) =>
+        prev && restored.network.devices.has(prev)
+          ? prev
+          : [...restored.network.devices.values()][0]?.id ?? null,
+      );
+      setSelectedEdgeId(null);
+      setConnectMode(false);
+      setConnectFrom(null);
+      setPortPicker(null);
+      setNodes(projectNodes(restored.network, restored.positions, null));
+      setEdges(projectEdges(restored.network, null));
+      setClock(restored.network.now);
+      setTraces([...restored.network.traceLog]);
+      setPulse((n) => n + 1);
+      setBanner({ text: delta < 0 ? 'Undid last change' : 'Redid change' });
+    },
+    [attachNetworkHooks, syncHistoryMeta],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        applyHistoryStep(-1);
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        applyHistoryStep(1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [applyHistoryStep]);
 
   const syncAll = useCallback(
     (cf: string | null = connectFrom, selEdge: string | null = selectedEdgeId) => {
@@ -274,6 +372,25 @@ function WorkspaceInner({
     setDeviceMenuOpen(false);
     setBanner({ text: `Added ${d.name} (${kind})` });
     syncAll();
+    recordHistorySnapshot();
+  };
+
+  const openPortPickerFor = (aId: string, bId: string) => {
+    const devA = netRef.current.devices.get(aId);
+    const devB = netRef.current.devices.get(bId);
+    if (!devA || !devB) return;
+    const preferWifi =
+      (devA instanceof ApDevice && devB.interfaces.some((i) => i.medium === 'wifi' && !i.link)) ||
+      (devB instanceof ApDevice && devA.interfaces.some((i) => i.medium === 'wifi' && !i.link));
+    const freeA =
+      (preferWifi ? devA.freeInterface('wifi') : devA.freeInterface())?.name ??
+      devA.interfaces[0]?.name ??
+      '';
+    const freeB =
+      (preferWifi ? devB.freeInterface('wifi') : devB.freeInterface())?.name ??
+      devB.interfaces[0]?.name ??
+      '';
+    setPortPicker({ aId: devA.id, bId: devB.id, aPort: freeA, bPort: freeB });
   };
 
   const handleNodeClick = (_: unknown, node: WbNode) => {
@@ -293,21 +410,7 @@ function WorkspaceInner({
       syncAll(null, null);
       return;
     }
-    const devA = netRef.current.devices.get(connectFrom);
-    const devB = netRef.current.devices.get(node.id);
-    if (!devA || !devB) return;
-    const preferWifi =
-      (devA instanceof ApDevice && devB.interfaces.some((i) => i.medium === 'wifi' && !i.link)) ||
-      (devB instanceof ApDevice && devA.interfaces.some((i) => i.medium === 'wifi' && !i.link));
-    const freeA =
-      (preferWifi ? devA.freeInterface('wifi') : devA.freeInterface())?.name ??
-      devA.interfaces[0]?.name ??
-      '';
-    const freeB =
-      (preferWifi ? devB.freeInterface('wifi') : devB.freeInterface())?.name ??
-      devB.interfaces[0]?.name ??
-      '';
-    setPortPicker({ aId: devA.id, bId: devB.id, aPort: freeA, bPort: freeB });
+    openPortPickerFor(connectFrom, node.id);
   };
 
   const confirmPortConnect = () => {
@@ -324,6 +427,7 @@ function WorkspaceInner({
       setConnectMode(false);
       setConnectFrom(null);
       syncAll(null, null);
+      recordHistorySnapshot();
     } catch (err) {
       setBanner({ text: err instanceof Error ? err.message : String(err), error: true });
       setPortPicker(null);
@@ -360,7 +464,9 @@ function WorkspaceInner({
 
   const handleResetLab = () => {
     if (!lab) return;
-    const rebuilt = buildLabNetwork(lab.id);
+    const rebuilt = lab.customSave
+      ? { lab, ...restoreNetwork(lab.customSave) }
+      : buildLabNetwork(lab.id);
     netRef.current = rebuilt.network;
     posRef.current = rebuilt.positions;
     sessionsRef.current.clear();
@@ -371,6 +477,7 @@ function WorkspaceInner({
     attachNetworkHooks(rebuilt.network);
     const first = [...rebuilt.network.devices.values()][0];
     setSelectedId(first?.id ?? null);
+    resetHistory(rebuilt.network, rebuilt.positions);
     syncAll(null, null);
     setBanner({ text: `${lab.id} reset to initial state` });
     setTimeout(() => fitView({ padding: 0.2 }), 40);
@@ -413,6 +520,25 @@ function WorkspaceInner({
           <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
             {connectMode ? 'Cancel link' : 'Connect'}
           </button>
+          <button
+            onClick={() => applyHistoryStep(-1)}
+            disabled={!historyMeta.canUndo}
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+          >
+            ↶ Undo
+          </button>
+          <button
+            onClick={() => applyHistoryStep(1)}
+            disabled={!historyMeta.canRedo}
+            aria-label="Redo"
+            title="Redo (Ctrl+Y)"
+          >
+            ↷ Redo
+          </button>
+          <button onClick={() => setDevicesModalOpen(true)}>
+            Devices ({netRef.current.devices.size})
+          </button>
           <button onClick={() => fitView({ padding: 0.2 })}>Fit</button>
           {selectedEdgeId && (
             <button
@@ -421,6 +547,7 @@ function WorkspaceInner({
                 netRef.current.disconnect(selectedEdgeId);
                 setSelectedEdgeId(null);
                 syncAll(null, null);
+                recordHistorySnapshot();
                 setBanner({ text: 'Link disconnected' });
               }}
             >
@@ -449,6 +576,22 @@ function WorkspaceInner({
         <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
           {connectMode ? 'Cancel' : 'Connect'}
         </button>
+        <button
+          onClick={() => applyHistoryStep(-1)}
+          disabled={!historyMeta.canUndo}
+          aria-label="Undo"
+          title="Undo (Ctrl+Z)"
+        >
+          ↶
+        </button>
+        <button
+          onClick={() => applyHistoryStep(1)}
+          disabled={!historyMeta.canRedo}
+          aria-label="Redo"
+          title="Redo (Ctrl+Y)"
+        >
+          ↷
+        </button>
         <button onClick={() => fitView({ padding: 0.2 })}>Fit</button>
         {selectedEdgeId && (
           <button
@@ -457,6 +600,7 @@ function WorkspaceInner({
               netRef.current.disconnect(selectedEdgeId);
               setSelectedEdgeId(null);
               syncAll(null, null);
+              recordHistorySnapshot();
             }}
           >
             Unlink
@@ -506,6 +650,7 @@ function WorkspaceInner({
             edges={edges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
+            onNodeDragStop={() => recordHistorySnapshot()}
             onNodeClick={handleNodeClick}
             onEdgeClick={(_, edge) => {
               setSelectedEdgeId(edge.id);
@@ -582,6 +727,7 @@ function WorkspaceInner({
                   const dev = netRef.current.devices.get(id);
                   if (dev) dev.name = clean;
                   syncAll();
+                  recordHistorySnapshot();
                   return null;
                 }}
                 onDeleteDevice={(id) => {
@@ -590,13 +736,18 @@ function WorkspaceInner({
                   sessionsRef.current.delete(id);
                   setSelectedId(null);
                   syncAll();
+                  recordHistorySnapshot();
                 }}
                 onDisconnectLink={(linkId) => {
                   netRef.current.disconnect(linkId);
                   setSelectedEdgeId(null);
                   syncAll(null, null);
+                  recordHistorySnapshot();
                 }}
-                onStateChanged={() => syncAll()}
+                onStateChanged={() => {
+                  syncAll();
+                  recordHistorySnapshot();
+                }}
               />
             )}
 
@@ -623,7 +774,10 @@ function WorkspaceInner({
                     [devId]: [...(p[devId] ?? []).slice(-49), line],
                   }))
                 }
-                onStateChanged={() => syncAll()}
+                onStateChanged={() => {
+                  syncAll();
+                  recordHistorySnapshot();
+                }}
               />
             )}
 
@@ -770,34 +924,65 @@ function WorkspaceInner({
       {devicesModalOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Devices list">
           <div className="modal-box">
-            <strong>Devices on canvas</strong>
-            {[...netRef.current.devices.values()].map((d) => (
-              <div key={d.id} className="saved-row">
-                <span>
-                  <strong>{d.name}</strong> <span className="muted">({d.kind})</span>
-                </span>
-                <div className="row">
-                  <button
-                    onClick={() => {
-                      setSelectedId(d.id);
-                      setTab('config');
-                      setDevicesModalOpen(false);
-                    }}
-                  >
-                    Configure
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSelectedId(d.id);
-                      setTab('cli');
-                      setDevicesModalOpen(false);
-                    }}
-                  >
-                    Terminal
-                  </button>
+            <strong>Devices on canvas ({netRef.current.devices.size})</strong>
+            {[...netRef.current.devices.values()].map((d) => {
+              const allUp =
+                d instanceof ApDevice
+                  ? d.wifiEnabled && d.interfaces.every((i) => i.up)
+                  : d.interfaces.every((i) => i.up);
+              const primaryLabel = formatDevicePrimaryLabel(d);
+              const connectLabel =
+                connectMode && connectFrom && connectFrom !== d.id ? 'Link here' : 'Connect';
+              return (
+                <div key={d.id} className="saved-row">
+                  <div className="saved-info">
+                    <div className="row" style={{ gap: 6 }}>
+                      <strong>{d.name}</strong>
+                      <span className="muted">({d.kind})</span>
+                      <span className={`pill ${allUp ? 'ok' : 'fail'}`}>
+                        {allUp ? 'UP' : 'DOWN'}
+                      </span>
+                    </div>
+                    {primaryLabel && <div className="muted mono">{primaryLabel}</div>}
+                  </div>
+                  <div className="row">
+                    <button
+                      onClick={() => {
+                        setDevicesModalOpen(false);
+                        if (connectMode && connectFrom && connectFrom !== d.id) {
+                          openPortPickerFor(connectFrom, d.id);
+                        } else {
+                          setConnectMode(true);
+                          setConnectFrom(d.id);
+                          syncAll(d.id, null);
+                          setBanner({ text: `Select second device to connect with ${d.name}` });
+                        }
+                      }}
+                    >
+                      {connectLabel}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSelectedId(d.id);
+                        setTab('config');
+                        setDevicesModalOpen(false);
+                      }}
+                    >
+                      Configure
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSelectedId(d.id);
+                        setTab('cli');
+                        setDevicesModalOpen(false);
+                      }}
+                    >
+                      Terminal
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             <button onClick={() => setDevicesModalOpen(false)}>Close</button>
           </div>
         </div>
@@ -807,7 +992,10 @@ function WorkspaceInner({
       {jsonModal.open && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="JSON export and import">
           <div className="modal-box">
-            <strong>Project JSON Export / Import</strong>
+            <strong>Project / Teacher Lab JSON Export &amp; Import</strong>
+            <div className="muted">
+              Note: exported JSON may include Wi-Fi passphrases or hostnames configured in this lab.
+            </div>
             <textarea
               value={jsonModal.text}
               onChange={(e) => setJsonModal({ open: true, text: e.target.value })}
@@ -815,9 +1003,44 @@ function WorkspaceInner({
             />
             <div className="row">
               <button
+                onClick={() => {
+                  const save = serializeNetwork(netRef.current, posRef.current);
+                  const customLab = buildStarterCustomLab(
+                    projectName,
+                    lab?.mode ?? 'learning',
+                    save,
+                    netRef.current,
+                  );
+                  setJsonModal({ open: true, text: exportCustomLabJson(customLab) });
+                }}
+              >
+                Export as Teacher Lab
+              </button>
+              <button
                 className="primary"
                 onClick={() => {
                   try {
+                    const parsedObj = JSON.parse(jsonModal.text) as { schema?: unknown };
+                    if (parsedObj?.schema === 'konek-lab') {
+                      const imported = parseCustomLabJson(jsonModal.text);
+                      netRef.current = imported.network;
+                      posRef.current = imported.positions;
+                      sessionsRef.current.clear();
+                      setCliTranscripts({});
+                      setLab(imported.lab);
+                      setLabReport(null);
+                      setProjectName(imported.lab.title);
+                      setTab('lab');
+                      attachNetworkHooks(imported.network);
+                      const first = [...imported.network.devices.values()][0];
+                      setSelectedId(first?.id ?? null);
+                      resetHistory(imported.network, imported.positions);
+                      syncAll(null, null);
+                      setJsonModal({ open: false, text: '' });
+                      setBanner({ text: `Imported Teacher Lab "${imported.lab.title}"` });
+                      setTimeout(() => fitView({ padding: 0.2 }), 40);
+                      return;
+                    }
                     const imported = importProjectJson(jsonModal.text);
                     netRef.current = imported.network;
                     posRef.current = imported.positions;
@@ -828,6 +1051,7 @@ function WorkspaceInner({
                     attachNetworkHooks(imported.network);
                     const first = [...imported.network.devices.values()][0];
                     setSelectedId(first?.id ?? null);
+                    resetHistory(imported.network, imported.positions);
                     syncAll(null, null);
                     setJsonModal({ open: false, text: '' });
                     setBanner({ text: 'Imported valid KONEK JSON project' });

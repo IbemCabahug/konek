@@ -1,12 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ALL_LABS, COURSE_MODULES, type CourseLesson, type LabProgressRecord } from '../labs';
-import type { StoredProject } from '../storage';
+import {
+  ALL_LABS,
+  COURSE_MODULES,
+  type CourseLesson,
+  type CustomLabFile,
+  type LabProgressRecord,
+} from '../labs';
+import { exportCustomLabJson, type StoredProject } from '../storage';
 import { KonekLogo } from './DeviceNode';
 
 export type TrackFilter = 'all' | 'learning' | 'troubleshooting';
 
 interface HomeViewProps {
   projects: StoredProject[];
+  customLabs: CustomLabFile[];
   progress: Record<string, LabProgressRecord>;
   storageNotice: string | null;
   initialScrollTop: number;
@@ -16,13 +23,16 @@ interface HomeViewProps {
   onNewBlank: () => void;
   onNewTemplate: (key: 'A' | 'B') => void;
   onOpenLab: (labId: string) => void;
+  onOpenCustomLab: (file: CustomLabFile) => void;
+  onDeleteCustomLab: (id: string) => void;
   onOpenProject: (project: StoredProject) => void;
   onDeleteProject: (id: string) => void;
-  onImportJsonText: (raw: string) => string | null;
+  onImportJsonText: (raw: string) => Promise<string | null>;
 }
 
 export function HomeView({
   projects,
+  customLabs,
   progress,
   storageNotice,
   initialScrollTop,
@@ -32,6 +42,8 @@ export function HomeView({
   onNewBlank,
   onNewTemplate,
   onOpenLab,
+  onOpenCustomLab,
+  onDeleteCustomLab,
   onOpenProject,
   onDeleteProject,
   onImportJsonText,
@@ -39,6 +51,7 @@ export function HomeView({
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importErr, setImportErr] = useState<string | null>(null);
+  const [customExportModal, setCustomExportModal] = useState<{ title: string; json: string } | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -225,6 +238,73 @@ export function HomeView({
         </section>
 
         <section className="home-section">
+          <div className="course-head">
+            <div>
+              <h2 style={{ marginBottom: 2 }}>Custom / Teacher labs ({customLabs.length})</h2>
+              <div className="muted">
+                Import custom `konek-lab` v1 exercises offline or export any Sandbox workspace as a lab
+              </div>
+            </div>
+            <button onClick={() => setImportOpen(true)}>Import Teacher Lab</button>
+          </div>
+          {customLabs.length === 0 ? (
+            <p className="muted">
+              No custom labs imported yet. Tap Import Teacher Lab (or Export as Teacher Lab from any workspace).
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {customLabs.map((cl) => {
+                const p = progress[cl.id];
+                return (
+                  <div key={cl.id} className="saved-row">
+                    <div className="saved-info">
+                      <div className="row" style={{ gap: 6 }}>
+                        <span className="lesson-code">{cl.id}</span>
+                        <span className="saved-title">{cl.title}</span>
+                        <span className="pill">
+                          {cl.mode === 'troubleshooting' ? 'Troubleshoot' : 'Learning'}
+                        </span>
+                        {p?.completed && (
+                          <span className="pill ok">
+                            {cl.mode === 'troubleshooting' ? 'Solved' : 'Done'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="muted">{cl.checks.length} graded check(s)</div>
+                    </div>
+                    <div className="saved-actions">
+                      <button className="primary" onClick={() => onOpenCustomLab(cl)}>
+                        Start lab
+                      </button>
+                      <button
+                        onClick={() =>
+                          setCustomExportModal({
+                            title: cl.title,
+                            json: exportCustomLabJson(cl),
+                          })
+                        }
+                      >
+                        Export JSON
+                      </button>
+                      <button
+                        className="danger"
+                        onClick={() => {
+                          if (window.confirm(`Delete custom lab "${cl.title}"?`)) {
+                            onDeleteCustomLab(cl.id);
+                          }
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="home-section">
           <h2>Saved projects ({projects.length})</h2>
           {projects.length === 0 ? (
             <p className="muted">No saved projects yet. Save inside any workspace to store it offline.</p>
@@ -326,24 +406,33 @@ export function HomeView({
       )}
 
       {importOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Import project JSON">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Import Project or Teacher Lab JSON"
+        >
           <div className="modal-box">
-            <strong>Import KONEK project JSON</strong>
+            <strong>Import Project or Teacher Lab JSON</strong>
+            <div className="muted">
+              Accepts KONEK project JSON (`schema: &quot;konek&quot;`) or custom Teacher Lab JSON
+              (`schema: &quot;konek-lab&quot;`).
+            </div>
             <textarea
               value={importText}
               onChange={(e) => {
                 setImportText(e.target.value);
                 setImportErr(null);
               }}
-              placeholder="Paste exported KONEK JSON here..."
+              placeholder="Paste exported KONEK JSON or konek-lab v1 JSON here..."
               spellCheck={false}
             />
             {importErr && <div className="status-banner error">{importErr}</div>}
             <div className="row">
               <button
                 className="primary"
-                onClick={() => {
-                  const err = onImportJsonText(importText);
+                onClick={async () => {
+                  const err = await onImportJsonText(importText);
                   if (err) setImportErr(err);
                   else {
                     setImportOpen(false);
@@ -361,6 +450,26 @@ export function HomeView({
               >
                 Cancel
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {customExportModal && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Export Teacher Lab JSON"
+        >
+          <div className="modal-box">
+            <strong>Export Teacher Lab: {customExportModal.title}</strong>
+            <div className="muted">
+              Note: exported JSON may include Wi-Fi passphrases or hostnames configured in this lab.
+            </div>
+            <textarea value={customExportModal.json} readOnly spellCheck={false} />
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button onClick={() => setCustomExportModal(null)}>Close</button>
             </div>
           </div>
         </div>
