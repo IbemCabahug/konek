@@ -1,3 +1,5 @@
+import type { LabProgressRecord } from './types';
+
 export interface CourseCommandNote {
   cmd: string;
   note: string;
@@ -296,7 +298,7 @@ export const COURSE_MODULES: CourseModule[] = [
     title: 'Module 2: Switching, VLANs & Loop Protection',
     subtitle: 'Segment broadcast domains with IEEE 802.1Q VLANs, trunks, Router-on-a-Stick, and Spanning Tree.',
     status: 'available',
-    badge: '3 Hands-On Labs',
+    badge: '4 Hands-On Labs',
     lessons: [
       {
         id: '2.1',
@@ -379,6 +381,33 @@ export const COURSE_MODULES: CourseModule[] = [
           { cmd: 'S1(config)# no spanning-tree', note: 'Disable STP (blocked while an L2 loop exists)' },
         ],
         labId: 'L09',
+      },
+      {
+        id: '2.4',
+        code: '2.4',
+        title: 'Layer 3 Switches & Inter-VLAN SVIs',
+        durationMin: 4,
+        level: 'Intermediate',
+        mode: 'learning',
+        summary: 'Enable `ip routing` and configure Switch Virtual Interfaces (SVIs) to route between VLANs directly inside a multilayer switch.',
+        analogy: 'Instead of sending traffic upstairs to an external router over a single trunk cable (Router-on-a-Stick), a Layer 3 switch puts virtual routing doors (`Vlan10`, `Vlan20`) right inside the building.',
+        keyPoints: [
+          'By default, a Layer 3 switch forwards Layer 2 frames only until `ip routing` is enabled globally.',
+          'Each Switch Virtual Interface (`interface vlan <id>`) holds the default gateway IPv4 for that VLAN subnet and comes up when at least one port in that VLAN is operational.',
+          'Directly routed SVI-to-SVI forwarding avoids the single-link bottleneck of Router-on-a-Stick.',
+        ],
+        tryItSteps: [
+          'Open `L3SW1` Configure → Layer 3 Routing & SVIs (or Terminal) and turn `ip routing` ON.',
+          'Create `Vlan10` with IP `192.168.10.1/24` and `Vlan20` with IP `192.168.20.1/24`.',
+          'Run `show ip route` on `L3SW1` to verify both connected SVIs (`C`), then test `✉ Send` (`H1 → H2`).',
+        ],
+        commands: [
+          { cmd: 'L3SW1(config)# ip routing', note: 'Enable inter-VLAN Layer 3 IPv4 forwarding' },
+          { cmd: 'L3SW1(config)# interface vlan 10', note: 'Create or select SVI Vlan10' },
+          { cmd: 'L3SW1(config-if)# ip address 192.168.10.1 255.255.255.0', note: 'Assign VLAN 10 gateway IP' },
+          { cmd: 'show ip route', note: 'Verify connected SVI subnets' },
+        ],
+        labId: 'L24',
       },
     ],
   },
@@ -817,4 +846,22 @@ export function getLessonForLab(labId: string): CourseLesson | undefined {
     }
   }
   return undefined;
+}
+
+export function findNextUnfinishedLesson(
+  modules: CourseModule[],
+  progress: Record<string, LabProgressRecord>,
+  trackFilter: 'all' | 'learning' | 'troubleshooting',
+): CourseLesson | null {
+  for (const mod of modules) {
+    if (mod.status !== 'available') continue;
+    for (const lesson of mod.lessons) {
+      if (!lesson.labId) continue;
+      if (trackFilter !== 'all' && lesson.mode !== trackFilter) continue;
+      if (!progress[lesson.labId]?.completed) {
+        return lesson;
+      }
+    }
+  }
+  return null;
 }

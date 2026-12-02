@@ -25,7 +25,8 @@ export type BaseTopologyKey =
   | 'SUBNET_LAB'
   | 'CLI_INTRO'
   | 'SOHO_HYBRID'
-  | 'BRANCH_CAP';
+  | 'BRANCH_CAP'
+  | 'L3_SVI';
 
 export type LabCheck =
   | {
@@ -175,6 +176,17 @@ export type LabCheck =
       port: string;
       maxMacs?: number;
       violation?: 'restrict' | 'shutdown';
+    }
+  | {
+      check: 'l3RoutingEnabled';
+      device: string;
+    }
+  | {
+      check: 'sviIPv4';
+      device: string;
+      vlanId: number;
+      address: string;
+      prefix: number;
     };
 
 export interface LabDefinition {

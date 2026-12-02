@@ -1,9 +1,9 @@
-import { ApDevice, IpDevice, Network, SwitchDevice, createDevice, parseIp, parseIpv6 } from '../engine';
+import { ApDevice, IpDevice, L3SwitchDevice, Network, SwitchDevice, createDevice, parseIp, parseIpv6 } from '../engine';
 import type { BaseTopologyKey, LabDefinition } from './types';
 
 interface TopoDeviceDef {
   id: string;
-  kind: 'host' | 'switch' | 'router' | 'firewall' | 'server' | 'ap';
+  kind: 'host' | 'switch' | 'l3switch' | 'router' | 'firewall' | 'server' | 'ap';
   x: number;
   y: number;
   ports: {
@@ -1371,6 +1371,44 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'ISP:g0/1-WEB1:eth0', a: { device: 'ISP', port: 'g0/1' }, b: { device: 'WEB1', port: 'eth0' } },
     ],
   },
+  L3_SVI: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 40,
+        y: 120,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: '192.168.10.1',
+        routes: [],
+      },
+      {
+        id: 'L3SW1',
+        kind: 'l3switch',
+        x: 185,
+        y: 120,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 330,
+        y: 120,
+        ports: [{ id: 'eth0', ipv4: '192.168.20.20', prefix: 24, adminUp: true }],
+        gateway: '192.168.20.1',
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-L3SW1:p1', a: { device: 'H1', port: 'eth0' }, b: { device: 'L3SW1', port: 'p1' } },
+      { id: 'L3SW1:p2-H2:eth0', a: { device: 'L3SW1', port: 'p2' }, b: { device: 'H2', port: 'eth0' } },
+    ],
+  },
 };
 
 export const BEGINNER_LABS: LabDefinition[] = [
@@ -2002,6 +2040,29 @@ export const ALL_LABS: LabDefinition[] = [
     ],
     explanation: 'Local delivery never used PC1’s default route. Its remote packets needed a next hop, but nobody owned 192.168.1.254. R1 owns 192.168.1.1 on this LAN.',
   },
+  {
+    id: 'L24',
+    mode: 'learning',
+    base: 'L3_SVI',
+    title: 'Inter-VLAN Routing with a Layer 3 Switch',
+    objectives: [
+      'H1 is in VLAN 10 (192.168.10.10/24, gateway 192.168.10.1) and H2 is in VLAN 20 (192.168.20.20/24, gateway 192.168.20.1).',
+      'On L3SW1 enable `ip routing`, create `Vlan10` (192.168.10.1/24) and `Vlan20` (192.168.20.1/24) Switch Virtual Interfaces (SVIs).',
+      'Verify H1 can reach H2 using `✉ Send` or `ping 192.168.20.20` without an external router.',
+    ],
+    hints: [
+      'Select L3SW1 → Configure → Layer 3 Routing & SVIs, or use Terminal: `enable` -> `conf t` -> `ip routing`.',
+      'Create SVIs: `interface vlan 10` -> `ip address 192.168.10.1 255.255.255.0`, then `interface vlan 20` -> `ip address 192.168.20.1 255.255.255.0`.',
+    ],
+    checks: [
+      { check: 'l3RoutingEnabled', device: 'L3SW1' },
+      { check: 'sviIPv4', device: 'L3SW1', vlanId: 10, address: '192.168.10.1', prefix: 24 },
+      { check: 'sviIPv4', device: 'L3SW1', vlanId: 20, address: '192.168.20.1', prefix: 24 },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+    ],
+    explanation:
+      'A Layer 3 switch combines wire-speed Layer 2 switching with Switch Virtual Interfaces (SVIs) so VLANs route directly inside the switch fabric when `ip routing` is enabled.',
+  },
 ];
 
 export function buildBaseTopology(key: BaseTopologyKey): {
@@ -2185,6 +2246,14 @@ export function buildLabNetwork(labId: string): {
       }
       const fw = network.devices.get('FW1') as IpDevice;
       fw.addAclRule({ verdict: 'drop', proto: 'tcp', dport: 80 });
+      break;
+    }
+    case 'L24': {
+      const l3 = network.devices.get('L3SW1');
+      if (l3 instanceof L3SwitchDevice) {
+        l3.setAccessVlan('p1', 10);
+        l3.setAccessVlan('p2', 20);
+      }
       break;
     }
   }

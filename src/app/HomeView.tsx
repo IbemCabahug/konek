@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ALL_LABS,
   COURSE_MODULES,
+  findNextUnfinishedLesson,
   type CourseLesson,
   type CustomLabFile,
   type LabProgressRecord,
@@ -108,6 +109,8 @@ export function HomeView({
   const earnedBadges = COURSE_MODULES.filter(
     (m) => m.lessons.length > 0 && m.lessons.every((l) => l.labId && progress[l.labId]?.completed),
   ).map((m) => MODULE_BADGE_TITLES[m.id] ?? m.id);
+  const nextLesson = findNextUnfinishedLesson(COURSE_MODULES, progress, trackFilter);
+  const isFreshStarter = nextLesson?.labId === 'B01' && !progress['B01']?.completed;
 
   return (
     <div
@@ -214,25 +217,48 @@ export function HomeView({
             </div>
           </div>
 
-          {!progress['B01']?.completed && (
+          {nextLesson ? (
             <div className="quickstart-card">
               <div className="quickstart-info">
-                <strong>New to networking? Start here</strong>
+                <strong>
+                  {isFreshStarter
+                    ? 'New to networking? Start here'
+                    : `Continue: Lesson ${nextLesson.code}${nextLesson.labId ? ` · ${nextLesson.labId}` : ''} — ${nextLesson.title}`}
+                </strong>
                 <div className="muted">
-                  Follow the Cisco-style beginner path from Module 0 (first cable &amp; IPv4) to Module 7 (hybrid Wi-Fi &amp; branch troubleshooting).
+                  {isFreshStarter
+                    ? 'Follow the Cisco-style beginner path from Module 0 (first cable & IPv4) to Module 8 (packet troubleshooting).'
+                    : nextLesson.summary}
                 </div>
               </div>
               <div className="row" style={{ flexShrink: 0 }}>
-                <button
-                  onClick={() => {
-                    const firstLesson = COURSE_MODULES[0]?.lessons[0];
-                    if (firstLesson) setActiveLesson(firstLesson);
-                  }}
-                >
-                  Read Lesson 0.1
+                <button onClick={() => setActiveLesson(nextLesson)}>
+                  Read Lesson {nextLesson.code}
                 </button>
-                <button className="primary" onClick={() => onOpenLab('B01')}>
-                  Start First Lab (B01)
+                {nextLesson.labId && (
+                  <button className="primary" onClick={() => onOpenLab(nextLesson.labId!)}>
+                    {isFreshStarter
+                      ? `Start First Lab (${nextLesson.labId})`
+                      : `Open Lab (${nextLesson.labId})`}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="quickstart-card">
+              <div className="quickstart-info">
+                <strong>
+                  {trackFilter === 'all'
+                    ? 'All course labs completed!'
+                    : `All ${trackFilter} labs completed!`}
+                </strong>
+                <div className="muted">
+                  You finished every lab in this track. Test yourself with a Random Outage or revisit any module below.
+                </div>
+              </div>
+              <div className="row" style={{ flexShrink: 0 }}>
+                <button className="primary" onClick={onStartRandomOutage}>
+                  Try Random Outage
                 </button>
               </div>
             </div>

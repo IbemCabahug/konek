@@ -47,6 +47,23 @@ export function DeviceGlyph({
   const led = up ? '#0f766e' : '#b91c1c';
   const h = Math.round(size * 0.78);
 
+  if (kind === 'l3switch') {
+    return (
+      <svg width={size} height={h} viewBox="0 0 36 28" aria-hidden="true">
+        <rect x="2" y="3.5" width="32" height="21" rx="3" fill="#ffffff" stroke="#0f766e" strokeWidth="2" />
+        <circle cx="18" cy="14" r="5.5" fill="#ecfdf5" stroke="#0f766e" strokeWidth="1.5" />
+        <path
+          d="M18 6v3m0 10v3M8 14h3.5m13 0H28M10 8l3 2.5M26 8l-3 2.5M10 20l3-2.5M26 20l-3-2.5"
+          stroke="#0f766e"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          fill="none"
+        />
+        <circle cx="30" cy="7" r="1.5" fill={led} />
+      </svg>
+    );
+  }
+
   if (kind === 'switch') {
     return (
       <svg width={size} height={h} viewBox="0 0 36 28" aria-hidden="true">

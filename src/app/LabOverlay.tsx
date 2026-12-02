@@ -4,11 +4,12 @@ import { getLessonForLab, type LabDefinition, type LabGradeReport } from '../lab
 interface LabOverlayProps {
   lab: LabDefinition;
   report: LabGradeReport | null;
+  stale?: boolean;
   onCheck: () => void;
   onReset: () => void;
 }
 
-export function LabOverlay({ lab, report, onCheck, onReset }: LabOverlayProps) {
+export function LabOverlay({ lab, report, stale = false, onCheck, onReset }: LabOverlayProps) {
   const [hintsShown, setHintsShown] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
   const lesson = getLessonForLab(lab.id);
@@ -102,10 +103,19 @@ export function LabOverlay({ lab, report, onCheck, onReset }: LabOverlayProps) {
             <strong>
               Checks ({report.passedCount}/{report.totalCount})
             </strong>
-            <span className={`pill ${report.allPassed ? 'ok' : 'fail'}`}>
-              {report.allPassed ? 'Passed' : 'Incomplete'}
+            <span className={`pill ${stale ? 'warn' : report.allPassed ? 'ok' : 'fail'}`}>
+              {stale
+                ? `Last check · ${report.allPassed ? 'Passed' : 'Incomplete'}`
+                : report.allPassed
+                  ? 'Passed'
+                  : 'Incomplete'}
             </span>
           </div>
+          {stale && (
+            <div className="status-banner warn" role="status">
+              Network changed. Check lab again.
+            </div>
+          )}
           {report.results.map((r) => (
             <div key={r.index} className="lab-check-row">
               <div className="lab-check-info">

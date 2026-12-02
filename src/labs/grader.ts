@@ -1,6 +1,7 @@
 import {
   ApDevice,
   IpDevice,
+  L3SwitchDevice,
   Network,
   SwitchDevice,
   ipToString,
@@ -240,6 +241,10 @@ function checkLabel(c: LabCheck): string {
       return `NDP Neighbor Discovery ${c.source} → ${c.destination}`;
     case 'portSecurity':
       return `${c.device}:${c.port} port security enabled${c.maxMacs ? ` (max ${c.maxMacs})` : ''}`;
+    case 'l3RoutingEnabled':
+      return `${c.device} Layer 3 IP routing enabled`;
+    case 'sviIPv4':
+      return `${c.device} Vlan${c.vlanId} = ${c.address}/${c.prefix}`;
   }
 }
 
@@ -603,6 +608,37 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass: true,
           detail: `enabled (max ${st.maxMacs}, ${st.violation})`,
+        };
+      }
+      case 'l3RoutingEnabled': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof L3SwitchDevice)) {
+          return { index, label, pass: false, detail: 'not a Layer 3 switch' };
+        }
+        return {
+          index,
+          label,
+          pass: dev.ipRoutingEnabled,
+          detail: dev.ipRoutingEnabled ? 'ip routing enabled' : 'ip routing disabled',
+        };
+      }
+      case 'sviIPv4': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof L3SwitchDevice)) {
+          return { index, label, pass: false, detail: 'not a Layer 3 switch' };
+        }
+        const svi = dev.getSvi(c.vlanId);
+        if (!svi?.ip) {
+          return { index, label, pass: false, detail: `Vlan${c.vlanId} has no IPv4 configured` };
+        }
+        const got = `${ipToString(svi.ip.addr)}/${svi.ip.prefix}`;
+        const op = dev.isSviOperational(c.vlanId);
+        const ipMatch = ipToString(svi.ip.addr) === c.address && svi.ip.prefix === c.prefix;
+        return {
+          index,
+          label,
+          pass: ipMatch && op,
+          detail: `Vlan${c.vlanId} ${got} (${op ? 'up/up' : svi.up ? 'up/down' : 'admin down'})`,
         };
       }
     }

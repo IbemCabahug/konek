@@ -8,6 +8,7 @@ export * from './conntrack';
 export * from './firewall';
 export * from './firewall-fmt';
 export * from './switch';
+export * from './l3switch';
 export * from './ipdevice';
 export * from './network';
 export * from './factory';

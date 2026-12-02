@@ -2,6 +2,7 @@ import { Network } from './network';
 import { createDevice } from './factory';
 import { IpDevice } from './ipdevice';
 import { ApDevice, SwitchDevice, isValidStpPriority, isValidVlanId } from './switch';
+import { L3SwitchDevice } from './l3switch';
 import type { DeviceKind } from './device';
 import { cidrToString, ipToString, networkOf, parseCidr, parseIp } from './ip';
 import { ipv6CidrToString, ipv6NetworkOf, ipv6ToString, parseIpv6, parseIpv6Cidr } from './ipv6';
@@ -13,7 +14,7 @@ const MAX_IMPORT_LINKS = 500;
 const MAX_HTTP_BODY_CHARS = 32_768;
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SAFE_ID_RE = /^[A-Za-z0-9_.:-]{1,48}$/;
-const VALID_KINDS = new Set<DeviceKind>(['host', 'switch', 'router', 'firewall', 'server', 'ap']);
+const VALID_KINDS = new Set<DeviceKind>(['host', 'switch', 'l3switch', 'router', 'firewall', 'server', 'ap']);
 
 export interface SavedIface {
   name: string;
@@ -74,6 +75,8 @@ export interface SavedDevice {
   wifiChannel?: number;
   wifiEnabled?: boolean;
   wifiClient?: { ssid: string; passphrase: string };
+  ipRoutingEnabled?: boolean;
+  svis?: Array<{ vlanId: number; ip: string | null; up: boolean }>;
 }
 
 export interface SavedLink {
@@ -94,6 +97,7 @@ export function serializeNetwork(
   positions: Record<string, { x: number; y: number }> = {},
 ): SaveFile {
   const devices: SavedDevice[] = [...net.devices.values()].map((d) => {
+    const l3 = d instanceof L3SwitchDevice ? d : null;
     const pos = positions[d.id] ?? { x: 0, y: 0 };
     const ipd = d instanceof IpDevice ? d : null;
     const saved: SavedDevice = {
@@ -110,11 +114,19 @@ export function serializeNetwork(
         up: i.up,
         ...(i.parent !== null ? { vlanId: i.vlanId } : {}),
       })),
-      routes: (ipd?.staticRoutes ?? []).map((r) => ({
-        dest: cidrToString(r.dest, r.prefix),
-        via: r.via !== null ? ipToString(r.via) : null,
-        dev: r.ifaceName,
-      })),
+      routes: ipd
+        ? ipd.staticRoutes.map((r) => ({
+            dest: cidrToString(r.dest, r.prefix),
+            via: r.via !== null ? ipToString(r.via) : null,
+            dev: r.ifaceName,
+          }))
+        : l3
+          ? l3.staticRoutes.map((r) => ({
+              dest: cidrToString(r.dest, r.prefix),
+              via: ipToString(r.via),
+              dev: '',
+            }))
+          : [],
       ...(ipd?.ipv6UnicastRouting ? { ipv6UnicastRouting: true } : {}),
       ...(ipd && ipd.ipv6StaticRoutes.length
         ? {
@@ -201,6 +213,18 @@ export function serializeNetwork(
         saved.wifiPassphrase = d.wifiPassphrase;
         saved.wifiChannel = d.wifiChannel;
         saved.wifiEnabled = d.wifiEnabled;
+      }
+      if (d instanceof L3SwitchDevice) {
+        if (d.ipRoutingEnabled) saved.ipRoutingEnabled = true;
+        if (d.svis.size > 0) {
+          saved.svis = [...d.svis.values()]
+            .sort((a, b) => a.vlanId - b.vlanId)
+            .map((s) => ({
+              vlanId: s.vlanId,
+              ip: s.ip ? cidrToString(s.ip.addr, s.ip.prefix) : null,
+              up: s.up,
+            }));
+        }
       }
     }
     return saved;
@@ -495,6 +519,38 @@ export function restoreNetwork(data: SaveFile): {
           d.wifiChannel = sd.wifiChannel;
         }
         if (typeof sd.wifiEnabled === 'boolean') d.wifiEnabled = sd.wifiEnabled;
+      }
+      if (d instanceof L3SwitchDevice) {
+        d.ipRoutingEnabled = Boolean(sd.ipRoutingEnabled);
+        if (sd.svis !== undefined) {
+          if (!Array.isArray(sd.svis)) {
+            throw new Error(`Invalid SVIs array on ${sd.id}`);
+          }
+          for (const svi of sd.svis) {
+            if (
+              !svi ||
+              typeof svi !== 'object' ||
+              !isValidVlanId(svi.vlanId) ||
+              typeof svi.up !== 'boolean'
+            ) {
+              throw new Error(`Invalid SVI entry on ${sd.id}`);
+            }
+            const parsedIp = svi.ip === null ? null : parseCidr(svi.ip);
+            if (svi.ip !== null && !parsedIp) {
+              throw new Error(`Invalid SVI CIDR "${String(svi.ip)}" on ${sd.id}`);
+            }
+            const err = d.setSvi(svi.vlanId, parsedIp, svi.up);
+            if (err) throw new Error(err);
+          }
+        }
+        for (const sr of sd.routes) {
+          const dest = parseCidr(sr.dest);
+          const via = sr.via !== null ? parseIp(sr.via) : null;
+          if (!dest || via === null) {
+            throw new Error(`Invalid L3 switch route on ${sd.id}`);
+          }
+          d.addStaticRoute(networkOf(dest.addr, dest.prefix), dest.prefix, via);
+        }
       }
     }
   }

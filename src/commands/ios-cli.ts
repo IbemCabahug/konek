@@ -1,5 +1,6 @@
 import type { Device } from '../engine/device';
 import { IpDevice } from '../engine/ipdevice';
+import { L3SwitchDevice } from '../engine/l3switch';
 import { ApDevice, SwitchDevice, isValidVlanId } from '../engine/switch';
 import {
   cidrToString,
@@ -52,6 +53,7 @@ function parseVlanList(spec: string): number[] | 'all' | null {
 export class IosCliSession implements CliSession {
   private mode: Exclude<CliMode, 'pc'> = 'user';
   private selectedIface: string | null = null;
+  private selectedSvi: number | null = null;
 
   constructor(private device: Device) {}
 
@@ -196,6 +198,10 @@ export class IosCliSession implements CliSession {
       return;
     }
     if (sub === 'ip route') {
+      if (this.device instanceof L3SwitchDevice) {
+        io.write(this.formatL3SwitchIpRoute(this.device));
+        return;
+      }
       if (!(this.device instanceof IpDevice)) {
         io.write('% show ip route is not supported on Layer 2 switches\n');
         return;
@@ -388,9 +394,46 @@ export class IosCliSession implements CliSession {
       if (err) io.write(`% ${err}\n`);
       return;
     }
+    if (cmd === 'ip' && args[0] === 'routing' && args.length === 1) {
+      if (!(this.device instanceof L3SwitchDevice)) {
+        io.write('% ip routing is only supported on Layer 3 switches\n');
+        return;
+      }
+      this.device.ipRoutingEnabled = true;
+      return;
+    }
+    if (cmd === 'no' && args[0] === 'ip' && args[1] === 'routing' && args.length === 2) {
+      if (!(this.device instanceof L3SwitchDevice)) {
+        io.write('% ip routing is only supported on Layer 3 switches\n');
+        return;
+      }
+      this.device.ipRoutingEnabled = false;
+      return;
+    }
     if (cmd === 'interface') {
+      if (
+        (args.length === 2 && args[0].toLowerCase() === 'vlan') ||
+        (args.length === 1 && /^vlan\d+$/i.test(args[0]))
+      ) {
+        if (!(this.device instanceof L3SwitchDevice)) {
+          io.write('% interface vlan (SVI) is only supported on Layer 3 switches\n');
+          return;
+        }
+        const vid = Number(args.length === 2 ? args[1] : args[0].slice(4));
+        if (!isValidVlanId(vid)) {
+          io.write(`% Invalid VLAN id "${args.length === 2 ? args[1] : args[0].slice(4)}" (expected 1-4094)\n`);
+          return;
+        }
+        if (!this.device.getSvi(vid)) {
+          this.device.setSvi(vid, null, true);
+        }
+        this.selectedIface = null;
+        this.selectedSvi = vid;
+        this.mode = 'config-if';
+        return;
+      }
       if (args.length !== 1) {
-        io.write('% Usage: interface <port-name>\n');
+        io.write('% Usage: interface <port-name | vlan <id>>\n');
         return;
       }
       const target = args[0];
@@ -407,11 +450,28 @@ export class IosCliSession implements CliSession {
         io.write(`% Invalid interface "${target}"\n`);
         return;
       }
+      this.selectedSvi = null;
       this.selectedIface = iface.name;
       this.mode = 'config-if';
       return;
     }
     if (cmd === 'no' && args[0] === 'interface') {
+      if (
+        (args.length === 3 && args[1].toLowerCase() === 'vlan') ||
+        (args.length === 2 && /^vlan\d+$/i.test(args[1]))
+      ) {
+        if (!(this.device instanceof L3SwitchDevice)) {
+          io.write('% interface vlan (SVI) is only supported on Layer 3 switches\n');
+          return;
+        }
+        const vid = Number(args.length === 3 ? args[2] : args[1].slice(4));
+        if (!isValidVlanId(vid) || !this.device.deleteSvi(vid)) {
+          io.write(`% SVI Vlan${Number.isFinite(vid) ? vid : args[args.length - 1]} not found\n`);
+          return;
+        }
+        if (this.selectedSvi === vid) this.selectedSvi = null;
+        return;
+      }
       if (args.length !== 2) {
         io.write('% Usage: no interface <port>.<sub-id>\n');
         return;
@@ -425,7 +485,7 @@ export class IosCliSession implements CliSession {
       return;
     }
     if (cmd === 'ip' && args[0] === 'route') {
-      if (!(this.device instanceof IpDevice)) {
+      if (!(this.device instanceof IpDevice || this.device instanceof L3SwitchDevice)) {
         io.write('% Static routes are not supported on Layer 2 switches\n');
         return;
       }
@@ -433,7 +493,7 @@ export class IosCliSession implements CliSession {
       return;
     }
     if (cmd === 'no' && args[0] === 'ip' && args[1] === 'route') {
-      if (!(this.device instanceof IpDevice)) {
+      if (!(this.device instanceof IpDevice || this.device instanceof L3SwitchDevice)) {
         io.write('% Static routes are not supported on Layer 2 switches\n');
         return;
       }
@@ -606,11 +666,13 @@ export class IosCliSession implements CliSession {
   private execConfigIf(cmd: string, args: string[], io: TermIO): void {
     if (cmd === 'exit' && args.length === 0) {
       this.selectedIface = null;
+      this.selectedSvi = null;
       this.mode = 'config';
       return;
     }
     if (cmd === 'end' && args.length === 0) {
       this.selectedIface = null;
+      this.selectedSvi = null;
       this.mode = 'privileged';
       return;
     }
@@ -624,6 +686,52 @@ export class IosCliSession implements CliSession {
     }
     if (cmd === 'interface') {
       this.execConfig(cmd, args, io);
+      return;
+    }
+    if (this.selectedSvi !== null && this.device instanceof L3SwitchDevice) {
+      const svi = this.device.getSvi(this.selectedSvi);
+      if (!svi) {
+        this.selectedSvi = null;
+        this.mode = 'config';
+        io.write('% Active SVI was deleted\n');
+        return;
+      }
+      if (cmd === 'shutdown' && args.length === 0) {
+        this.device.setSviUp(svi.vlanId, false);
+        return;
+      }
+      if (cmd === 'no' && args.length === 1 && args[0] === 'shutdown') {
+        this.device.setSviUp(svi.vlanId, true);
+        return;
+      }
+      if (cmd === 'ip' && args[0] === 'address') {
+        if (args.length !== 3) {
+          io.write('% Usage: ip address <IPv4> <mask>\n');
+          return;
+        }
+        const addr = parseIp(args[1]);
+        const prefix = parseMask(args[2]);
+        if (addr === null) {
+          io.write(`% Invalid IPv4 address "${args[1]}"\n`);
+          return;
+        }
+        if (prefix === null) {
+          io.write(`% Invalid or noncontiguous subnet mask "${args[2]}"\n`);
+          return;
+        }
+        if (!isValidHostAddress(addr, prefix)) {
+          io.write(`% Bad address ${args[1]}/${prefix} (network or broadcast address)\n`);
+          return;
+        }
+        const err = this.device.setSvi(svi.vlanId, { addr, prefix });
+        if (err) io.write(`% ${err}\n`);
+        return;
+      }
+      if (cmd === 'no' && args.length === 2 && args[0] === 'ip' && args[1] === 'address') {
+        this.device.setSvi(svi.vlanId, null);
+        return;
+      }
+      io.write(`% Invalid command "${[cmd, ...args].join(' ')}" for Vlan${svi.vlanId}\n`);
       return;
     }
     const iface = this.selectedIface ? this.device.getInterface(this.selectedIface) : null;
@@ -794,7 +902,6 @@ export class IosCliSession implements CliSession {
   }
 
   private handleIpRoute(args: string[], remove: boolean, io: TermIO): void {
-    const dev = this.device as IpDevice;
     if (remove) {
       if (args.length < 2 || args.length > 3) {
         io.write('% Usage: no ip route <network> <mask> [<next-hop>]\n');
@@ -806,7 +913,13 @@ export class IosCliSession implements CliSession {
         io.write('% Invalid network or subnet mask\n');
         return;
       }
-      const err = dev.delRoute(net, prefix);
+      if (this.device instanceof L3SwitchDevice) {
+        if (!this.device.delStaticRoute(net, prefix)) {
+          io.write('% Route not found in routing table\n');
+        }
+        return;
+      }
+      const err = (this.device as IpDevice).delRoute(net, prefix);
       if (err) io.write(`% ${err}\n`);
       return;
     }
@@ -834,7 +947,11 @@ export class IosCliSession implements CliSession {
       io.write(`% Invalid next-hop address "${args[2]}"\n`);
       return;
     }
-    const err = dev.addRoute(net, prefix, via);
+    if (this.device instanceof L3SwitchDevice) {
+      this.device.addStaticRoute(net, prefix, via);
+      return;
+    }
+    const err = (this.device as IpDevice).addRoute(net, prefix, via);
     if (err) io.write(`% ${err}\n`);
   }
 
@@ -911,6 +1028,33 @@ export class IosCliSession implements CliSession {
       const proto = iface.operationalUp ? 'up' : 'down';
       lines.push(`${iface.name.padEnd(23)}${ipStr.padEnd(16)}${status.padEnd(22)}${proto}`);
     }
+    if (this.device instanceof L3SwitchDevice) {
+      for (const svi of [...this.device.svis.values()].sort((a, b) => a.vlanId - b.vlanId)) {
+        const name = `Vlan${svi.vlanId}`;
+        const ipStr = svi.ip ? ipToString(svi.ip.addr) : 'unassigned';
+        const status = svi.up ? 'up' : 'administratively down';
+        const proto = this.device.isSviOperational(svi.vlanId) ? 'up' : 'down';
+        lines.push(`${name.padEnd(23)}${ipStr.padEnd(16)}${status.padEnd(22)}${proto}`);
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  private formatL3SwitchIpRoute(dev: L3SwitchDevice): string {
+    const lines: string[] = [];
+    if (!dev.ipRoutingEnabled) {
+      lines.push('IP routing is disabled (run "ip routing" in global config).');
+    }
+    for (const svi of [...dev.svis.values()].sort((a, b) => a.vlanId - b.vlanId)) {
+      if (!dev.isSviOperational(svi.vlanId) || !svi.ip) continue;
+      const net = networkOf(svi.ip.addr, svi.ip.prefix);
+      lines.push(`C    ${ipToString(net)}/${svi.ip.prefix} is directly connected, Vlan${svi.vlanId}`);
+    }
+    for (const r of dev.staticRoutes) {
+      const code = r.prefix === 0 ? 'S*' : 'S';
+      lines.push(`${code}    ${ipToString(r.dest)}/${r.prefix} via ${ipToString(r.via)}`);
+    }
+    if (lines.length === 0) return 'Routing table is empty.\n';
     return lines.join('\n') + '\n';
   }
 
@@ -1165,6 +1309,7 @@ export class IosCliSession implements CliSession {
     if (!saved) {
       this.mode = 'user';
       this.selectedIface = null;
+      this.selectedSvi = null;
       io.write('% No startup-config saved (run "write memory" first). Dynamic tables cleared.\n');
       return;
     }
@@ -1176,6 +1321,11 @@ export class IosCliSession implements CliSession {
       this.device.portConfigs.clear();
       this.device.portSecurity.clear();
       for (const iface of this.device.interfaces) iface.up = true;
+      if (this.device instanceof L3SwitchDevice) {
+        this.device.ipRoutingEnabled = false;
+        this.device.svis.clear();
+        this.device.staticRoutes = [];
+      }
     } else if (this.device instanceof IpDevice) {
       const subs = this.device.interfaces.filter((i) => i.parent !== null).map((i) => i.name);
       for (const sub of subs) this.device.removeSubinterface(sub);
@@ -1209,9 +1359,10 @@ export class IosCliSession implements CliSession {
       replay.exec(trimmed, noop, noopDone);
     }
 
-    this.mode = 'user';
-    this.selectedIface = null;
-    io.write(`% Reloading ${this.device.name} from startup-config...\n[OK] Reload complete.\n`);
+      this.mode = 'user';
+      this.selectedIface = null;
+      this.selectedSvi = null;
+      io.write(`% Reloading ${this.device.name} from startup-config...\n[OK] Reload complete.\n`);
   }
 
   private renderRunningConfig(): string {
@@ -1221,13 +1372,23 @@ export class IosCliSession implements CliSession {
       lines.push('!');
     }
     if (this.device instanceof SwitchDevice) {
+      if (this.device instanceof L3SwitchDevice && this.device.ipRoutingEnabled) {
+        lines.push('ip routing');
+      }
       if (this.device.stpEnabled) lines.push('spanning-tree mode stp');
       if (this.device.stpPriority !== 32768) {
         lines.push(`spanning-tree priority ${this.device.stpPriority}`);
       }
       const custom = [...this.device.createdVlans].filter((v) => v !== 1).sort((a, b) => a - b);
       for (const v of custom) lines.push(`vlan ${v}`);
-      if (custom.length || this.device.stpEnabled || this.device.stpPriority !== 32768) lines.push('!');
+      if (
+        custom.length ||
+        this.device.stpEnabled ||
+        this.device.stpPriority !== 32768 ||
+        (this.device instanceof L3SwitchDevice && this.device.ipRoutingEnabled)
+      ) {
+        lines.push('!');
+      }
     }
     for (const iface of this.device.interfaces) {
       lines.push(`interface ${iface.name}`);
@@ -1305,16 +1466,39 @@ export class IosCliSession implements CliSession {
         }
       }
     }
+    if (this.device instanceof L3SwitchDevice) {
+      for (const svi of [...this.device.svis.values()].sort((a, b) => a.vlanId - b.vlanId)) {
+        lines.push(`interface Vlan${svi.vlanId}`);
+        if (svi.ip) {
+          lines.push(
+            ` ip address ${ipToString(svi.ip.addr)} ${prefixToMaskString(svi.ip.prefix)}`,
+          );
+        } else {
+          lines.push(' no ip address');
+        }
+        lines.push(svi.up ? ' no shutdown' : ' shutdown');
+        lines.push('!');
+      }
+      for (const r of this.device.staticRoutes) {
+        lines.push(
+          `ip route ${ipToString(r.dest)} ${prefixToMaskString(r.prefix)} ${ipToString(r.via)}`,
+        );
+      }
+      if (this.device.staticRoutes.length) lines.push('!');
+    }
     lines.push('end');
     return lines.join('\n') + '\n';
   }
 
   private helpForMode(): string {
     const isSw = this.device instanceof SwitchDevice;
+    const isL3Sw = this.device instanceof L3SwitchDevice;
     switch (this.mode) {
       case 'user':
         return isSw
-          ? 'User EXEC commands:\n  enable\n  show <vlan brief | interfaces trunk | spanning-tree | port-security | mac address-table | ip interface brief | cdp neighbors' +
+          ? 'User EXEC commands:\n  enable\n  show <vlan brief | interfaces trunk | spanning-tree | port-security | mac address-table | ip interface brief' +
+              (isL3Sw ? ' | ip route' : '') +
+              ' | cdp neighbors' +
               (this.device instanceof ApDevice ? ' | wireless' : '') +
               '>\n  ?\n'
           : 'User EXEC commands:\n  enable\n  show <ip interface brief | ip route | ip protocols | ip ospf neighbor | access-lists | ip nat translations | cdp neighbors | ipv6 ...>\n  ping [-c N] [-t TTL] <IPv4|IPv6>\n  traceroute [-m N] <IPv4|IPv6>\n  ?\n';
@@ -1328,7 +1512,9 @@ export class IosCliSession implements CliSession {
               '  show port-security\n' +
               (this.device instanceof ApDevice ? '  show wireless\n' : '') +
               '  show mac address-table\n' +
-              '  show ip interface brief | show cdp neighbors\n' +
+              '  show ip interface brief | ' +
+              (isL3Sw ? 'show ip route | ' : '') +
+              'show cdp neighbors\n' +
               '  show running-config | show startup-config\n' +
               '  copy running-config startup-config | write memory\n' +
               '  reload | disable | exit | ?\n'
@@ -1351,7 +1537,13 @@ export class IosCliSession implements CliSession {
               '  vlan <1-4094>\n' +
               '  spanning-tree [mode stp | priority <0-61440>]\n' +
               '  no spanning-tree\n' +
-              '  interface <port>\n' +
+              (isL3Sw
+                ? '  ip routing | no ip routing\n' +
+                  '  interface <port | vlan <1-4094>>\n' +
+                  '  no interface vlan <1-4094>\n' +
+                  '  ip route <network> <mask> <next-hop>\n' +
+                  '  no ip route <network> <mask>\n'
+                : '  interface <port>\n') +
               '  do show <command>\n' +
               '  exit | end | ?\n'
           : 'Global config commands:\n' +
@@ -1369,6 +1561,15 @@ export class IosCliSession implements CliSession {
               '  do show <command>\n' +
               '  exit | end | ?\n';
       case 'config-if':
+        if (isL3Sw && this.selectedSvi !== null) {
+          return (
+            'SVI config commands:\n' +
+            '  ip address <IPv4> <mask> | no ip address\n' +
+            '  shutdown | no shutdown\n' +
+            '  do show <command>\n' +
+            '  exit | end | ?\n'
+          );
+        }
         return isSw
           ? 'Interface config commands:\n' +
               '  switchport mode <access | trunk>\n' +

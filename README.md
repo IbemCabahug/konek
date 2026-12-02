@@ -8,12 +8,12 @@ KONEK is an offline-first educational network simulator built for Android smartp
 
 ## Core Capabilities
 
-- **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI (`hostname`, `show cdp neighbors`, `write memory`, `reload`), GUI inspector, `✉ Send` tap-to-send moving envelope animation (`wired` & `Wi-Fi`), stacked OSI/TCP-IP PDU inspector, floating canvas speed/pause/`Ports` controls, and offline storage (`IndexedDB` + native `.json` file/share import & export).
-- **Random Outage Challenge, Offline Subnet Drill, Career Guide & Mastery Ranks**: Unlimited fault-injection challenges, IPv4 CIDR calculator & multiple-choice subnet drill, entry-level Career Guide (Job Roadmap, Error Decoder, Top 10 Interview Q&A), plain-English analogies + numbered walkthroughs across all 27 lessons, module mastery badges, and subtle mobile haptics.
-- **27 Labs across 9 Modules (`B01`–`B04`, `L01`–`L23`)**:
+- **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI (`hostname`, `show cdp neighbors`, `write memory`, `reload`), GUI inspector, `✉ Send` tap-to-send moving envelope animation (`wired` & `Wi-Fi`), stacked OSI/TCP-IP PDU inspector, floating canvas speed/pause/`Ports` controls, Layer 3 Switch (`l3switch` with SVIs & `ip routing`), and offline storage (`IndexedDB` + native `.json` file/share import & export).
+- **Random Outage Challenge, Offline Subnet Drill, Career Guide & Mastery Ranks**: Unlimited fault-injection challenges, saved Random Outage & Teacher Lab exercise recovery, IPv4 CIDR calculator & multiple-choice subnet drill, entry-level Career Guide (Job Roadmap, Error Decoder, Top 10 Interview Q&A), plain-English analogies + numbered walkthroughs across all 28 lessons, dynamic next-unfinished course prompt, module mastery badges, and subtle mobile haptics.
+- **28 Labs across 9 Modules (`B01`–`B04`, `L01`–`L24`)**:
   - **Module 0 (Start Here — Beginner Path)**: First cable & ping, OSI/TCP-IP layers, `/26` IPv4 subnetting, and Cisco IOS CLI mode hierarchy (`B01`–`B04`) with analogies & step-by-step guides.
   - **Module 1**: Ethernet switching, ARP, IPv4 subnets, default gateways, static routing, and Layer 1/2 troubleshooting (`L01`–`L05`).
-  - **Module 2**: 802.1Q VLAN access & trunking, Router-on-a-Stick, and STP BPDU root election (`L06`, `L07`, `L09`).
+  - **Module 2**: 802.1Q VLAN access & trunking, Router-on-a-Stick, STP BPDU root election, and Layer 3 Switch Inter-VLAN SVIs (`L06`, `L07`, `L09`, `L24`).
   - **Module 3**: Multi-hop traceroute, DHCP, DNS, and HTTP checks (`L08`, `L10`, `L11`).
   - **Module 4**: Wireless Access Point (`ApDevice`) + Host `wlan0` association, RIPv2, and Single-Area OSPF Area 0 with Dijkstra SPF failover (`L12`–`L14`).
   - **Module 5**: Stateful Firewall ACLs, Overload NAT/PAT masquerading, and Dual-Stack IPv6 / NDP / ICMPv6 routing (`L15`–`L17`).
@@ -21,7 +21,7 @@ KONEK is an offline-first educational network simulator built for Android smartp
   - **Module 7 (Capstone)**: Small Office Hybrid LAN (Wi-Fi + wired + DNS/HTTP) and Branch Office Full-Stack Troubleshooting (`L21`–`L22`).
   - **Module 8 (Follow the Packet)**: Diagnose one broken path using two working controls, optional hints, and three reachability checks (`L23`).
 - **Interactive Teacher Lab Builder (`konek-lab` v1)**: Customize objectives, hints, and typed grading checks inside a visual builder, then save offline or share/export `.json` files.
-- **Accessibility & Touch UX**: 44–48px touch targets, button confirmation flashes (`✓ Applied`), keyboard & toolbar `Undo`/`Redo`, non-drag accessible device list, and `prefers-reduced-motion` support.
+- **Accessibility & Touch UX**: 44–48px touch targets, button confirmation flashes (`✓ Applied`), unified 7-device Add modal with focus restoration, smart compatible port-pair validation, inline inspector guidance & `<details>` examples, stale lab check warning (`Network changed. Check lab again.`), keyboard-accessible trace disclosure rows & filter empty states, keyboard & toolbar `Undo`/`Redo`, non-drag accessible device list, and `prefers-reduced-motion` support.
 
 ---
 

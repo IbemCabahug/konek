@@ -83,9 +83,12 @@ const COMPLETIONS_BY_MODE: Record<string, string[]> = {
   config: [
     'hostname ',
     'vlan ',
+    'ip routing',
+    'no ip routing',
     'spanning-tree mode stp',
     'spanning-tree priority ',
     'no spanning-tree',
+    'interface vlan ',
     'interface ',
     'ip route ',
     'no ip route ',

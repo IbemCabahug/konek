@@ -3,7 +3,7 @@ import type { EthernetFrame } from './types';
 import type { U32 } from './ip';
 import type { U128 } from './ipv6';
 
-export type DeviceKind = 'host' | 'switch' | 'router' | 'firewall' | 'server' | 'ap';
+export type DeviceKind = 'host' | 'switch' | 'l3switch' | 'router' | 'firewall' | 'server' | 'ap';
 export type LinkMedium = 'ethernet' | 'wifi';
 
 export class NetInterface {

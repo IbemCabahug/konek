@@ -32,7 +32,7 @@ describe('Networking course catalog & beginner self-sufficiency', () => {
       }
     }
 
-    expect(totalLessons).toBe(27);
+    expect(totalLessons).toBe(28);
     for (const id of labIds) {
       expect(covered.has(id)).toBe(true);
       const found = getLessonForLab(id);

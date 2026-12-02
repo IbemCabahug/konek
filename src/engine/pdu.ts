@@ -1,6 +1,7 @@
 import { ipToString, networkOf, type U32 } from './ip';
 import { ipv6ToString, type U128 } from './ipv6';
 import { IpDevice } from './ipdevice';
+import { L3SwitchDevice } from './l3switch';
 import type { Network } from './network';
 import type { ScheduledEvent } from './scheduler';
 import type { TraceEvent } from './trace';
@@ -53,9 +54,16 @@ function findDropTrace(traces: TraceEvent[], startIdx: number): TraceEvent | nul
   return slice.find(isDropTrace) ?? null;
 }
 
-function pickIpv4Target(src: IpDevice, dst: IpDevice): { dstIp: U32 } | null {
+function pickIpv4Target(src: IpDevice, dst: IpDevice | L3SwitchDevice): { dstIp: U32 } | null {
   const srcV4 = src.interfaces.filter((i) => i.ip);
-  const dstV4 = dst.interfaces.filter((i) => i.ip);
+  const dstV4 =
+    dst instanceof L3SwitchDevice
+      ? [...dst.svis.values()]
+          .filter((s) => s.ip)
+          .map((s) => ({ ip: s.ip!, operationalUp: dst.isSviOperational(s.vlanId) }))
+      : dst.interfaces
+          .filter((i) => i.ip)
+          .map((i) => ({ ip: i.ip!, operationalUp: i.operationalUp }));
   if (srcV4.length === 0 || dstV4.length === 0) return null;
 
   for (const sIface of srcV4) {
@@ -63,14 +71,14 @@ function pickIpv4Target(src: IpDevice, dst: IpDevice): { dstIp: U32 } | null {
     const sNet = networkOf(sIp.addr, sIp.prefix);
     const sameSubnet = dstV4.find(
       (dIface) =>
-        dIface.ip!.prefix === sIp.prefix &&
-        networkOf(dIface.ip!.addr, dIface.ip!.prefix) === sNet,
+        dIface.ip.prefix === sIp.prefix &&
+        networkOf(dIface.ip.addr, dIface.ip.prefix) === sNet,
     );
-    if (sameSubnet) return { dstIp: sameSubnet.ip!.addr };
+    if (sameSubnet) return { dstIp: sameSubnet.ip.addr };
   }
 
   const dstUp = dstV4.find((i) => i.operationalUp) ?? dstV4[0];
-  return { dstIp: dstUp.ip!.addr };
+  return { dstIp: dstUp.ip.addr };
 }
 
 function pickIpv6Target(src: IpDevice, dst: IpDevice): { dstIp6: U128 } | null {
@@ -137,8 +145,8 @@ export function sendSimplePdu(
     return noop;
   }
 
-  if (!(dst instanceof IpDevice)) {
-    const msg = `${dst.name} (${dst.kind}) has no IP address — pick a PC, Server, Router, or Firewall as destination.`;
+  if (!(dst instanceof IpDevice || dst instanceof L3SwitchDevice)) {
+    const msg = `${dst.name} (${dst.kind}) has no IP address — pick a PC, Server, Router, Firewall, or L3 Switch as destination.`;
     onDone({
       ok: false,
       protocol: 'ICMP',
@@ -152,7 +160,7 @@ export function sendSimplePdu(
   }
 
   const v4Target = pickIpv4Target(src, dst);
-  const v6Target = v4Target ? null : pickIpv6Target(src, dst);
+  const v6Target = v4Target || dst instanceof L3SwitchDevice ? null : pickIpv6Target(src, dst);
   if (!v4Target && !v6Target) {
     const msg = `Both ${src.name} and ${dst.name} need a configured IPv4 or IPv6 address.`;
     onDone({

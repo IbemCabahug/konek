@@ -97,8 +97,18 @@ export function PacketPanel({
 
       {visible.length === 0 ? (
         <div className="card">
-          No trace events yet. Send a ping from the Terminal to observe real ARP, switch, and IP
-          decisions.
+          {traces.length === 0 ? (
+            'No trace events yet. Send a ping from the Terminal to observe real ARP, switch, and IP decisions.'
+          ) : (
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <span>
+                No {FILTERS.find((f) => f.id === filter)?.label ?? filter} trace events matching this filter ({traces.length} total captured).
+              </span>
+              <button type="button" onClick={() => setFilter('all')}>
+                Show all
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         visible.map((ev) => {
@@ -108,20 +118,31 @@ export function PacketPanel({
             <div
               key={ev.id}
               className={`trace-row ${ev.protocol} ${ev.action}${isSel ? ' selected-trace' : ''}`}
-              onClick={() => {
-                const nextOpen = open ? null : ev.id;
-                setExpandedId(nextOpen);
-                onSelectTrace?.(nextOpen !== null ? ev : null);
-              }}
             >
-              <div>
-                <strong>
-                  [{ev.t}ms] {ev.protocol.toUpperCase()} · {ev.deviceName}
-                  {ev.iface ? `:${ev.iface}` : ''}
-                </strong>{' '}
-                <span>{ev.action}</span>
-              </div>
-              <div className="muted">{ev.reason}</div>
+              <button
+                type="button"
+                className="trace-row-btn"
+                aria-expanded={open}
+                onClick={() => {
+                  const nextOpen = open ? null : ev.id;
+                  setExpandedId(nextOpen);
+                  onSelectTrace?.(nextOpen !== null ? ev : null);
+                }}
+              >
+                <div className="trace-row-head">
+                  <div>
+                    <strong>
+                      [{ev.t}ms] {ev.protocol.toUpperCase()} · {ev.deviceName}
+                      {ev.iface ? `:${ev.iface}` : ''}
+                    </strong>{' '}
+                    <span>{ev.action}</span>
+                  </div>
+                  <span className="muted" aria-hidden="true">
+                    {open ? '▾' : '▸'}
+                  </span>
+                </div>
+                <div className="muted">{ev.reason}</div>
+              </button>
               {open && (
                 <div className="osi-stack" aria-label="OSI PDU Layers">
                   <div className={`osi-layer osi-l4${/drop|deny|fail|timeout|miss|exceeded/.test(ev.action) ? ' osi-drop' : ''}`}>

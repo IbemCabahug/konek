@@ -1,11 +1,12 @@
 import type { SaveFile } from '../engine';
-import type { AppMode, CustomLabFile, LabProgressRecord } from '../labs';
+import type { AppMode, CustomLabFile, LabDefinition, LabProgressRecord } from '../labs';
 
 export interface StoredProject {
   id: string;
   name: string;
   mode: AppMode;
   labId?: string;
+  exercise?: LabDefinition;
   updatedAt: number;
   save: SaveFile;
 }

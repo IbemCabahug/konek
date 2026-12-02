@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ApDevice,
   IpDevice,
+  L3SwitchDevice,
   SwitchDevice,
   cidrToString,
   filterRuleText,
@@ -102,6 +103,8 @@ export function InspectorPanel({
   const [aclPortDraft, setAclPortDraft] = useState('');
   const [natIfaceDraft, setNatIfaceDraft] = useState('g0/1');
   const [natSrcDraft, setNatSrcDraft] = useState('');
+  const [sviVlanDraft, setSviVlanDraft] = useState('10');
+  const [sviIpDraft, setSviIpDraft] = useState('');
 
   const [err, setErr] = useState<string | null>(null);
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
@@ -234,6 +237,7 @@ export function InspectorPanel({
 
   const ipDev = device instanceof IpDevice ? device : null;
   const swDev = device instanceof SwitchDevice ? device : null;
+  const l3Dev = device instanceof L3SwitchDevice ? device : null;
   const apDev = device instanceof ApDevice ? device : null;
   const isRouter = device.kind === 'router' || device.kind === 'firewall';
   const isServer = device.kind === 'server';
@@ -667,6 +671,16 @@ export function InspectorPanel({
 
               {swDev && swCfg && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div className="muted">
+                    Access = single VLAN for PCs/servers; Trunk (802.1Q) = tagged VLANs between switches or routers.
+                  </div>
+                  <details className="help-details">
+                    <summary>Example</summary>
+                    <div className="muted">
+                      Set host port <code>p1</code> to Access VLAN <code>10</code>, and uplink <code>p3</code> to
+                      Trunk allowing <code>10,20</code>.
+                    </div>
+                  </details>
                   <div className="row">
                     <select
                       aria-label={`${iface.name} switchport mode`}
@@ -871,6 +885,16 @@ export function InspectorPanel({
       {ipDev && !isRouter && (
         <div className="card">
           <strong>Gateway &amp; DNS client</strong>
+          <div className="muted">
+            Default gateway is the local router or L3 SVI IPv4 used to reach other subnets; DNS resolves hostnames to IPv4.
+          </div>
+          <details className="help-details">
+            <summary>Example</summary>
+            <div className="muted">
+              For a PC on <code>192.168.10.10/24</code>, set Default gateway to <code>192.168.10.1</code> and
+              DNS Server to <code>192.168.10.50</code>.
+            </div>
+          </details>
           <div className="row">
             <input
               type="text"
@@ -1149,6 +1173,15 @@ export function InspectorPanel({
                 {ipDev.dhcpServer?.enabled ? 'Enabled' : 'Disabled'}
               </button>
             </div>
+            <div className="muted">
+              Leases unused IPv4 addresses, subnet mask, gateway, and DNS automatically when a PC runs DHCP renew.
+            </div>
+            <details className="help-details">
+              <summary>Example</summary>
+              <div className="muted">
+                Start <code>192.168.10.50</code>, End <code>192.168.10.60</code>, Router <code>192.168.10.1</code>.
+              </div>
+            </details>
             <div className="row">
               <input
                 type="text"
@@ -1218,6 +1251,15 @@ export function InspectorPanel({
                 {ipDev.dnsServer?.enabled ? 'Enabled' : 'Disabled'}
               </button>
             </div>
+            <div className="muted">
+              Translates friendly hostnames into IPv4 addresses for client <code>nslookup</code> and <code>curl</code>.
+            </div>
+            <details className="help-details">
+              <summary>Example</summary>
+              <div className="muted">
+                Add A record <code>web.konek.local</code> → <code>192.168.10.50</code>.
+              </div>
+            </details>
             <div className="row">
               <input
                 type="text"
@@ -1271,6 +1313,15 @@ export function InspectorPanel({
                 {ipDev.httpServer?.enabled ? 'Enabled' : 'Disabled'}
               </button>
             </div>
+            <div className="muted">
+              Serves an HTTP response body over TCP so hosts can test reachability with <code>curl</code>.
+            </div>
+            <details className="help-details">
+              <summary>Example</summary>
+              <div className="muted">
+                Enable on TCP port <code>80</code>, then run <code>curl http://192.168.10.50/</code> on a PC.
+              </div>
+            </details>
             <div className="row">
               <input
                 type="text"
@@ -1731,6 +1782,191 @@ export function InspectorPanel({
               </>
             );
           })()}
+        </div>
+      )}
+
+      {l3Dev && (
+        <div className="card">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong>Layer 3 Routing &amp; SVIs</strong>
+            <button
+              type="button"
+              className={confirmBtnClass('l3-routing', l3Dev.ipRoutingEnabled ? 'active' : '')}
+              onClick={() => {
+                l3Dev.ipRoutingEnabled = !l3Dev.ipRoutingEnabled;
+                flashConfirm(
+                  'l3-routing',
+                  `${device.name} IP routing ${l3Dev.ipRoutingEnabled ? 'enabled' : 'disabled'}`,
+                );
+                onStateChanged();
+              }}
+            >
+              {l3Dev.ipRoutingEnabled ? 'IP Routing: ON' : 'IP Routing: OFF'}
+            </button>
+          </div>
+          <div className="muted">
+            Switch Virtual Interfaces (SVIs) act as the default gateway IPv4 for each VLAN when IP routing is ON.
+          </div>
+          <details className="help-details">
+            <summary>Example</summary>
+            <div className="muted">
+              Set VLAN <code>10</code> SVI = <code>192.168.10.1/24</code> and VLAN <code>20</code> SVI ={' '}
+              <code>192.168.20.1/24</code>, then enable IP Routing so VLAN 10 and 20 route directly.
+            </div>
+          </details>
+          <div className="row">
+            <input
+              type="text"
+              style={{ width: 78 }}
+              value={sviVlanDraft}
+              onChange={(e) => setSviVlanDraft(e.target.value)}
+              placeholder="VLAN (10)"
+              aria-label="SVI VLAN ID"
+            />
+            <input
+              type="text"
+              value={sviIpDraft}
+              onChange={(e) => setSviIpDraft(e.target.value)}
+              placeholder="SVI IPv4 CIDR (192.168.10.1/24)"
+              aria-label="SVI IPv4 CIDR"
+            />
+            <button
+              type="button"
+              className={confirmBtnClass('l3-svi-set')}
+              onClick={() => {
+                setErr(null);
+                const vid = Number(sviVlanDraft.trim());
+                if (!isValidVlanId(vid)) {
+                  setErr('VLAN ID must be an integer between 1 and 4094.');
+                  return;
+                }
+                const cidr = parseCidr(sviIpDraft.trim());
+                if (!cidr || !isValidHostAddress(cidr.addr, cidr.prefix)) {
+                  setErr('Enter a valid host IPv4/prefix for the SVI (e.g. 192.168.10.1/24).');
+                  return;
+                }
+                const res = l3Dev.setSvi(vid, cidr, true);
+                if (res) {
+                  setErr(res);
+                  return;
+                }
+                setSviIpDraft('');
+                flashConfirm('l3-svi-set', `Vlan${vid} = ${cidrToString(cidr.addr, cidr.prefix)}`);
+                onStateChanged();
+              }}
+            >
+              {confirmLabel('l3-svi-set', 'Set SVI')}
+            </button>
+          </div>
+          {l3Dev.svis.size === 0 ? (
+            <span className="muted">No SVIs configured yet.</span>
+          ) : (
+            [...l3Dev.svis.values()]
+              .sort((a, b) => a.vlanId - b.vlanId)
+              .map((svi) => (
+                <div key={svi.vlanId} className="row" style={{ justifyContent: 'space-between' }}>
+                  <span className="mono">
+                    Vlan{svi.vlanId}: {svi.ip ? cidrToString(svi.ip.addr, svi.ip.prefix) : 'unassigned'} ·{' '}
+                    {l3Dev.isSviOperational(svi.vlanId)
+                      ? 'up/up'
+                      : svi.up
+                        ? 'up/down'
+                        : 'admin down'}
+                  </span>
+                  <div className="row">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        l3Dev.setSviUp(svi.vlanId, !svi.up);
+                        flashConfirm(
+                          `l3-svi-up:${svi.vlanId}`,
+                          `Vlan${svi.vlanId} ${!svi.up ? 'up' : 'shutdown'}`,
+                        );
+                        onStateChanged();
+                      }}
+                    >
+                      {svi.up ? 'Shut' : 'No shut'}
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => {
+                        l3Dev.deleteSvi(svi.vlanId);
+                        flashConfirm(`l3-svi-del:${svi.vlanId}`, `Deleted Vlan${svi.vlanId}`);
+                        onStateChanged();
+                      }}
+                    >
+                      Del
+                    </button>
+                  </div>
+                </div>
+              ))
+          )}
+          <div className="row">
+            <input
+              type="text"
+              value={rtNet}
+              onChange={(e) => setRtNet(e.target.value)}
+              placeholder="Static route CIDR (10.0.2.0/24)"
+              aria-label="L3 Switch static route destination CIDR"
+            />
+            <input
+              type="text"
+              value={rtVia}
+              onChange={(e) => setRtVia(e.target.value)}
+              placeholder="Next-hop IPv4"
+              aria-label="L3 Switch static route next-hop"
+            />
+            <button
+              type="button"
+              className={confirmBtnClass('l3-rt-add')}
+              onClick={() => {
+                setErr(null);
+                const parsedNet = parseCidr(rtNet.trim());
+                const via = parseIp(rtVia.trim());
+                if (!parsedNet || via === null) {
+                  setErr('Enter valid destination CIDR and next-hop IPv4.');
+                  return;
+                }
+                l3Dev.addStaticRoute(
+                  networkOf(parsedNet.addr, parsedNet.prefix),
+                  parsedNet.prefix,
+                  via,
+                );
+                setRtNet('');
+                setRtVia('');
+                flashConfirm(
+                  'l3-rt-add',
+                  `Added static route ${cidrToString(networkOf(parsedNet.addr, parsedNet.prefix), parsedNet.prefix)}`,
+                );
+                onStateChanged();
+              }}
+            >
+              {confirmLabel('l3-rt-add', 'Add route')}
+            </button>
+          </div>
+          {l3Dev.staticRoutes.map((r) => (
+            <div
+              key={`${r.dest}/${r.prefix}`}
+              className="row"
+              style={{ justifyContent: 'space-between' }}
+            >
+              <span className="mono">
+                S {cidrToString(r.dest, r.prefix)} via {ipToString(r.via)}
+              </span>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  l3Dev.delStaticRoute(r.dest, r.prefix);
+                  flashConfirm('l3-rt-del', 'Removed static route');
+                  onStateChanged();
+                }}
+              >
+                Del
+              </button>
+            </div>
+          ))}
         </div>
       )}
 

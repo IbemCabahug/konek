@@ -6,10 +6,10 @@ import {
   generateRandomOutage,
   type AppMode,
   type CustomLabFile,
+  type LabDefinition,
   type LabProgressRecord,
 } from '../labs';
 import {
-  customLabToDefinition,
   deleteCustomLab,
   deleteProject,
   importProjectJson,
@@ -19,7 +19,9 @@ import {
   parseCustomLabJson,
   putCustomLab,
   putProject,
+  resolveStoredProject,
   saveLabProgress,
+  type ResolvedStoredProject,
   type StoredProject,
 } from '../storage';
 import { HomeView, type TrackFilter } from './HomeView';
@@ -31,6 +33,9 @@ export function App() {
   const [progress, setProgress] = useState<Record<string, LabProgressRecord>>({});
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [session, setSession] = useState<WorkspaceSession | null>(null);
+  const [missingExercise, setMissingExercise] = useState<
+    Extract<ResolvedStoredProject, { status: 'missing-exercise' }> | null
+  >(null);
   const homeScrollTopRef = useRef(0);
   const [homeTrackFilter, setHomeTrackFilter] = useState<TrackFilter>('all');
 
@@ -119,20 +124,18 @@ export function App() {
 
   const openStoredProject = (proj: StoredProject) => {
     try {
-      const restored = importProjectJson(JSON.stringify(proj.save));
-      const customMatch = proj.labId ? customLabs.find((c) => c.id === proj.labId) : undefined;
-      const lab = proj.labId
-        ? customMatch
-          ? customLabToDefinition(customMatch)
-          : buildLabNetwork(proj.labId).lab
-        : null;
+      const resolved = resolveStoredProject(proj, customLabs);
+      if (resolved.status === 'missing-exercise') {
+        setMissingExercise(resolved);
+        return;
+      }
       setSession({
         projectId: proj.id,
         name: proj.name,
-        mode: proj.mode,
-        lab,
-        network: restored.network,
-        positions: restored.positions,
+        mode: resolved.lab ? resolved.lab.mode : proj.mode === 'sandbox' ? 'sandbox' : 'sandbox',
+        lab: resolved.lab,
+        network: resolved.network,
+        positions: resolved.positions,
       });
     } catch (err) {
       setStorageNotice(err instanceof Error ? err.message : 'Saved project could not be restored');
@@ -145,12 +148,14 @@ export function App() {
     mode: AppMode,
     labId: string | undefined,
     save: SaveFile,
+    exercise?: LabDefinition,
   ) => {
     await putProject({
       id: projectId,
       name,
       mode,
       labId,
+      ...(exercise ? { exercise } : {}),
       updatedAt: Date.now(),
       save,
     });
@@ -246,6 +251,41 @@ export function App() {
           }
         }}
       />
+      {missingExercise && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Missing saved exercise"
+        >
+          <div className="modal-box">
+            <strong>Exercise definition missing for “{missingExercise.project.name}”</strong>
+            <p className="muted" style={{ margin: 0 }}>
+              {missingExercise.reason}
+            </p>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button onClick={() => setMissingExercise(null)}>Cancel</button>
+              <button
+                className="primary"
+                onClick={() => {
+                  const m = missingExercise;
+                  setMissingExercise(null);
+                  setSession({
+                    projectId: m.project.id,
+                    name: m.project.name,
+                    mode: 'sandbox',
+                    lab: null,
+                    network: m.network,
+                    positions: m.positions,
+                  });
+                }}
+              >
+                Open in Sandbox
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -155,6 +155,21 @@ function validateLabCheck(raw: unknown): raw is LabCheck {
           (typeof c.maxMacs === 'number' && Number.isInteger(c.maxMacs) && c.maxMacs >= 1 && c.maxMacs <= 16)) &&
         (c.violation === undefined || c.violation === 'restrict' || c.violation === 'shutdown')
       );
+    case 'l3RoutingEnabled':
+      return isNonEmptyString(c.device, 40);
+    case 'sviIPv4':
+      return (
+        isNonEmptyString(c.device, 40) &&
+        typeof c.vlanId === 'number' &&
+        Number.isInteger(c.vlanId) &&
+        c.vlanId >= 1 &&
+        c.vlanId <= 4094 &&
+        isNonEmptyString(c.address, 32) &&
+        typeof c.prefix === 'number' &&
+        Number.isInteger(c.prefix) &&
+        c.prefix >= 0 &&
+        c.prefix <= 32
+      );
     default:
       return false;
   }

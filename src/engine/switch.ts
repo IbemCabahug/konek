@@ -89,7 +89,7 @@ function portNumberOf(portName: string, fallbackIdx: number): number {
 
 // L2 learning switch with IEEE 802.1Q access/trunk VLANs, single-tree STP, and MAC aging.
 export class SwitchDevice extends Device {
-  readonly kind: 'switch' | 'ap';
+  readonly kind: 'switch' | 'l3switch' | 'ap';
   macAgingMs = 300_000;
   // MAC table keys are "vlan|mac" so identical MACs stay separated per VLAN.
   macTable = new Map<string, { iface: NetInterface; learnedAt: number }>();
@@ -111,7 +111,13 @@ export class SwitchDevice extends Device {
   private helloTimer: ScheduledEvent | null = null;
   private burstTimer: ScheduledEvent | null = null;
 
-  constructor(network: Network, id: string, name: string, kind: 'switch' | 'ap' = 'switch', ports = 8) {
+  constructor(
+    network: Network,
+    id: string,
+    name: string,
+    kind: 'switch' | 'l3switch' | 'ap' = 'switch',
+    ports = 8,
+  ) {
     super(network, id, name);
     this.kind = kind;
     if (ports > 0) this.addInterfaces('p', ports, 1);
@@ -771,6 +777,10 @@ export class SwitchDevice extends Device {
       reason: `learned ${frame.srcMac} on ${iface.name} (VLAN ${vlan})`,
     });
 
+    if (this.onSwitchFrame(iface, vlan, frame)) {
+      return;
+    }
+
     if (frame.dstMac === BROADCAST_MAC) {
       this.flood(vlan, iface, frame, 'broadcast frame');
       return;
@@ -812,7 +822,11 @@ export class SwitchDevice extends Device {
     this.flood(vlan, iface, frame, 'unknown unicast');
   }
 
-  private sendOnPort(outIface: NetInterface, vlan: number, frame: EthernetFrame): void {
+  protected onSwitchFrame(_iface: NetInterface, _vlan: number, _frame: EthernetFrame): boolean {
+    return false;
+  }
+
+  protected sendOnPort(outIface: NetInterface, vlan: number, frame: EthernetFrame): void {
     const outCfg = this.getPortConfig(outIface.name);
     if (outCfg.mode === 'access') {
       outIface.send({
@@ -829,7 +843,7 @@ export class SwitchDevice extends Device {
     outIface.send(outFrame);
   }
 
-  private flood(vlan: number, except: NetInterface, frame: EthernetFrame, reason: string): void {
+  protected flood(vlan: number, except: NetInterface, frame: EthernetFrame, reason: string): void {
     const targets: string[] = [];
     let anyWifi = this instanceof ApDevice && except.medium === 'wifi';
     for (const p of this.interfaces) {

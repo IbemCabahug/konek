@@ -9,6 +9,7 @@ import {
 } from '@xyflow/react';
 import {
   ApDevice,
+  L3SwitchDevice,
   Network,
   SwitchDevice,
   createDevice,
@@ -41,7 +42,7 @@ import {
   parseCustomLabJson,
   readJsonFile,
 } from '../storage';
-import { WbDeviceNode, type WbNode } from './DeviceNode';
+import { DeviceGlyph, WbDeviceNode, type WbNode } from './DeviceNode';
 import { PacketEdge, type ActiveEdgePulse, type WbEdge } from './PacketEdge';
 import { WirePlaybackQueue } from './wirePlayback';
 import { InspectorPanel } from './InspectorPanel';
@@ -49,6 +50,50 @@ import { TerminalPanel } from './TerminalPanel';
 import { PacketPanel } from './PacketPanel';
 import { LabOverlay } from './LabOverlay';
 import { LabBuilderModal } from './LabBuilderModal';
+import { networkConfigFingerprint } from './labState';
+import { selectDefaultPortPair, validatePortPair } from './portPicker';
+
+const ADD_DEVICE_CHOICES: Array<{
+  kind: DeviceKind;
+  label: string;
+  description: string;
+}> = [
+  {
+    kind: 'host',
+    label: 'PC / Host',
+    description: 'End-user workstation with IPv4/IPv6, DHCP client, Wi-Fi, ping & curl.',
+  },
+  {
+    kind: 'switch',
+    label: 'L2 Switch',
+    description: 'Forwards Ethernet frames within VLANs with 802.1Q trunks, STP & port security.',
+  },
+  {
+    kind: 'l3switch',
+    label: 'L3 Switch',
+    description: 'Multilayer switch supporting SVI gateways (Vlan<id>) and inter-VLAN routing.',
+  },
+  {
+    kind: 'router',
+    label: 'Router',
+    description: 'Connects different IP subnets using static routes, RIPv2, OSPF & NAT.',
+  },
+  {
+    kind: 'firewall',
+    label: 'Firewall',
+    description: 'Filters transit IPv4/TCP/UDP/ICMP traffic with permit/deny ACL rules.',
+  },
+  {
+    kind: 'server',
+    label: 'Server',
+    description: 'Provides DHCP IP pools, DNS A records, and HTTP web content.',
+  },
+  {
+    kind: 'ap',
+    label: 'Wi-Fi AP',
+    description: 'Connects 802.11 Open or WPA2 wireless clients onto wired Ethernet.',
+  },
+];
 
 const nodeTypes = { wb: WbDeviceNode };
 const edgeTypes = { packet: PacketEdge };
@@ -68,6 +113,13 @@ function triggerHaptic(pattern: number | number[]): void {
 
 function formatDevicePrimaryLabel(d: Device): string {
   if (d instanceof ApDevice) return `Wi-Fi: ${d.ssid}`;
+  if (d instanceof L3SwitchDevice) {
+    const svi = [...d.svis.values()].find((s) => s.ip);
+    if (svi?.ip) {
+      return `SVI ${(svi.ip.addr >>> 24) & 255}.${(svi.ip.addr >>> 16) & 255}.${(svi.ip.addr >>> 8) & 255}.${svi.ip.addr & 255}/${svi.ip.prefix}`;
+    }
+    return d.ipRoutingEnabled ? 'L3 Routing ON' : 'L3 Switch (SVI)';
+  }
   const firstIp = d.interfaces.find((i) => i.ip);
   if (firstIp?.ip) {
     return `${(firstIp.ip.addr >>> 24) & 255}.${(firstIp.ip.addr >>> 16) & 255}.${(firstIp.ip.addr >>> 8) & 255}.${firstIp.ip.addr & 255}/${firstIp.ip.prefix}`;
@@ -95,6 +147,7 @@ interface WorkspaceViewProps {
     mode: AppMode,
     labId: string | undefined,
     save: SaveFile,
+    exercise?: LabDefinition,
   ) => Promise<void>;
   onSaveCustomLab: (file: CustomLabFile) => Promise<void>;
   onLabPassed: (labId: string, passed: number, total: number) => Promise<void>;
@@ -234,6 +287,7 @@ function WorkspaceInner({
     bId: string;
     aPort: string;
     bPort: string;
+    error?: string | null;
   } | null>(null);
 
   const [tab, setTab] = useState<'config' | 'cli' | 'packets' | 'lab'>(
@@ -259,6 +313,8 @@ function WorkspaceInner({
   const [wireToast, setWireToast] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; error?: boolean; ok?: boolean } | null>(null);
   const [labReport, setLabReport] = useState<LabGradeReport | null>(null);
+  const [reportStale, setReportStale] = useState(false);
+  const checkedFingerprintRef = useRef<string | null>(null);
 
   const [cliTranscripts, setCliTranscripts] = useState<Record<string, string>>({});
   const [cliHistories, setCliHistories] = useState<Record<string, string[]>>({});
@@ -284,6 +340,27 @@ function WorkspaceInner({
   sendFromRef.current = sendFrom;
   dropDeviceRef.current = dropDeviceId;
   const wsFileInputRef = useRef<HTMLInputElement>(null);
+  const addDeviceReturnRef = useRef<HTMLElement | null>(null);
+
+  const closeDeviceModal = useCallback(() => {
+    setDeviceMenuOpen(false);
+    const trigger = addDeviceReturnRef.current;
+    if (trigger && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => trigger.focus());
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!deviceMenuOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeDeviceModal();
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [deviceMenuOpen, closeDeviceModal]);
 
   const historyRef = useRef<{ stack: SaveFile[]; index: number }>({
     stack: [serializeNetwork(initial.network, initial.positions)],
@@ -474,6 +551,9 @@ function WorkspaceInner({
       setEdges(projectEdges(restored.network, null));
       setClock(restored.network.now);
       setTraces([...restored.network.traceLog]);
+      if (checkedFingerprintRef.current !== null) {
+        setReportStale(networkConfigFingerprint(restored.network) !== checkedFingerprintRef.current);
+      }
       setPulse((n) => n + 1);
       setBanner({ text: delta < 0 ? 'Undid last change' : 'Redid change' });
     },
@@ -513,6 +593,9 @@ function WorkspaceInner({
       setEdges(projectEdges(net, selEdge, activePulsesRef.current, hop, portLabels));
       setClock(net.now);
       setTraces([...net.traceLog]);
+      if (checkedFingerprintRef.current !== null) {
+        setReportStale(networkConfigFingerprint(net) !== checkedFingerprintRef.current);
+      }
       setPulse((n) => n + 1);
     },
     [connectFrom, selectedEdgeId],
@@ -565,7 +648,7 @@ function WorkspaceInner({
     const count = net.devices.size;
     posRef.current[d.id] = { x: 40 + ((count * 40) % 220), y: 50 + ((count * 35) % 160) };
     setSelectedId(d.id);
-    setDeviceMenuOpen(false);
+    closeDeviceModal();
     setBanner({ text: `Added ${d.name} (${kind})` });
     syncAll();
     recordHistorySnapshot();
@@ -575,18 +658,8 @@ function WorkspaceInner({
     const devA = netRef.current.devices.get(aId);
     const devB = netRef.current.devices.get(bId);
     if (!devA || !devB) return;
-    const preferWifi =
-      (devA instanceof ApDevice && devB.interfaces.some((i) => i.medium === 'wifi' && !i.link)) ||
-      (devB instanceof ApDevice && devA.interfaces.some((i) => i.medium === 'wifi' && !i.link));
-    const freeA =
-      (preferWifi ? devA.freeInterface('wifi') : devA.freeInterface())?.name ??
-      devA.interfaces[0]?.name ??
-      '';
-    const freeB =
-      (preferWifi ? devB.freeInterface('wifi') : devB.freeInterface())?.name ??
-      devB.interfaces[0]?.name ??
-      '';
-    setPortPicker({ aId: devA.id, bId: devB.id, aPort: freeA, bPort: freeB });
+    const pair = selectDefaultPortPair(devA, devB);
+    setPortPicker({ aId: devA.id, bId: devB.id, aPort: pair.aPort, bPort: pair.bPort, error: null });
   };
 
   const launchSimplePdu = (srcId: string, dstId: string) => {
@@ -676,6 +749,14 @@ function WorkspaceInner({
 
   const confirmPortConnect = () => {
     if (!portPicker) return;
+    const devA = netRef.current.devices.get(portPicker.aId);
+    const devB = netRef.current.devices.get(portPicker.bId);
+    if (!devA || !devB) return;
+    const check = validatePortPair(devA, devB, portPicker.aPort, portPicker.bPort);
+    if (!check.ok) {
+      setPortPicker((p) => (p ? { ...p, error: check.error ?? 'Incompatible port selection.' } : null));
+      return;
+    }
     try {
       const link = netRef.current.connect(portPicker.aId, portPicker.bId, {
         aIface: portPicker.aPort,
@@ -691,18 +772,18 @@ function WorkspaceInner({
       syncAll(null, null);
       recordHistorySnapshot();
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : String(err), error: true });
-      setPortPicker(null);
-      setConnectMode(false);
-      setConnectFrom(null);
-      syncAll(null, null);
+      const msg = err instanceof Error ? err.message : String(err);
+      setPortPicker((p) => (p ? { ...p, error: msg } : null));
+      setBanner({ text: msg, error: true });
     }
   };
 
   const handleSave = async () => {
     try {
       const save = serializeNetwork(netRef.current, posRef.current);
-      await onSaveProject(projectId, projectName, initial.mode, lab?.id, save);
+      const effectiveMode: AppMode = lab ? lab.mode : 'sandbox';
+      const exercise = lab && lab.base === 'CUSTOM' ? lab : undefined;
+      await onSaveProject(projectId, projectName, effectiveMode, lab?.id, save, exercise);
       setBanner({ text: `Saved "${projectName}" offline` });
     } catch (err) {
       setBanner({ text: err instanceof Error ? err.message : String(err), error: true });
@@ -712,6 +793,8 @@ function WorkspaceInner({
   const handleCheckLab = async () => {
     if (!lab) return;
     const report = gradeLab(netRef.current, lab);
+    checkedFingerprintRef.current = networkConfigFingerprint(netRef.current);
+    setReportStale(false);
     setLabReport(report);
     if (report.allPassed) {
       triggerHaptic([25, 40, 25, 40, 40]);
@@ -736,6 +819,8 @@ function WorkspaceInner({
     sessionsRef.current.clear();
     setCliTranscripts({});
     setLab(rebuilt.lab);
+    checkedFingerprintRef.current = null;
+    setReportStale(false);
     setLabReport(null);
     setSendMode(false);
     setSendFrom(null);
@@ -795,12 +880,15 @@ function WorkspaceInner({
           <button onClick={() => setMoreOpen(true)}>More</button>
         </header>
         <div className="ws-tools">
-          <button onClick={() => addDevice('host')}>+ PC</button>
-          <button onClick={() => addDevice('switch')}>+ Switch</button>
-          <button onClick={() => addDevice('router')}>+ Router</button>
-          <button onClick={() => addDevice('firewall')}>+ Firewall</button>
-          <button onClick={() => addDevice('server')}>+ Server</button>
-          <button onClick={() => addDevice('ap')}>+ AP</button>
+          <button
+            className={deviceMenuOpen ? 'active' : ''}
+            onClick={(e) => {
+              addDeviceReturnRef.current = e.currentTarget;
+              setDeviceMenuOpen(true);
+            }}
+          >
+            + Add device
+          </button>
           <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
             {connectMode ? 'Cancel link' : 'Connect'}
           </button>
@@ -852,14 +940,15 @@ function WorkspaceInner({
         <span className="ws-title" title={projectName}>
           {projectName}
         </span>
-        <div className="device-menu-wrap">
-          <button
-            className={deviceMenuOpen ? 'active' : ''}
-            onClick={() => setDeviceMenuOpen((v) => !v)}
-          >
-            + Device ▾
-          </button>
-        </div>
+        <button
+          className={deviceMenuOpen ? 'active' : ''}
+          onClick={(e) => {
+            addDeviceReturnRef.current = e.currentTarget;
+            setDeviceMenuOpen(true);
+          }}
+        >
+          + Add device
+        </button>
         <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
           {connectMode ? 'Cancel' : 'Connect'}
         </button>
@@ -909,13 +998,39 @@ function WorkspaceInner({
       </div>
 
       {deviceMenuOpen && (
-        <div className="device-popover">
-          <button onClick={() => addDevice('host')}>+ PC</button>
-          <button onClick={() => addDevice('switch')}>+ Switch</button>
-          <button onClick={() => addDevice('router')}>+ Router</button>
-          <button onClick={() => addDevice('firewall')}>+ Firewall</button>
-          <button onClick={() => addDevice('server')}>+ Server</button>
-          <button onClick={() => addDevice('ap')}>+ AP</button>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add device"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeDeviceModal();
+          }}
+        >
+          <div className="modal-box">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <strong>Add device</strong>
+              <button type="button" onClick={closeDeviceModal} aria-label="Close Add device modal">
+                Close
+              </button>
+            </div>
+            <div className="device-picker-grid">
+              {ADD_DEVICE_CHOICES.map((choice) => (
+                <button
+                  key={choice.kind}
+                  type="button"
+                  className="device-picker-option"
+                  onClick={() => addDevice(choice.kind)}
+                >
+                  <DeviceGlyph kind={choice.kind} size={28} />
+                  <div className="device-picker-copy">
+                    <strong>{choice.label}</strong>
+                    <span className="muted">{choice.description}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
@@ -1047,6 +1162,7 @@ function WorkspaceInner({
               <LabOverlay
                 lab={lab}
                 report={labReport}
+                stale={reportStale}
                 onCheck={handleCheckLab}
                 onReset={handleResetLab}
               />
@@ -1165,8 +1281,15 @@ function WorkspaceInner({
               const devA = netRef.current.devices.get(portPicker.aId);
               const devB = netRef.current.devices.get(portPicker.bId);
               if (!devA || !devB) return null;
+              const check = validatePortPair(devA, devB, portPicker.aPort, portPicker.bPort);
+              const inlineErr = portPicker.error ?? (check.ok ? null : check.error ?? null);
               return (
                 <>
+                  {inlineErr && (
+                    <div className="status-banner error" role="alert">
+                      {inlineErr}
+                    </div>
+                  )}
                   <label>
                     <div className="muted" style={{ marginBottom: 4 }}>
                       {devA.name} port
@@ -1175,7 +1298,7 @@ function WorkspaceInner({
                       style={{ width: '100%' }}
                       value={portPicker.aPort}
                       onChange={(e) =>
-                        setPortPicker((p) => (p ? { ...p, aPort: e.target.value } : null))
+                        setPortPicker((p) => (p ? { ...p, aPort: e.target.value, error: null } : null))
                       }
                     >
                       {devA.interfaces
@@ -1195,7 +1318,7 @@ function WorkspaceInner({
                       style={{ width: '100%' }}
                       value={portPicker.bPort}
                       onChange={(e) =>
-                        setPortPicker((p) => (p ? { ...p, bPort: e.target.value } : null))
+                        setPortPicker((p) => (p ? { ...p, bPort: e.target.value, error: null } : null))
                       }
                     >
                       {devB.interfaces
@@ -1207,24 +1330,28 @@ function WorkspaceInner({
                         ))}
                     </select>
                   </label>
+                  <div className="row">
+                    <button
+                      className="primary"
+                      disabled={!check.ok}
+                      onClick={confirmPortConnect}
+                    >
+                      Link ports
+                    </button>
+                    <button
+                      onClick={() => {
+                        setPortPicker(null);
+                        setConnectFrom(null);
+                        setConnectMode(false);
+                        syncAll(null, null);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </>
               );
             })()}
-            <div className="row">
-              <button className="primary" onClick={confirmPortConnect}>
-                Link ports
-              </button>
-              <button
-                onClick={() => {
-                  setPortPicker(null);
-                  setConnectFrom(null);
-                  setConnectMode(false);
-                  syncAll(null, null);
-                }}
-              >
-                Cancel
-              </button>
-            </div>
           </div>
         </div>
       )}
@@ -1456,6 +1583,8 @@ function WorkspaceInner({
                       sessionsRef.current.clear();
                       setCliTranscripts({});
                       setLab(imported.lab);
+                      checkedFingerprintRef.current = null;
+                      setReportStale(false);
                       setLabReport(null);
                       setSendMode(false);
                       setSendFrom(null);
@@ -1479,6 +1608,8 @@ function WorkspaceInner({
                     sessionsRef.current.clear();
                     setCliTranscripts({});
                     setLab(null);
+                    checkedFingerprintRef.current = null;
+                    setReportStale(false);
                     setLabReport(null);
                     setSendMode(false);
                     setSendFrom(null);

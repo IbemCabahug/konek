@@ -19,6 +19,7 @@ export interface WireTransfer {
 const NAME_PREFIX: Record<DeviceKind, string> = {
   host: 'pc',
   switch: 'sw',
+  l3switch: 'l3sw',
   router: 'r',
   firewall: 'fw',
   server: 'srv',

@@ -26,7 +26,7 @@ describe('Cisco-Style Beginner-to-Mastery Curriculum Expansion (M0 & M7)', () =>
     expect(COURSE_MODULES[0].id).toBe('MOD-0');
     expect(COURSE_MODULES[7].id).toBe('MOD-7');
     expect(COURSE_MODULES[8].lessons[0].labId).toBe('L23');
-    expect(ALL_LABS.length).toBe(27);
+    expect(ALL_LABS.length).toBe(28);
     expect(BEGINNER_LABS.map((l) => l.id)).toEqual(['B01', 'B02', 'B03', 'B04']);
     expect(CAPSTONE_LABS.map((l) => l.id)).toEqual(['L21', 'L22']);
 
