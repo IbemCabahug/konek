@@ -53,6 +53,18 @@ const nodeTypes = { wb: WbDeviceNode };
 const edgeTypes = { packet: PacketEdge };
 const MAX_HISTORY = 30;
 
+function triggerHaptic(pattern: number | number[]): void {
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // ignore environments rejecting vibrate
+  }
+}
+
 function formatDevicePrimaryLabel(d: Device): string {
   if (d instanceof ApDevice) return `Wi-Fi: ${d.ssid}`;
   const firstIp = d.interfaces.find((i) => i.ip);
@@ -124,10 +136,12 @@ function projectEdges(
   selectedEdgeId: string | null,
   pulses?: Map<string, ActiveEdgePulse>,
   hopTrace?: TraceEvent | null,
+  showPortLabels = false,
 ): WbEdge[] {
   return [...net.links.values()].map((l) => {
     const up = l.a.up && l.b.up;
     const isSel = l.id === selectedEdgeId;
+    const showPorts = isSel || showPortLabels;
     const activePulse = pulses?.get(l.id) ?? null;
     const hopHighlighted = Boolean(
       hopTrace?.iface &&
@@ -150,7 +164,7 @@ function projectEdges(
         type: 'packet',
         source: l.a.device.id,
         target: l.b.device.id,
-        label: isSel ? `${baseLabel} (${l.a.name} ↔ ${l.b.name})` : baseLabel,
+        label: showPorts ? `${baseLabel} (${l.a.name} ↔ ${l.b.name})` : baseLabel,
         data: { activePulse, hopHighlighted },
         style: {
           stroke: isSel ? '#2563eb' : ok ? '#0284c7' : '#b91c1c',
@@ -175,10 +189,10 @@ function projectEdges(
       source: l.a.device.id,
       target: l.b.device.id,
       label: blocked
-        ? isSel
+        ? showPorts
           ? `BLK · ${l.a.name} ↔ ${l.b.name}`
           : 'BLK'
-        : isSel
+        : showPorts
           ? `${l.a.name} ↔ ${l.b.name}`
           : undefined,
       data: { activePulse, hopHighlighted },
@@ -237,6 +251,7 @@ function WorkspaceInner({
 
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [showPortLabels, setShowPortLabels] = useState(false);
   const [clock, setClock] = useState(0);
   const [traces, setTraces] = useState<TraceEvent[]>([]);
   const [selectedTrace, setSelectedTrace] = useState<TraceEvent | null>(null);
@@ -257,10 +272,12 @@ function WorkspaceInner({
   const activePduCancelRef = useRef<(() => void) | null>(null);
   const hopTraceRef = useRef<TraceEvent | null>(null);
   const speedRef = useRef(speed);
+  const showPortLabelsRef = useRef(showPortLabels);
   const selectedEdgeRef = useRef(selectedEdgeId);
   const sendFromRef = useRef(sendFrom);
   const dropDeviceRef = useRef(dropDeviceId);
   speedRef.current = speed;
+  showPortLabelsRef.current = showPortLabels;
   selectedEdgeRef.current = selectedEdgeId;
   sendFromRef.current = sendFrom;
   dropDeviceRef.current = dropDeviceId;
@@ -352,7 +369,13 @@ function WorkspaceInner({
     }
 
     setEdges(
-      projectEdges(net, selectedEdgeRef.current, activePulsesRef.current, hopTraceRef.current),
+      projectEdges(
+        net,
+        selectedEdgeRef.current,
+        activePulsesRef.current,
+        hopTraceRef.current,
+        showPortLabelsRef.current,
+      ),
     );
 
     wireStepTimerRef.current = window.setTimeout(() => {
@@ -368,6 +391,7 @@ function WorkspaceInner({
           selectedEdgeRef.current,
           activePulsesRef.current,
           hopTraceRef.current,
+          showPortLabelsRef.current,
         ),
       );
       if (wireQueueRef.current.length > 0) {
@@ -494,10 +518,11 @@ function WorkspaceInner({
       hop: TraceEvent | null = hopTraceRef.current,
       pduFrom: string | null = sendFromRef.current,
       dropDev: string | null = dropDeviceRef.current,
+      portLabels: boolean = showPortLabelsRef.current,
     ) => {
       const net = netRef.current;
       setNodes(projectNodes(net, posRef.current, cf, hop?.deviceId ?? null, pduFrom, dropDev));
-      setEdges(projectEdges(net, selEdge, activePulsesRef.current, hop));
+      setEdges(projectEdges(net, selEdge, activePulsesRef.current, hop, portLabels));
       setClock(net.now);
       setTraces([...net.traceLog]);
       setPulse((n) => n + 1);
@@ -596,6 +621,7 @@ function WorkspaceInner({
 
     const handle = sendSimplePdu(net, srcId, dstId, (res) => {
       activePduCancelRef.current = null;
+      triggerHaptic(res.ok ? [20, 30, 20] : [45, 30, 45]);
       setBanner({ text: res.summary, ok: res.ok, error: !res.ok });
       if (!res.ok && res.dropDeviceId) {
         dropDeviceRef.current = res.dropDeviceId;
@@ -665,6 +691,7 @@ function WorkspaceInner({
         aIface: portPicker.aPort,
         bIface: portPicker.bPort,
       });
+      triggerHaptic(15);
       setBanner({
         text: `Linked ${link.a.device.name}:${link.a.name} ↔ ${link.b.device.name}:${link.b.name}`,
       });
@@ -697,6 +724,7 @@ function WorkspaceInner({
     const report = gradeLab(netRef.current, lab);
     setLabReport(report);
     if (report.allPassed) {
+      triggerHaptic([25, 40, 25, 40, 40]);
       await onLabPassed(lab.id, report.passedCount, report.totalCount);
       setBanner({ text: `${lab.id} passed (${report.passedCount}/${report.totalCount})` });
     } else {
@@ -920,6 +948,48 @@ function WorkspaceInner({
       <div className="ws-main">
         <div className="canvas-pane">
           {wireToast && <div className="packet-toast">{wireToast}</div>}
+          <div className="canvas-controls" role="toolbar" aria-label="Simulation controls">
+            <button
+              className={paused ? 'primary' : ''}
+              onClick={() => setPaused((p) => !p)}
+              aria-label="Play or pause simulation"
+            >
+              {paused ? '▶ Play' : '⏸ Pause'}
+            </button>
+            <button
+              onClick={() => {
+                netRef.current.scheduler.stepNext();
+                syncAll();
+              }}
+            >
+              Step
+            </button>
+            <button
+              onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1))}
+              aria-label="Toggle simulation speed"
+            >
+              {speed}×
+            </button>
+            <button
+              className={showPortLabels ? 'active' : ''}
+              onClick={() => {
+                const next = !showPortLabels;
+                showPortLabelsRef.current = next;
+                setShowPortLabels(next);
+                syncAll(
+                  connectFrom,
+                  selectedEdgeId,
+                  hopTraceRef.current,
+                  sendFromRef.current,
+                  dropDeviceRef.current,
+                  next,
+                );
+              }}
+              aria-label="Toggle interface port labels"
+            >
+              Ports
+            </button>
+          </div>
           <ReactFlow
             nodes={nodes}
             edges={edges}

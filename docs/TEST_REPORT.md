@@ -359,3 +359,26 @@
   - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.30 kB`), `dist/assets/index-CnCY7ZXy.css` (`30.59 kB` / `5.67 kB` gzip), `dist/assets/index-D4OMhN8g.js` (`666.04 kB` / `196.92 kB` gzip)
   - **Playwright (`390×844`):** Verified `0/26 completed`, Quick-Start card (`Start First Lab (B01)`), all `8` modules (`Module 0` through `Module 7`), `Read Lesson 0.1` (`Beginner` pill, `Real-world analogy`, `3` step-by-step items), Topo B `✉ Send` `H1` -> `H2` envelope `animateMotion dur="1170ms"` + `✓ Delivered: H1 → H2 (192.168.20.20, 1280ms)`, and `0` console errors / `0` warnings.
   - **Capacitor & Android APK:** `npx.cmd cap sync android` (`0.618s`), `.\gradlew.bat assembleDebug` **BUILD SUCCESSFUL in 2m 30s** — `app-debug.apk`: **`4,466,397` bytes** (`4.26 MB`); `AUTH_DEVICES=0` (ready for USB install).
+
+---
+
+## 19. v1.0 Pre-Release Bundle & Final Release Readiness Checklist (2026-12-02)
+
+- **Scope implemented:**
+  - **Cisco IOS Realism (`src/commands/ios-cli.ts`, `src/app/TerminalPanel.tsx`):** Added `show cdp neighbors` (Router/Switch/Firewall/AP/Host discovery table), `write memory` / `wr` / `copy run start`, `show startup-config`, and `reload` (restores dynamic tables + replays saved `startupConfig` cleanly), plus Tab autocomplete entries.
+  - **Stacked OSI / TCP-IP PDU Inspector (`src/app/PacketPanel.tsx`, `src/app/styles.css`):** Upgraded expanded trace rows into stacked Layer 4+ / Layer 3 / Layer 2 / Layer 1 OSI cards highlighting drops in red.
+  - **Floating Canvas Controls, `Ports` Toggle & Haptics (`src/app/WorkspaceView.tsx`, `src/app/styles.css`):** Added `.canvas-controls` bar (`▶ Play`/`⏸ Pause`, `Step`, `0.5×`/`1×`/`2×`, `Ports` label toggle) and `prefers-reduced-motion`-safe `navigator.vibrate` haptics on link attach, PDU delivery/drop, and lab pass.
+  - **Random Outage Challenge (`src/labs/outage.ts`, `src/labs/index.ts`, `src/app/App.tsx`):** Added 6 randomized real-fault scenarios (`OUTAGE-1`..`OUTAGE-6`: shutdown uplink, bad gateway, missing return route, bad WPA2 passphrase, firewall HTTP block, switch VLAN mismatch).
+  - **Offline Subnet Calculator & Drill + Mastery Ranks (`src/app/SubnetDrillModal.tsx`, `src/app/HomeView.tsx`):** Added IPv4 CIDR calculator (`/24`–`/30` presets) + multiple-choice practice drill, Mastery Rank pill (`Novice` -> `Network Architect`), and module completion badges.
+- **Final Release Readiness Checklist (Verified After Last Code Edit):**
+
+| Gate | Command / Check | Observed Result |
+|---|---|---|
+| TypeScript | `npm.cmd run typecheck` (`tsc --noEmit`) | **PASS** (exit `0`) |
+| Unit & Integration Tests | `npm.cmd test` (`vitest run`) | **PASS** (`19` files, `69` passed, `0` failed, `9.59s`) |
+| Golden Engine Fixtures | `npm.cmd run test:fixtures` | **PASS** (`29` passed, `0` failed, `438.88ms`) |
+| Production Bundle | `npm.cmd run build` | **PASS** (`dist/index.html` `1.30 kB`, CSS `31.51 kB`, JS `681.51 kB`) |
+| Dependency Security | `npm.cmd audit --omit=dev` | **PASS** (`0` vulnerabilities) |
+| Portrait Mobile QA | Playwright (`390×844`) | **PASS** (`Rank: Novice`, `0/26`, `Subnet Drill` `192.168.50.64/26`, `Random Outage`, `Ports` toggle `4` pills, `2×` toggle, `✉ Send` delivery, `.osi-stack` L1/L3/L4 layers, IOS `show cdp neighbors` & `write memory`) |
+| Landscape Mobile QA | Playwright (`844×390`) | **PASS** (`10` landscape bar buttons, `0` overlaps, `0` console errors / `0` warnings) |
+| Android Debug & Release APKs | `cap sync` (`0.32s`) + `assembleDebug assembleRelease` (`2m 57s`, `lintVitalRelease`) | **PASS** (`app-debug.apk`: `4,471,847` bytes / `4.26 MB`; `app-release-unsigned.apk`: `3,305,553` bytes / `3.15 MB`; `AUTH_DEVICES=0` at verification) |

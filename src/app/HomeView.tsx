@@ -14,6 +14,26 @@ import {
   type StoredProject,
 } from '../storage';
 import { KonekLogo } from './DeviceNode';
+import { SubnetDrillModal } from './SubnetDrillModal';
+
+const MODULE_BADGE_TITLES: Record<string, string> = {
+  'MOD-0': 'First Link',
+  'MOD-1': 'Static Router',
+  'MOD-2': 'VLAN Architect',
+  'MOD-3': 'Core Services',
+  'MOD-4': 'Routing & Wi-Fi Pro',
+  'MOD-5': 'Firewall Defender',
+  'MOD-6': 'Port Sec Specialist',
+  'MOD-7': 'Network Architect',
+};
+
+function rankForCompleted(count: number, total: number): string {
+  if (count >= total && total > 0) return 'Network Architect';
+  if (count >= 18) return 'Network Engineer';
+  if (count >= 10) return 'Technician';
+  if (count >= 4) return 'Apprentice';
+  return 'Novice';
+}
 
 export type TrackFilter = 'all' | 'learning' | 'troubleshooting';
 
@@ -29,6 +49,7 @@ interface HomeViewProps {
   onNewBlank: () => void;
   onNewTemplate: (key: 'A' | 'B') => void;
   onOpenLab: (labId: string) => void;
+  onStartRandomOutage: () => void;
   onOpenCustomLab: (file: CustomLabFile) => void;
   onDeleteCustomLab: (id: string) => void;
   onOpenProject: (project: StoredProject) => void;
@@ -48,6 +69,7 @@ export function HomeView({
   onNewBlank,
   onNewTemplate,
   onOpenLab,
+  onStartRandomOutage,
   onOpenCustomLab,
   onDeleteCustomLab,
   onOpenProject,
@@ -64,6 +86,7 @@ export function HomeView({
     note?: string;
   } | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
+  const [subnetModalOpen, setSubnetModalOpen] = useState(false);
   const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -79,6 +102,10 @@ export function HomeView({
   const learningTotal = ALL_LABS.filter((l) => l.mode === 'learning').length;
   const troubleTotal = ALL_LABS.filter((l) => l.mode === 'troubleshooting').length;
   const pct = totalLabs > 0 ? Math.round((completedCount / totalLabs) * 100) : 0;
+  const rank = rankForCompleted(completedCount, totalLabs);
+  const earnedBadges = COURSE_MODULES.filter(
+    (m) => m.lessons.length > 0 && m.lessons.every((l) => l.labId && progress[l.labId]?.completed),
+  ).map((m) => MODULE_BADGE_TITLES[m.id] ?? m.id);
 
   return (
     <div
@@ -131,6 +158,21 @@ export function HomeView({
                 <button onClick={() => onNewTemplate('B')}>Open Topo B</button>
               </div>
             </div>
+            <div className="mode-card">
+              <div className="mode-card-head">
+                <span className="mode-card-title">Practice &amp; drills</span>
+                <span className="pill">Challenge</span>
+              </div>
+              <p className="mode-card-desc">
+                Fix randomized real-world faults or sharpen IPv4 CIDR &amp; subnet mask speed.
+              </p>
+              <div className="row">
+                <button className="primary" onClick={onStartRandomOutage}>
+                  Random Outage
+                </button>
+                <button onClick={() => setSubnetModalOpen(true)}>Subnet Drill</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -142,10 +184,26 @@ export function HomeView({
                 Progressive concept lessons, guided labs, and troubleshooting challenges
               </div>
             </div>
-            <span className={`pill ${completedCount === totalLabs ? 'ok' : ''}`}>
-              {completedCount}/{totalLabs} completed
-            </span>
+            <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+              <span className="pill" aria-label={`Rank ${rank}`}>
+                Rank: {rank}
+              </span>
+              <span className={`pill ${completedCount === totalLabs ? 'ok' : ''}`}>
+                {completedCount}/{totalLabs} completed
+              </span>
+            </div>
           </div>
+
+          {earnedBadges.length > 0 && (
+            <div className="row" style={{ marginBottom: 8 }}>
+              <span className="muted">Badges:</span>
+              {earnedBadges.map((b) => (
+                <span key={b} className="pill ok">
+                  ★ {b}
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="course-progress" aria-label={`Course progress ${completedCount} of ${totalLabs}`}>
             <div className="progress-track">
@@ -647,6 +705,8 @@ export function HomeView({
           </div>
         </div>
       )}
+
+      {subnetModalOpen && <SubnetDrillModal onClose={() => setSubnetModalOpen(false)} />}
     </div>
   );
 }

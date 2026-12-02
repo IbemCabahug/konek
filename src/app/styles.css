@@ -1031,3 +1031,77 @@ textarea {
   background: #f5f3ff;
   border-color: #7c3aed;
 }
+
+.osi-stack {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.osi-layer {
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 11px;
+}
+
+.osi-layer strong {
+  color: var(--text);
+}
+
+.osi-layer span {
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.osi-l4 {
+  border-left-color: var(--ok);
+}
+
+.osi-l4.osi-drop {
+  border-left-color: var(--fail);
+  background: #fef2f2;
+}
+
+.osi-l3 {
+  border-left-color: var(--primary);
+}
+
+.osi-l2 {
+  border-left-color: #d97706;
+}
+
+.osi-l1 {
+  border-left-color: #64748b;
+}
+
+.canvas-controls {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+  flex-wrap: wrap;
+}
+
+.canvas-controls button {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 4px 9px;
+  font-size: 12px;
+}

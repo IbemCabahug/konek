@@ -123,53 +123,42 @@ export function PacketPanel({
               </div>
               <div className="muted">{ev.reason}</div>
               {open && (
-                <div className="trace-detail">
-                  {ev.correlationId && (
-                    <>
-                      <span>Correlation</span>
-                      <span>{ev.correlationId}</span>
-                    </>
-                  )}
-                  {ev.srcIp && (
-                    <>
-                      <span>L3 src → dst</span>
+                <div className="osi-stack" aria-label="OSI PDU Layers">
+                  <div className={`osi-layer osi-l4${/drop|deny|fail|timeout|miss|exceeded/.test(ev.action) ? ' osi-drop' : ''}`}>
+                    <strong>L4+ · Protocol &amp; Verdict</strong>
+                    <span>
+                      {ev.protocol.toUpperCase()} ({ev.action}) — {ev.reason}
+                    </span>
+                  </div>
+                  {(ev.srcIp || ev.ttl !== undefined || ev.correlationId) && (
+                    <div className="osi-layer osi-l3">
+                      <strong>L3 · Network</strong>
                       <span>
-                        {ev.srcIp} → {ev.dstIp ?? '?'}
+                        {ev.srcIp ? `${ev.srcIp} → ${ev.dstIp ?? '?'}` : 'Local'}
+                        {ev.ttl !== undefined ? ` · TTL ${ev.ttl}` : ''}
+                        {ev.correlationId ? ` · ${ev.correlationId}` : ''}
                       </span>
-                    </>
+                    </div>
                   )}
-                  {ev.ttl !== undefined && (
-                    <>
-                      <span>IPv4 TTL</span>
-                      <span>{ev.ttl}</span>
-                    </>
-                  )}
-                  {ev.vlan !== undefined && (
-                    <>
-                      <span>802.1Q VLAN</span>
-                      <span>{ev.vlan}</span>
-                    </>
-                  )}
-                  {ev.medium && (
-                    <>
-                      <span>L2 Medium</span>
+                  {(ev.srcMac || ev.vlan !== undefined) && (
+                    <div className="osi-layer osi-l2">
+                      <strong>L2 · Data Link</strong>
                       <span>
-                        {ev.medium === 'wifi'
-                          ? `802.11 Wi-Fi${ev.ssid ? ` (${ev.ssid})` : ''}`
-                          : '802.3 Ethernet'}
+                        {ev.srcMac ? `${ev.srcMac} → ${ev.dstMac ?? '?'}` : 'Frame'}
+                        {ev.vlan !== undefined ? ` · 802.1Q VLAN ${ev.vlan}` : ''}
                       </span>
-                    </>
+                    </div>
                   )}
-                  {ev.srcMac && (
-                    <>
-                      <span>L2 src → dst</span>
-                      <span>
-                        {ev.srcMac} → {ev.dstMac ?? '?'}
-                      </span>
-                    </>
-                  )}
-                  <span>Payload bytes</span>
-                  <span>Abstracted (educational model)</span>
+                  <div className="osi-layer osi-l1">
+                    <strong>L1 · Physical / Medium</strong>
+                    <span>
+                      {ev.deviceName}
+                      {ev.iface ? `:${ev.iface}` : ''} ·{' '}
+                      {ev.medium === 'wifi'
+                        ? `802.11 Wi-Fi${ev.ssid ? ` (${ev.ssid})` : ''}`
+                        : '802.3 Ethernet'}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>

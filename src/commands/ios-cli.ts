@@ -113,8 +113,9 @@ export class IosCliSession implements CliSession {
       return null;
     }
     if (cmd === 'show') {
-      if (args.join(' ') === 'running-config') {
-        io.write('% show running-config requires privileged EXEC mode (run "enable" first)\n');
+      const sub = args.join(' ');
+      if (sub === 'running-config' || sub === 'startup-config') {
+        io.write(`% show ${sub} requires privileged EXEC mode (run "enable" first)\n`);
       } else {
         this.execShow(args, io);
       }
@@ -166,13 +167,19 @@ export class IosCliSession implements CliSession {
       return null;
     }
     if (
-      cmd === 'copy' &&
-      args.length === 2 &&
-      args[0] === 'running-config' &&
-      args[1] === 'startup-config'
+      (cmd === 'copy' &&
+        args.length === 2 &&
+        ((args[0] === 'running-config' && args[1] === 'startup-config') ||
+          (args[0] === 'run' && args[1] === 'start'))) ||
+      ((cmd === 'write' || cmd === 'wr') && (args.length === 0 || (args.length === 1 && args[0] === 'memory')))
     ) {
       this.device.startupConfig = this.renderRunningConfig();
-      io.write('[OK]\n');
+      io.write('Building configuration...\n[OK]\n');
+      done();
+      return null;
+    }
+    if (cmd === 'reload' && args.length === 0) {
+      this.reloadFromStartupConfig(io);
       done();
       return null;
     }
@@ -254,6 +261,18 @@ export class IosCliSession implements CliSession {
     }
     if (sub === 'running-config') {
       io.write(this.renderRunningConfig());
+      return;
+    }
+    if (sub === 'startup-config') {
+      if (!this.device.startupConfig) {
+        io.write('% startup-config is not present (run "write memory" first)\n');
+      } else {
+        io.write(this.device.startupConfig);
+      }
+      return;
+    }
+    if (sub === 'cdp neighbors') {
+      io.write(this.formatCdpNeighbors());
       return;
     }
     if (sub === 'mac address-table') {
@@ -1108,6 +1127,93 @@ export class IosCliSession implements CliSession {
     return lines.join('\n') + '\n';
   }
 
+  private formatCdpNeighbors(): string {
+    const rows: string[] = [];
+    const capMap: Record<string, string> = {
+      router: 'R',
+      switch: 'S',
+      firewall: 'F',
+      ap: 'AP',
+      server: 'H S',
+      host: 'H',
+    };
+    for (const iface of this.device.interfaces) {
+      if (iface.parent || !iface.operationalUp || !iface.link) continue;
+      const peerIface = iface.link.other(iface);
+      const peerDev = peerIface.device;
+      const cap = capMap[peerDev.kind] ?? 'H';
+      rows.push(
+        `${peerDev.name.padEnd(16)}${iface.name.padEnd(15)}${cap.padEnd(13)}${'KONEK'.padEnd(11)}${peerIface.name}`,
+      );
+    }
+    if (rows.length === 0) return 'No CDP neighbors discovered.\n';
+    return [
+      'Capability Codes: R - Router, S - Switch, F - Firewall, AP - Access Point, H - Host',
+      'Device ID       Local Intrfce  Capability   Platform   Port ID',
+      ...rows,
+    ].join('\n') + '\n';
+  }
+
+  private reloadFromStartupConfig(io: TermIO): void {
+    const saved = this.device.startupConfig;
+    if (this.device instanceof SwitchDevice) {
+      this.device.clearDynamicState();
+    } else if (this.device instanceof IpDevice) {
+      this.device.clearDynamicState();
+    }
+
+    if (!saved) {
+      this.mode = 'user';
+      this.selectedIface = null;
+      io.write('% No startup-config saved (run "write memory" first). Dynamic tables cleared.\n');
+      return;
+    }
+
+    if (this.device instanceof SwitchDevice) {
+      this.device.stpEnabled = false;
+      this.device.stpPriority = 32768;
+      this.device.createdVlans = new Set([1]);
+      this.device.portConfigs.clear();
+      this.device.portSecurity.clear();
+      for (const iface of this.device.interfaces) iface.up = true;
+    } else if (this.device instanceof IpDevice) {
+      const subs = this.device.interfaces.filter((i) => i.parent !== null).map((i) => i.name);
+      for (const sub of subs) this.device.removeSubinterface(sub);
+      for (const iface of this.device.interfaces) {
+        iface.ip = null;
+        iface.ipv6 = null;
+        iface.up = true;
+      }
+      this.device.staticRoutes = [];
+      this.device.ipv6StaticRoutes = [];
+      this.device.ipv6UnicastRouting = false;
+      this.device.enableRip(false);
+      this.device.enableOspf(false);
+      this.device.ospfRouterId = null;
+      this.device.fw.filter.forward.rules = [];
+      this.device.fw.nat.postrouting.rules = [];
+    }
+
+    const replay = new IosCliSession(this.device);
+    const noop: TermIO = { write: () => {} };
+    const noopDone = () => {};
+    replay.exec('enable', noop, noopDone);
+    replay.exec('configure terminal', noop, noopDone);
+    for (const rawLine of saved.split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed === 'end') continue;
+      if (trimmed === '!') {
+        if (replay.getMode() === 'config-if') replay.exec('exit', noop, noopDone);
+        continue;
+      }
+      replay.exec(trimmed, noop, noopDone);
+    }
+
+    this.mode = 'user';
+    this.selectedIface = null;
+    io.write(`% Reloading ${this.device.name} from startup-config...\n[OK] Reload complete.\n`);
+  }
+
   private renderRunningConfig(): string {
     const lines: string[] = ['!', `hostname ${this.device.name}`, '!'];
     if (this.device instanceof IpDevice && this.device.ipv6UnicastRouting) {
@@ -1208,10 +1314,10 @@ export class IosCliSession implements CliSession {
     switch (this.mode) {
       case 'user':
         return isSw
-          ? 'User EXEC commands:\n  enable\n  show <vlan brief | interfaces trunk | spanning-tree | port-security | mac address-table | ip interface brief' +
+          ? 'User EXEC commands:\n  enable\n  show <vlan brief | interfaces trunk | spanning-tree | port-security | mac address-table | ip interface brief | cdp neighbors' +
               (this.device instanceof ApDevice ? ' | wireless' : '') +
               '>\n  ?\n'
-          : 'User EXEC commands:\n  enable\n  show <ip interface brief | ip route | ip protocols | ip ospf neighbor | access-lists | ip nat translations | ipv6 ...>\n  ping [-c N] [-t TTL] <IPv4|IPv6>\n  traceroute [-m N] <IPv4|IPv6>\n  ?\n';
+          : 'User EXEC commands:\n  enable\n  show <ip interface brief | ip route | ip protocols | ip ospf neighbor | access-lists | ip nat translations | cdp neighbors | ipv6 ...>\n  ping [-c N] [-t TTL] <IPv4|IPv6>\n  traceroute [-m N] <IPv4|IPv6>\n  ?\n';
       case 'privileged':
         return isSw
           ? 'Privileged EXEC commands:\n' +
@@ -1222,22 +1328,22 @@ export class IosCliSession implements CliSession {
               '  show port-security\n' +
               (this.device instanceof ApDevice ? '  show wireless\n' : '') +
               '  show mac address-table\n' +
-              '  show ip interface brief\n' +
-              '  show running-config\n' +
-              '  copy running-config startup-config\n' +
-              '  disable | exit | ?\n'
+              '  show ip interface brief | show cdp neighbors\n' +
+              '  show running-config | show startup-config\n' +
+              '  copy running-config startup-config | write memory\n' +
+              '  reload | disable | exit | ?\n'
           : 'Privileged EXEC commands:\n' +
               '  configure terminal | conf t\n' +
               '  show ip interface brief | show ipv6 interface brief\n' +
               '  show ip route | show ipv6 route\n' +
-              '  show ip protocols | show ip ospf neighbor\n' +
+              '  show ip protocols | show ip ospf neighbor | show cdp neighbors\n' +
               '  show access-lists | show ip nat translations\n' +
               '  show ipv6 neighbors\n' +
-              '  show running-config\n' +
+              '  show running-config | show startup-config\n' +
               '  ping [-c N] [-t TTL] <IPv4|IPv6>\n' +
               '  traceroute [-m N] <IPv4|IPv6>\n' +
-              '  copy running-config startup-config\n' +
-              '  disable | exit | ?\n';
+              '  copy running-config startup-config | write memory\n' +
+              '  reload | disable | exit | ?\n';
       case 'config':
         return isSw
           ? 'Global config commands:\n' +

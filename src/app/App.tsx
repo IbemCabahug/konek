@@ -3,6 +3,7 @@ import { Network, type SaveFile } from '../engine';
 import {
   buildBaseTopology,
   buildLabNetwork,
+  generateRandomOutage,
   type AppMode,
   type CustomLabFile,
   type LabProgressRecord,
@@ -88,6 +89,18 @@ export function App() {
     });
   };
 
+  const openRandomOutage = () => {
+    const gen = generateRandomOutage();
+    setSession({
+      projectId: `outage-${Date.now()}`,
+      name: gen.lab.title,
+      mode: 'troubleshooting',
+      lab: gen.lab,
+      network: gen.network,
+      positions: gen.positions,
+    });
+  };
+
   const openCustomLab = (file: CustomLabFile) => {
     try {
       const parsed = parseCustomLabJson(JSON.stringify(file));
@@ -145,6 +158,7 @@ export function App() {
   };
 
   const handleLabPassed = async (labId: string, passed: number, total: number) => {
+    if (labId.startsWith('OUTAGE-')) return;
     await saveLabProgress({
       labId,
       completed: true,
@@ -189,6 +203,7 @@ export function App() {
         onNewBlank={openBlank}
         onNewTemplate={openTemplate}
         onOpenLab={openLab}
+        onStartRandomOutage={openRandomOutage}
         onOpenCustomLab={openCustomLab}
         onDeleteCustomLab={async (id) => {
           await deleteCustomLab(id);
