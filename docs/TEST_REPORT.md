@@ -341,3 +341,21 @@
   - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.30 kB`), `dist/assets/index--EoaIT8y.css` (`30.07 kB` / `5.59 kB` gzip), `dist/assets/index-BqbcVNA-.js` (`643.28 kB` / `190.82 kB` gzip)
   - **Playwright (`390×844` & `844×390`):** Verified Topo B `✉ Send` `H1` -> `H2` (`.wb-node.pdu-src`, `g.packet-dot animateMotion`, `.packet-toast`, `✓ Delivered: H1 → H2 (192.168.20.20, 1280ms)`), L2 `S1` rejection banner, L05 `H1` -> `H2` drop attribution (`✗ Dropped at R1: no usable route to 192.168.20.20` + `.wb-node.drop-active`), landscape toolbar (`10` buttons, `0` overlaps), and `0` console errors / `0` warnings.
   - **Capacitor & Android APK:** `npx.cmd cap sync android` (`0.431s`), `.\gradlew.bat assembleDebug` **BUILD SUCCESSFUL in 1m 20s** — `app-debug.apk`: **`4,459,064` bytes** (`4.25 MB`). Connected test phone `adb install -r`: `Success`, `am start -n io.konek.app/.MainActivity` dispatched before USB went offline (`AUTH_DEVICES=0`; `APP_LOGCAT_ERRORS=0`).
+
+---
+
+## 18. Slower Envelope Pacing & Cisco-Inspired 8-Module Curriculum (`B01`–`B04`, `L21`–`L22`, 2026-12-02)
+
+- **Scope implemented:**
+  - **Slower, Smoother Packet Envelope (`src/app/WorkspaceView.tsx`, `src/app/PacketEdge.tsx`):** Tuned hop pacing to `1250ms` at `1x` (`2500ms` at `0.5x`, `625ms` at `2x`; toast hold `2600ms`) with spline-eased `<animateMotion>` (`1170ms` at `1x`) and a larger `24×16` envelope icon with soft halo backing.
+  - **Cisco-Style Beginner-to-Mastery Course (`src/labs/course.ts`, `src/labs/catalog.ts`, `src/labs/types.ts`, `src/app/HomeView.tsx`, `src/app/styles.css`):** Expanded KONEK from `6` modules / `20` labs to **`8` modules / `26` hands-on labs**:
+    - Added **Module 0 (`MOD-0`: Start Here — Networking Basics)** with `B01` (first cable & ping), `B02` (OSI layers & default gateway), `B03` (`/26` IPv4 subnetting), and `B04` (Cisco IOS CLI mode hierarchy `>`, `#`, `(config)#`, `(config-if)#`).
+    - Added **Module 7 (`MOD-7`: Capstone — Small Office & Branch Networks)** with `L21` (hybrid wired + WPA2 Wi-Fi + DNS/HTTP office LAN) and `L22` (full-stack VLAN + ACL + Overload NAT troubleshooting).
+    - Added Home Quick-Start card (`Read Lesson 0.1` / `Start First Lab (B01)`), lesson difficulty pills (`Beginner` / `Intermediate` / `Advanced`), **Real-world analogy** callout cards, and numbered **Step-by-step lab guides**.
+- **Verification after final code edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `18` test files, **`66` passed, `0` failed** (`15.46s`; `tests/cisco-curriculum.test.ts` `3/3` grading all 6 new labs `B01`–`B04`, `L21`–`L22` from initial FAIL to solved PASS)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`422.37ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.30 kB`), `dist/assets/index-CnCY7ZXy.css` (`30.59 kB` / `5.67 kB` gzip), `dist/assets/index-D4OMhN8g.js` (`666.04 kB` / `196.92 kB` gzip)
+  - **Playwright (`390×844`):** Verified `0/26 completed`, Quick-Start card (`Start First Lab (B01)`), all `8` modules (`Module 0` through `Module 7`), `Read Lesson 0.1` (`Beginner` pill, `Real-world analogy`, `3` step-by-step items), Topo B `✉ Send` `H1` -> `H2` envelope `animateMotion dur="1170ms"` + `✓ Delivered: H1 → H2 (192.168.20.20, 1280ms)`, and `0` console errors / `0` warnings.
+  - **Capacitor & Android APK:** `npx.cmd cap sync android` (`0.618s`), `.\gradlew.bat assembleDebug` **BUILD SUCCESSFUL in 2m 30s** — `app-debug.apk`: **`4,466,397` bytes** (`4.26 MB`); `AUTH_DEVICES=0` (ready for USB install).

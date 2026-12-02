@@ -8,9 +8,12 @@ export interface CourseLesson {
   code: string;
   title: string;
   durationMin: number;
+  level?: 'Beginner' | 'Intermediate' | 'Advanced';
   mode?: 'learning' | 'troubleshooting';
   summary: string;
+  analogy?: string;
   keyPoints: string[];
+  tryItSteps?: string[];
   commands: CourseCommandNote[];
   labId?: string;
 }
@@ -26,6 +29,123 @@ export interface CourseModule {
 }
 
 export const COURSE_MODULES: CourseModule[] = [
+  {
+    id: 'MOD-0',
+    number: 0,
+    title: 'Module 0: Start Here — Networking Basics',
+    subtitle: 'Absolute beginner path inspired by Cisco ITN: first cable, OSI layers, IPv4 subnetting, and IOS CLI modes.',
+    status: 'available',
+    badge: '4 Beginner Labs',
+    lessons: [
+      {
+        id: '0.1',
+        code: '0.1',
+        title: 'Networks, Cables & Your Very First Ping',
+        durationMin: 3,
+        level: 'Beginner',
+        mode: 'learning',
+        summary: 'Connect two PCs directly with an Ethernet link, assign same-subnet IPs, and watch an animated envelope deliver.',
+        analogy: 'Think of a cable as the road, an IP address as the street address, and `ping` as mailing a postcard that asks "Are you home?" so the other PC mails back "Yes!"',
+        keyPoints: [
+          'Devices need two things before they can talk: a physical or Wi-Fi connection (`UP`) and addresses on the same IPv4 network.',
+          'An IPv4 address with `/24` (`255.255.255.0`) means the first three numbers (like `192.168.1.x`) identify the street, and the last number identifies the house.',
+          'Before sending an ICMP echo packet, a host checks ARP ("who owns that IP address?") and gets the destination MAC address.',
+        ],
+        tryItSteps: [
+          'Tap `Connect`, then tap `PC1` and `PC2` to link `eth0 ↔ eth0`.',
+          'Tap `PC1` → `Configure` tab and apply `192.168.1.1/24`; repeat on `PC2` with `192.168.1.2/24`.',
+          'Tap `✉ Send` on the top bar, then tap `PC1` and `PC2` to watch the animated letter travel across the wire!',
+        ],
+        commands: [
+          { cmd: 'Connect -> PC1 -> PC2', note: 'Attach Ethernet cable between eth0 ports' },
+          { cmd: 'Configure -> eth0 IP = 192.168.1.1/24', note: 'Assign IPv4 address & /24 mask on PC1' },
+          { cmd: '✉ Send -> PC1 -> PC2', note: 'Send visual ICMP letter & verify ✓ Delivered' },
+          { cmd: 'ipconfig', note: 'Check IPv4, subnet mask, and link status in Terminal' },
+        ],
+        labId: 'B01',
+      },
+      {
+        id: '0.2',
+        code: '0.2',
+        title: 'OSI / TCP-IP Layers: How a Packet Moves',
+        durationMin: 4,
+        level: 'Beginner',
+        mode: 'learning',
+        summary: 'See how Switches (Layer 2 MACs) and Routers (Layer 3 IP gateways) work together end-to-end.',
+        analogy: 'A Switch works like a mailroom inside one building (reading apartment numbers/MACs), while a Router is the post office connecting two different cities (reading ZIP codes/IPs).',
+        keyPoints: [
+          'OSI Layer 1 carries signals on cables/Wi-Fi; Layer 2 (`MAC`) moves frames inside one LAN; Layer 3 (`IP`) routes packets across LANs.',
+          'Whenever `H1` (`192.168.10.10`) sends to `H2` (`192.168.20.20`) in a different subnet, `H1` sends the frame to its Default Gateway (`R1`).',
+          'At each router hop, Ethernet L2 headers are rewritten for the next link while source/destination L3 IP addresses stay end-to-end.',
+        ],
+        tryItSteps: [
+          'Try `✉ Send` from `H1` to `H2` before configuring anything to see why an unrouted off-subnet packet fails immediately.',
+          'Select `H1` → `Configure` and set Default Gateway to `192.168.10.1` (R1).',
+          'Tap `✉ Send` (`H1` → `H2`) and open the `Packets` tab to match L2 MAC vs L3 IP fields.',
+        ],
+        commands: [
+          { cmd: 'Configure H1 -> Gateway 192.168.10.1', note: 'Point H1 to its local router interface R1:g0/0' },
+          { cmd: '✉ Send -> H1 -> H2', note: 'Watch the letter hop H1 -> S1 -> R1 -> H2 and back' },
+          { cmd: 'tracert 192.168.20.20', note: 'List each Layer-3 hop along the path' },
+        ],
+        labId: 'B02',
+      },
+      {
+        id: '0.3',
+        code: '0.3',
+        title: 'IPv4 Subnetting & /26 Prefix Practice',
+        durationMin: 4,
+        level: 'Beginner',
+        mode: 'learning',
+        summary: 'Split a `/24` network into `/26` blocks (`255.255.255.192`) so two LANs route cleanly.',
+        analogy: 'Subnetting is like dividing one big office floor (256 desks in `/24`) into four smaller rooms of 64 desks each (`/26`) with doors (router interfaces) between rooms.',
+        keyPoints: [
+          'A `/24` prefix has 24 network bits and 8 host bits. Borrowing 2 bits makes `/26` (`255.255.255.192`), creating block sizes of `64`.',
+          'The four `/26` blocks inside `192.168.50.0/24` are `.0–.63` (first block), `.64–.127` (second block), `.128–.191`, and `.192–.255`.',
+          'Using `/24` instead of `/26` on a host causes subnet overlap and makes the host wrongly think remote peers are local.',
+        ],
+        tryItSteps: [
+          'Notice `R1` already uses `192.168.50.1/26` on `g0/0` (first block) and `192.168.50.65/26` on `g0/1` (second block).',
+          'Set `H1` `eth0` = `192.168.50.10/26` (Gateway `192.168.50.1`).',
+          'Set `H2` `eth0` = `192.168.50.70/26` (Gateway `192.168.50.65`) and test with `✉ Send`!',
+        ],
+        commands: [
+          { cmd: 'H1 eth0: 192.168.50.10 /26', note: 'Block 1 usable range .1–.62, mask 255.255.255.192' },
+          { cmd: 'H2 eth0: 192.168.50.70 /26', note: 'Block 2 usable range .65–.126, mask 255.255.255.192' },
+          { cmd: 'ping 192.168.50.70', note: 'Verify routed reachability across both /26 blocks' },
+        ],
+        labId: 'B03',
+      },
+      {
+        id: '0.4',
+        code: '0.4',
+        title: 'Cisco IOS CLI Modes: >, #, (config)#, (config-if)#',
+        durationMin: 4,
+        level: 'Beginner',
+        mode: 'learning',
+        summary: 'Master Cisco IOS prompt hierarchy (`User`, `Privileged`, `Global Config`, `Interface`) to bring up a router port.',
+        analogy: 'IOS CLI modes work like security clearance doors: `>` lets you peek, `#` gives full read-only diagnostics, `(config)#` lets you edit device settings, and `(config-if)#` edits one specific cable port.',
+        keyPoints: [
+          'User EXEC (`R1>`) only runs safe checks; type `enable` to enter Privileged EXEC (`R1#`).',
+          'Type `configure terminal` (or `conf t`) to reach Global Config (`R1(config)#`), then `interface g0/1` for Port Config (`R1(config-if)#`).',
+          'Cisco router ports start administratively `shutdown` by default — always run `no shutdown` after setting an IP address.',
+        ],
+        tryItSteps: [
+          'Tap `R1` → `Terminal` and run `show ip interface brief` (`?` shows valid commands at every prompt).',
+          'Enter `enable` → `configure terminal` → `interface g0/1`.',
+          'Run `ip address 10.1.2.1 255.255.255.0`, then `no shutdown`, then `end`, and test `✉ Send` from `PC1` to `SRV1`!',
+        ],
+        commands: [
+          { cmd: 'enable', note: 'Move from R1> (User) to R1# (Privileged EXEC)' },
+          { cmd: 'configure terminal', note: 'Enter R1(config)# global configuration mode' },
+          { cmd: 'interface g0/1', note: 'Enter R1(config-if)# for port g0/1' },
+          { cmd: 'ip address 10.1.2.1 255.255.255.0', note: 'Assign IPv4 address + dotted subnet mask' },
+          { cmd: 'no shutdown', note: 'Administratively turn the router interface UP' },
+        ],
+        labId: 'B04',
+      },
+    ],
+  },
   {
     id: 'MOD-1',
     number: 1,
@@ -276,8 +396,8 @@ export const COURSE_MODULES: CourseModule[] = [
   {
     id: 'MOD-4',
     number: 4,
-    title: 'Module 4: Wireless, Dynamic Routing & Security',
-    subtitle: '802.11 Wi-Fi AP association alongside upcoming dynamic routing, security, and IPv6 labs.',
+    title: 'Module 4: Wireless & Dynamic Routing Protocols',
+    subtitle: '802.11 Wi-Fi AP association, RIPv2 distance-vector routing, and Single-Area OSPF Area 0 failover.',
     status: 'available',
     badge: '3 Hands-On Labs',
     lessons: [
@@ -469,6 +589,70 @@ export const COURSE_MODULES: CourseModule[] = [
           { cmd: 'R1(config)# ipv6 unicast-routing', note: 'Enable global IPv6 packet forwarding' },
         ],
         labId: 'L20',
+      },
+    ],
+  },
+  {
+    id: 'MOD-7',
+    number: 7,
+    title: 'Module 7: Capstone — Small Office & Branch Networks',
+    subtitle: 'Combine wired switching, Wi-Fi WPA2, DNS/HTTP services, VLANs, ACLs, and NAT in end-to-end scenarios.',
+    status: 'available',
+    badge: '2 Capstone Labs',
+    lessons: [
+      {
+        id: '7.1',
+        code: '7.1',
+        title: 'Small Office Hybrid LAN (Wired + Wi-Fi + Web)',
+        durationMin: 6,
+        level: 'Advanced',
+        mode: 'learning',
+        summary: 'Connect a wireless laptop (`wlan0`) and wired desktop (`PC1`) through `AP1`, `S1`, and `R1` to an intranet DNS/HTTP server.',
+        analogy: 'Just like a real small business router+AP setup: laptops join over Wi-Fi, desktops plug into Ethernet switch ports, and all devices share one default gateway to reach internal servers.',
+        keyPoints: [
+          'Wi-Fi Access Points (`AP1`) bridge wireless clients onto the wired switch LAN once SSID (`OFFICE-WiFi`) and WPA2 passphrase (`office2026`) match.',
+          'Server reachability requires both end-host gateways (`PC1` -> `192.168.10.1`) AND router links administratively UP (`R1:g0/1`).',
+          'Use `✉ Send` (`LAPTOP1` → `SRV1`) to watch one letter cross dotted Wi-Fi waves and solid Ethernet cables in sequence.',
+        ],
+        tryItSteps: [
+          'On `LAPTOP1` Terminal run `wifi connect OFFICE-WiFi office2026` (or Configure → Wireless Client).',
+          'On `R1` bring up `g0/1` (`interface g0/1` → `no shutdown`).',
+          'Set `PC1` Default Gateway = `192.168.10.1`, then verify `LAPTOP1` `✉ Send` to `SRV1` and `curl http://intranet.office.local/` on `PC1`.',
+        ],
+        commands: [
+          { cmd: 'LAPTOP1> wifi connect OFFICE-WiFi office2026', note: 'Associate wlan0 to AP1 WPA2 network' },
+          { cmd: 'R1(config-if)# interface g0/1 -> no shutdown', note: 'Enable LAN-to-Server router port' },
+          { cmd: 'PC1> route add default gw 192.168.10.1', note: 'Configure PC1 gateway to R1' },
+          { cmd: 'PC1> curl http://intranet.office.local/', note: 'Verify DNS resolution + HTTP 200 OK' },
+        ],
+        labId: 'L21',
+      },
+      {
+        id: '7.2',
+        code: '7.2',
+        title: 'Branch Office Full-Stack Troubleshooting',
+        durationMin: 6,
+        level: 'Advanced',
+        mode: 'troubleshooting',
+        summary: 'Use the Cisco top-to-bottom / bottom-up OSI method to fix VLAN isolation (L2), NAT/PAT (L3), and HTTP ACL blocking (L4).',
+        analogy: 'Like diagnosing why a branch PC cannot open a website: first check if the office wall jack is plugged into the right floor VLAN, next check the edge NAT translator, and finally check the security firewall.',
+        keyPoints: [
+          'Always troubleshoot Layer 2 (`show vlan brief`) before Layer 3 routing/NAT, because wrong access VLANs block even local gateway ARP.',
+          'Upstream `ISP` routers do not have return routes for private RFC 1918 subnets (`192.168.10.0/24`), so edge `FW1` needs Overload NAT on `g0/1`.',
+          'Even after ICMP pings succeed, an L4 ACL rule (`tcp dport 80 drop`) can still block web browsing (`curl`).',
+        ],
+        tryItSteps: [
+          'Test `✉ Send` (`PC1` → `WEB1`) first to observe early failure on `PC1` due to `S1:p1` being isolated in VLAN 20.',
+          'On `S1` move `p1` into VLAN 10 (`interface p1` → `switchport access vlan 10`).',
+          'On `FW1` remove the HTTP deny rule (`show access-lists` → `no access-list 1`) and enable NAT (`ip nat inside source overload g0/1 192.168.10.0/24`).',
+        ],
+        commands: [
+          { cmd: 'S1(config-if)# switchport access vlan 10', note: 'Rejoin PC1 port p1 to VLAN 10' },
+          { cmd: 'FW1(config)# no access-list 1', note: 'Remove TCP/80 block rule from FW1' },
+          { cmd: 'FW1(config)# ip nat inside source overload g0/1 192.168.10.0/24', note: 'Translate private LAN onto WAN g0/1' },
+          { cmd: 'PC1> curl http://203.0.113.80/', note: 'Confirm end-to-end web reachability' },
+        ],
+        labId: 'L22',
       },
     ],
   },

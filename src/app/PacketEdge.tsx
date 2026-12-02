@@ -43,7 +43,7 @@ export function PacketEdge({
   const pulse = data?.activePulse ?? null;
   const hop = Boolean(data?.hopHighlighted);
   const dotColor = pulse ? KIND_COLOR[pulse.kind] ?? '#2563eb' : '#2563eb';
-  const durationMs = pulse?.durationMs ?? 560;
+  const durationMs = pulse?.durationMs ?? 1170;
 
   return (
     <>
@@ -83,36 +83,47 @@ export function PacketEdge({
       {pulse && (
         <g key={pulse.id} className="packet-dot" aria-hidden="true">
           <rect
-            x={-11}
-            y={-7.5}
-            width={22}
-            height={15}
+            x={-14}
+            y={-10}
+            width={28}
+            height={20}
+            rx={4}
+            fill={dotColor}
+            fillOpacity={0.18}
+          />
+          <rect
+            x={-12}
+            y={-8}
+            width={24}
+            height={16}
             rx={2.5}
             fill="#ffffff"
             stroke={dotColor}
-            strokeWidth={2}
+            strokeWidth={2.2}
           />
           <path
-            d="M-10 -6.5 L0 1.5 L10 -6.5"
+            d="M-11 -7 L0 1.8 L11 -7"
             fill="none"
             stroke={dotColor}
-            strokeWidth={1.7}
+            strokeWidth={1.8}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           <path
-            d="M-10 6.5 L-3.5 0.5 M10 6.5 L3.5 0.5"
+            d="M-11 7 L-4 0.8 M11 7 L4 0.8"
             fill="none"
             stroke={dotColor}
             strokeOpacity={0.45}
-            strokeWidth={1.2}
+            strokeWidth={1.3}
             strokeLinecap="round"
           />
-          <circle cx={7.5} cy={-4.5} r={2} fill={dotColor} />
+          <circle cx={8.2} cy={-5} r={2.1} fill={dotColor} />
           <animateMotion
             dur={`${durationMs}ms`}
             repeatCount="1"
             fill="freeze"
+            calcMode="spline"
+            keySplines="0.25 0.1 0.25 1"
             keyPoints={pulse.reverse ? '1;0' : '0;1'}
             keyTimes="0;1"
             path={edgePath}

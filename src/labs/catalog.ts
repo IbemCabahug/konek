@@ -1021,7 +1021,438 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'ISP:g0/1-SRV1:eth0', a: { device: 'ISP', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
     ],
   },
+  DIRECT_PAIR: {
+    devices: [
+      {
+        id: 'PC1',
+        kind: 'host',
+        x: 60,
+        y: 120,
+        ports: [{ id: 'eth0', ipv4: null, prefix: null, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'PC2',
+        kind: 'host',
+        x: 280,
+        y: 120,
+        ports: [{ id: 'eth0', ipv4: null, prefix: null, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+    ],
+    links: [],
+  },
+  OSI_PATH: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 20,
+        y: 140,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 130,
+        y: 140,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 240,
+        y: 140,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.10.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '192.168.20.1', prefix: 24, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 350,
+        y: 140,
+        ports: [{ id: 'eth0', ipv4: '192.168.20.20', prefix: 24, adminUp: true }],
+        gateway: '192.168.20.1',
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-S1:p1', a: { device: 'H1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'S1:p2-R1:g0/0', a: { device: 'S1', port: 'p2' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-H2:eth0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'H2', port: 'eth0' } },
+    ],
+  },
+  SUBNET_LAB: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 20,
+        y: 190,
+        ports: [{ id: 'eth0', ipv4: null, prefix: null, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 100,
+        y: 100,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 200,
+        y: 60,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.50.1', prefix: 26, adminUp: true },
+          { id: 'g0/1', ipv4: '192.168.50.65', prefix: 26, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'S2',
+        kind: 'switch',
+        x: 300,
+        y: 100,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 380,
+        y: 190,
+        ports: [{ id: 'eth0', ipv4: null, prefix: null, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-S1:p1', a: { device: 'H1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'S1:p2-R1:g0/0', a: { device: 'S1', port: 'p2' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-S2:p1', a: { device: 'R1', port: 'g0/1' }, b: { device: 'S2', port: 'p1' } },
+      { id: 'S2:p2-H2:eth0', a: { device: 'S2', port: 'p2' }, b: { device: 'H2', port: 'eth0' } },
+    ],
+  },
+  CLI_INTRO: {
+    devices: [
+      {
+        id: 'PC1',
+        kind: 'host',
+        x: 40,
+        y: 140,
+        ports: [{ id: 'eth0', ipv4: '10.1.1.10', prefix: 24, adminUp: true }],
+        gateway: '10.1.1.1',
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 185,
+        y: 140,
+        ports: [
+          { id: 'g0/0', ipv4: '10.1.1.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '10.1.2.1', prefix: 24, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 330,
+        y: 140,
+        ports: [{ id: 'eth0', ipv4: '10.1.2.50', prefix: 24, adminUp: true }],
+        gateway: '10.1.2.1',
+        routes: [],
+        httpServer: { enabled: true, port: 80, body: 'CLI Lab Web Server OK' },
+      },
+    ],
+    links: [
+      { id: 'PC1:eth0-R1:g0/0', a: { device: 'PC1', port: 'eth0' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-SRV1:eth0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
+    ],
+  },
+  SOHO_HYBRID: {
+    devices: [
+      {
+        id: 'LAPTOP1',
+        kind: 'host',
+        x: 20,
+        y: 230,
+        ports: [{ id: 'wlan0', ipv4: '192.168.10.20', prefix: 24, adminUp: true }],
+        gateway: '192.168.10.1',
+        nameserver: '192.168.20.50',
+        wifiClient: { ssid: 'OFFICE-WiFi', passphrase: 'office2026' },
+        routes: [],
+      },
+      {
+        id: 'AP1',
+        kind: 'ap',
+        x: 20,
+        y: 110,
+        ports: [
+          { id: 'eth0', ipv4: null, prefix: null, adminUp: true },
+          { id: 'wlan1', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        wifiAp: {
+          ssid: 'OFFICE-WiFi',
+          security: 'wpa2',
+          passphrase: 'office2026',
+          channel: 6,
+          enabled: true,
+        },
+      },
+      {
+        id: 'PC1',
+        kind: 'host',
+        x: 150,
+        y: 230,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: null,
+        nameserver: '192.168.20.50',
+        routes: [],
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 150,
+        y: 110,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 270,
+        y: 110,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.10.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '192.168.20.1', prefix: 24, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 380,
+        y: 110,
+        ports: [{ id: 'eth0', ipv4: '192.168.20.50', prefix: 24, adminUp: true }],
+        gateway: '192.168.20.1',
+        routes: [],
+        dnsServer: { enabled: true, records: [['intranet.office.local', '192.168.20.50']] },
+        httpServer: { enabled: true, port: 80, body: 'KONEK Small Office Intranet OK' },
+      },
+    ],
+    links: [
+      { id: 'LAPTOP1:wlan0-AP1:wlan1', a: { device: 'LAPTOP1', port: 'wlan0' }, b: { device: 'AP1', port: 'wlan1' } },
+      { id: 'AP1:eth0-S1:p1', a: { device: 'AP1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'PC1:eth0-S1:p2', a: { device: 'PC1', port: 'eth0' }, b: { device: 'S1', port: 'p2' } },
+      { id: 'S1:p3-R1:g0/0', a: { device: 'S1', port: 'p3' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-SRV1:eth0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
+    ],
+  },
+  BRANCH_CAP: {
+    devices: [
+      {
+        id: 'PC1',
+        kind: 'host',
+        x: 20,
+        y: 150,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: '192.168.10.1',
+        routes: [],
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 115,
+        y: 150,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'FW1',
+        kind: 'firewall',
+        x: 210,
+        y: 150,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.10.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '198.51.100.2', prefix: 30, adminUp: true },
+        ],
+        gateway: '198.51.100.1',
+        routes: [],
+      },
+      {
+        id: 'ISP',
+        kind: 'router',
+        x: 305,
+        y: 150,
+        ports: [
+          { id: 'g0/0', ipv4: '198.51.100.1', prefix: 30, adminUp: true },
+          { id: 'g0/1', ipv4: '203.0.113.1', prefix: 24, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'WEB1',
+        kind: 'server',
+        x: 400,
+        y: 150,
+        ports: [{ id: 'eth0', ipv4: '203.0.113.80', prefix: 24, adminUp: true }],
+        gateway: '203.0.113.1',
+        routes: [],
+        httpServer: { enabled: true, port: 80, body: 'Branch WAN Web OK' },
+      },
+    ],
+    links: [
+      { id: 'PC1:eth0-S1:p1', a: { device: 'PC1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'S1:p2-FW1:g0/0', a: { device: 'S1', port: 'p2' }, b: { device: 'FW1', port: 'g0/0' } },
+      { id: 'FW1:g0/1-ISP:g0/0', a: { device: 'FW1', port: 'g0/1' }, b: { device: 'ISP', port: 'g0/0' } },
+      { id: 'ISP:g0/1-WEB1:eth0', a: { device: 'ISP', port: 'g0/1' }, b: { device: 'WEB1', port: 'eth0' } },
+    ],
+  },
 };
+
+export const BEGINNER_LABS: LabDefinition[] = [
+  {
+    id: 'B01',
+    mode: 'learning',
+    base: 'DIRECT_PAIR',
+    title: 'Your Very First Cable & Ping',
+    objectives: [
+      'Connect PC1:eth0 directly to PC2:eth0 using Connect mode.',
+      'Configure PC1 eth0 as 192.168.1.1/24 and PC2 eth0 as 192.168.1.2/24.',
+      'Use ✉ Send (PC1 → PC2) and watch the moving envelope deliver!',
+    ],
+    hints: [
+      'Tap Connect -> PC1 -> PC2 -> confirm eth0 ↔ eth0.',
+      'Open Configure on each PC and apply 192.168.1.1/24 and 192.168.1.2/24.',
+    ],
+    checks: [
+      {
+        check: 'linkPresent',
+        link: {
+          id: 'PC1:eth0-PC2:eth0',
+          a: { device: 'PC1', port: 'eth0' },
+          b: { device: 'PC2', port: 'eth0' },
+        },
+      },
+      { check: 'interfaceIPv4', device: 'PC1', port: 'eth0', address: '192.168.1.1', prefix: 24 },
+      { check: 'interfaceIPv4', device: 'PC2', port: 'eth0', address: '192.168.1.2', prefix: 24 },
+      { check: 'ping', source: 'PC1', destination: 'PC2', success: true },
+    ],
+    explanation: 'Two devices on the same IPv4 subnet with a healthy physical link exchange ARP and ICMP directly at Layer 2.',
+  },
+  {
+    id: 'B02',
+    mode: 'learning',
+    base: 'OSI_PATH',
+    title: 'How a Packet Travels Across Layers',
+    objectives: [
+      'H1 already has 192.168.10.10/24, and R1 separates LAN 10 from LAN 20, but H1 has no Default Gateway.',
+      'Configure H1 default gateway = 192.168.10.1.',
+      'Use ✉ Send (H1 → H2) to watch the envelope hop H1 → S1 → R1 → H2 and trace the hops.',
+    ],
+    hints: [
+      'Notice S1 is Layer-2 only (no IP address) and forwards frames transparently toward R1.',
+      'Set H1 default gateway to R1 g0/0 (192.168.10.1) in Configure or PC CLI (`route add default gw 192.168.10.1`).',
+    ],
+    checks: [
+      { check: 'gateway', device: 'H1', address: '192.168.10.1' },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+      {
+        check: 'tracerouteHops',
+        source: 'H1',
+        destination: 'H2',
+        expectedHops: ['192.168.10.1', '192.168.20.20'],
+      },
+    ],
+    explanation: 'Switches forward frames inside one LAN using MAC addresses; routers strip and rewrite L2 frames while forwarding IP packets between subnets.',
+  },
+  {
+    id: 'B03',
+    mode: 'learning',
+    base: 'SUBNET_LAB',
+    title: 'IPv4 Subnetting & /26 Prefix Practice',
+    objectives: [
+      'R1 has two /26 subnets: g0/0 = 192.168.50.1/26 (.0–.63) and g0/1 = 192.168.50.65/26 (.64–.127).',
+      'Assign H1 eth0 = 192.168.50.10/26 with gateway 192.168.50.1.',
+      'Assign H2 eth0 = 192.168.50.70/26 with gateway 192.168.50.65 and verify ping.',
+    ],
+    hints: [
+      'A /26 mask is 255.255.255.192 (block size 64: .0, .64, .128, .192).',
+      'Make sure prefix is 26 on both H1 and H2, not 24 — otherwise /24 overlaps both subnets!',
+    ],
+    checks: [
+      { check: 'interfaceIPv4', device: 'H1', port: 'eth0', address: '192.168.50.10', prefix: 26 },
+      { check: 'gateway', device: 'H1', address: '192.168.50.1' },
+      { check: 'interfaceIPv4', device: 'H2', port: 'eth0', address: '192.168.50.70', prefix: 26 },
+      { check: 'gateway', device: 'H2', address: '192.168.50.65' },
+      { check: 'ping', source: 'H1', destination: 'H2', success: true },
+    ],
+    explanation: 'Borrowing 2 host bits from /24 creates four /26 subnets (62 usable hosts each) cleanly separated by a router.',
+  },
+  {
+    id: 'B04',
+    mode: 'learning',
+    base: 'CLI_INTRO',
+    title: 'Cisco IOS CLI Modes: User, Privileged & Config',
+    objectives: [
+      'Open Terminal on R1 and walk through `enable` -> `configure terminal` -> `interface g0/1`.',
+      'Assign `ip address 10.1.2.1 255.255.255.0` and run `no shutdown` on R1 g0/1.',
+      'Verify with `show ip interface brief` and test `✉ Send` from PC1 to SRV1.',
+    ],
+    hints: [
+      'Prompt `R1>` is User mode; `R1#` is Privileged; `R1(config)#` is Global Config; `R1(config-if)#` is Interface Config.',
+      'Type `?` at any prompt or tap the quick keys above the terminal to inspect valid commands.',
+    ],
+    checks: [
+      { check: 'interfaceIPv4', device: 'R1', port: 'g0/1', address: '10.1.2.1', prefix: 24 },
+      { check: 'interfaceUp', device: 'R1', port: 'g0/1' },
+      { check: 'ping', source: 'PC1', destination: 'SRV1', success: true },
+    ],
+    explanation: 'Cisco IOS separates read-only inspection (`>` / `#`) from configuration changes (`(config)#` / `(config-if)#`) to prevent accidental outages.',
+  },
+];
 
 export const MVP_LABS: LabDefinition[] = [
   {
@@ -1484,7 +1915,62 @@ export const M6_LABS: LabDefinition[] = [
   },
 ];
 
-export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS, ...M4_LABS, ...M6_LABS];
+export const CAPSTONE_LABS: LabDefinition[] = [
+  {
+    id: 'L21',
+    mode: 'learning',
+    base: 'SOHO_HYBRID',
+    title: 'Small Office Hybrid LAN (Wired + Wi-Fi + Web)',
+    objectives: [
+      'Associate LAPTOP1 (`wlan0`) to AP1 (`OFFICE-WiFi`, WPA2 passphrase `office2026`).',
+      'Bring up R1 uplink interface `g0/1` (`no shutdown`) so LAN 10 reaches Server LAN 20.',
+      'Set PC1 default gateway to `192.168.10.1` and verify LAPTOP1 ping + `curl http://intranet.office.local/`.',
+    ],
+    hints: [
+      'Use `wifi connect OFFICE-WiFi office2026` on LAPTOP1 (or Configure -> Wireless Client).',
+      'Watch `✉ Send` from LAPTOP1 → SRV1: notice the envelope cross the dotted Wi-Fi radio and solid Ethernet cables!',
+    ],
+    checks: [
+      { check: 'wifiAssociated', client: 'LAPTOP1', ap: 'AP1', ssid: 'OFFICE-WiFi' },
+      { check: 'interfaceUp', device: 'R1', port: 'g0/1' },
+      { check: 'gateway', device: 'PC1', address: '192.168.10.1' },
+      { check: 'ping', source: 'LAPTOP1', destination: 'SRV1', success: true },
+      { check: 'httpGetCheck', source: 'PC1', url: 'http://intranet.office.local/', expectedStatus: 200 },
+    ],
+    explanation: 'Real office LANs bridge wireless clients and wired desktops through switches and routers to internal DNS and HTTP servers.',
+  },
+  {
+    id: 'L22',
+    mode: 'troubleshooting',
+    base: 'BRANCH_CAP',
+    title: 'Branch Office Full-Stack Troubleshooting',
+    objectives: [
+      'PC1 cannot ping WEB1 (203.0.113.80) or load HTTP on 203.0.113.80 — three layered faults are active.',
+      'Repair switch S1 port `p1` VLAN mismatch (`switchport access vlan 10`), remove the HTTP deny ACL on FW1, and enable Overload NAT/PAT on FW1 `g0/1`.',
+      'Verify PC1 can ping WEB1 and `curl http://203.0.113.80/` returns `200 OK`.',
+    ],
+    hints: [
+      'Layer 2 first: S1 p1 is in VLAN 20 while FW1 g0/0 is in VLAN 10 — move S1 p1 back to VLAN 10.',
+      'Layer 3/NAT + Security: run `show access-lists` and `no access-list 1` on FW1, plus `ip nat inside source overload g0/1 192.168.10.0/24`.',
+    ],
+    checks: [
+      { check: 'switchPortVlan', device: 'S1', port: 'p1', mode: 'access', accessVlan: 10 },
+      { check: 'natEnabled', device: 'FW1', outIface: 'g0/1' },
+      { check: 'ping', source: 'PC1', destination: 'WEB1', success: true },
+      { check: 'httpGetCheck', source: 'PC1', url: 'http://203.0.113.80/', expectedStatus: 200 },
+    ],
+    explanation: 'Systematic OSI troubleshooting checks Layer 2 switching/VLANs, then Layer 3 routing/NAT, and finally Layer 4+ firewall policies.',
+  },
+];
+
+export const ALL_LABS: LabDefinition[] = [
+  ...BEGINNER_LABS,
+  ...MVP_LABS,
+  ...M3_LABS,
+  ...M4_LABS,
+  ...M6_LABS,
+  ...CAPSTONE_LABS,
+];
 
 export function buildBaseTopology(key: BaseTopologyKey): {
   network: Network;
@@ -1586,6 +2072,12 @@ export function buildLabNetwork(labId: string): {
   const { network, positions } = buildBaseTopology(lab.base);
 
   switch (lab.id) {
+    case 'B04': {
+      const r1 = network.devices.get('R1') as IpDevice;
+      r1.setIp('g0/1', null);
+      r1.getInterface('g0/1')!.up = false;
+      break;
+    }
     case 'L01': {
       (network.devices.get('H1') as IpDevice).setIp('eth0', null);
       (network.devices.get('H2') as IpDevice).setIp('eth0', null);
@@ -1643,6 +2135,22 @@ export function buildLabNetwork(labId: string): {
       break;
     }
     case 'L19': {
+      const fw = network.devices.get('FW1') as IpDevice;
+      fw.addAclRule({ verdict: 'drop', proto: 'tcp', dport: 80 });
+      break;
+    }
+    case 'L21': {
+      const laptop = network.devices.get('LAPTOP1') as IpDevice;
+      laptop.wifiClient = { ssid: 'Wrong-WiFi', passphrase: '' };
+      network.devices.get('R1')!.getInterface('g0/1')!.up = false;
+      break;
+    }
+    case 'L22': {
+      const s1 = network.devices.get('S1');
+      if (s1 && 'setAccessVlan' in s1) {
+        (s1 as SwitchDevice).setAccessVlan('p1', 20);
+        (s1 as SwitchDevice).setAccessVlan('p2', 10);
+      }
       const fw = network.devices.get('FW1') as IpDevice;
       fw.addAclRule({ verdict: 'drop', proto: 'tcp', dport: 80 });
       break;

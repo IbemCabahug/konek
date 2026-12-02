@@ -18,7 +18,13 @@ export type BaseTopologyKey =
   | 'IPV6_DUAL'
   | 'PORT_SEC'
   | 'TS_OSPF_ACL'
-  | 'TS_EDGE';
+  | 'TS_EDGE'
+  | 'DIRECT_PAIR'
+  | 'OSI_PATH'
+  | 'SUBNET_LAB'
+  | 'CLI_INTRO'
+  | 'SOHO_HYBRID'
+  | 'BRANCH_CAP';
 
 export type LabCheck =
   | {

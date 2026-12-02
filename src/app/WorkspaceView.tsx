@@ -324,8 +324,8 @@ function WorkspaceInner({
     }
 
     wirePlayingRef.current = true;
-    const hopMs = Math.max(220, Math.min(900, Math.round(620 / speedRef.current)));
-    const animMs = Math.max(180, hopMs - 40);
+    const hopMs = Math.max(450, Math.min(2600, Math.round(1250 / speedRef.current)));
+    const animMs = Math.max(380, hopMs - 80);
 
     for (const t of batch) {
       const link = net.links.get(t.linkId);
@@ -376,7 +376,7 @@ function WorkspaceInner({
         toastClearTimerRef.current = window.setTimeout(() => {
           toastClearTimerRef.current = null;
           setWireToast(null);
-        }, 1800);
+        }, 2600);
       }
     }, hopMs);
   }, []);

@@ -153,6 +153,30 @@ export function HomeView({
             </div>
           </div>
 
+          {!progress['B01']?.completed && (
+            <div className="quickstart-card">
+              <div className="quickstart-info">
+                <strong>New to networking? Start here</strong>
+                <div className="muted">
+                  Follow the Cisco-style beginner path from Module 0 (first cable &amp; IPv4) to Module 7 (hybrid Wi-Fi &amp; branch troubleshooting).
+                </div>
+              </div>
+              <div className="row" style={{ flexShrink: 0 }}>
+                <button
+                  onClick={() => {
+                    const firstLesson = COURSE_MODULES[0]?.lessons[0];
+                    if (firstLesson) setActiveLesson(firstLesson);
+                  }}
+                >
+                  Read Lesson 0.1
+                </button>
+                <button className="primary" onClick={() => onOpenLab('B01')}>
+                  Start First Lab (B01)
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="row" style={{ marginBottom: 10 }}>
             <button
               className={trackFilter === 'all' ? 'active' : ''}
@@ -368,11 +392,21 @@ export function HomeView({
                 Lesson {activeLesson.code}
                 {activeLesson.labId ? ` · ${activeLesson.labId}` : ''}: {activeLesson.title}
               </strong>
-              <span className="pill">~{activeLesson.durationMin} min</span>
+              <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                {activeLesson.level && <span className="pill">{activeLesson.level}</span>}
+                <span className="pill">~{activeLesson.durationMin} min</span>
+              </div>
             </div>
             <p className="muted" style={{ margin: 0 }}>
               {activeLesson.summary}
             </p>
+
+            {activeLesson.analogy && (
+              <div className="lesson-analogy">
+                <strong style={{ fontSize: 12 }}>Real-world analogy</strong>
+                <div>{activeLesson.analogy}</div>
+              </div>
+            )}
 
             <div>
               <strong style={{ fontSize: 13 }}>Key concepts</strong>
@@ -384,6 +418,19 @@ export function HomeView({
                 ))}
               </ul>
             </div>
+
+            {activeLesson.tryItSteps && activeLesson.tryItSteps.length > 0 && (
+              <div>
+                <strong style={{ fontSize: 13 }}>Step-by-step lab guide</strong>
+                <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+                  {activeLesson.tryItSteps.map((step, idx) => (
+                    <li key={idx} style={{ marginBottom: 4, fontSize: 13 }}>
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
 
             {activeLesson.commands.length > 0 && (
               <div>
