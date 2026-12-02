@@ -14,6 +14,7 @@ import {
   createDevice,
   ipv6CidrToString,
   restoreNetwork,
+  sendSimplePdu,
   serializeNetwork,
   type Device,
   type DeviceKind,
@@ -91,6 +92,8 @@ function projectNodes(
   posMap: Record<string, { x: number; y: number }>,
   connectFrom: string | null,
   hopDeviceId: string | null = null,
+  pduFrom: string | null = null,
+  dropDevId: string | null = null,
 ): WbNode[] {
   return [...net.devices.values()].map((d) => {
     const allUp =
@@ -109,6 +112,8 @@ function projectNodes(
         allUp,
         connectSrc: d.id === connectFrom,
         hopActive: d.id === hopDeviceId,
+        pduSrc: d.id === pduFrom,
+        dropActive: d.id === dropDevId,
       },
     };
   });
@@ -206,6 +211,9 @@ function WorkspaceInner({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  const [sendMode, setSendMode] = useState(false);
+  const [sendFrom, setSendFrom] = useState<string | null>(null);
+  const [dropDeviceId, setDropDeviceId] = useState<string | null>(null);
   const [portPicker, setPortPicker] = useState<{
     aId: string;
     bId: string;
@@ -233,7 +241,7 @@ function WorkspaceInner({
   const [traces, setTraces] = useState<TraceEvent[]>([]);
   const [selectedTrace, setSelectedTrace] = useState<TraceEvent | null>(null);
   const [wireToast, setWireToast] = useState<string | null>(null);
-  const [banner, setBanner] = useState<{ text: string; error?: boolean } | null>(null);
+  const [banner, setBanner] = useState<{ text: string; error?: boolean; ok?: boolean } | null>(null);
   const [labReport, setLabReport] = useState<LabGradeReport | null>(null);
 
   const [cliTranscripts, setCliTranscripts] = useState<Record<string, string>>({});
@@ -241,8 +249,21 @@ function WorkspaceInner({
   const [, setPulse] = useState(0);
 
   const activePulsesRef = useRef<Map<string, ActiveEdgePulse>>(new Map());
-  const pulseTimersRef = useRef<Map<string, number>>(new Map());
+  const wireQueueRef = useRef<WireTransfer[]>([]);
+  const wirePlayingRef = useRef(false);
+  const wireStepTimerRef = useRef<number | null>(null);
+  const toastClearTimerRef = useRef<number | null>(null);
+  const dropFlashTimerRef = useRef<number | null>(null);
+  const activePduCancelRef = useRef<(() => void) | null>(null);
   const hopTraceRef = useRef<TraceEvent | null>(null);
+  const speedRef = useRef(speed);
+  const selectedEdgeRef = useRef(selectedEdgeId);
+  const sendFromRef = useRef(sendFrom);
+  const dropDeviceRef = useRef(dropDeviceId);
+  speedRef.current = speed;
+  selectedEdgeRef.current = selectedEdgeId;
+  sendFromRef.current = sendFrom;
+  dropDeviceRef.current = dropDeviceId;
   const wsFileInputRef = useRef<HTMLInputElement>(null);
 
   const historyRef = useRef<{ stack: SaveFile[]; index: number }>({
@@ -253,35 +274,131 @@ function WorkspaceInner({
 
   const { fitView } = useReactFlow();
 
-  useEffect(() => {
-    return () => {
-      for (const tid of pulseTimersRef.current.values()) window.clearTimeout(tid);
-      pulseTimersRef.current.clear();
-    };
+  const clearWirePlayback = useCallback(() => {
+    wireQueueRef.current = [];
+    wirePlayingRef.current = false;
+    activePulsesRef.current.clear();
+    if (wireStepTimerRef.current !== null) {
+      window.clearTimeout(wireStepTimerRef.current);
+      wireStepTimerRef.current = null;
+    }
+    if (toastClearTimerRef.current !== null) {
+      window.clearTimeout(toastClearTimerRef.current);
+      toastClearTimerRef.current = null;
+    }
+    if (dropFlashTimerRef.current !== null) {
+      window.clearTimeout(dropFlashTimerRef.current);
+      dropFlashTimerRef.current = null;
+    }
+    if (activePduCancelRef.current) {
+      activePduCancelRef.current();
+      activePduCancelRef.current = null;
+    }
+    setDropDeviceId(null);
+    setWireToast(null);
   }, []);
 
-  const attachNetworkHooks = useCallback((net: Network) => {
-    net.onTrace = () => {
-      setTraces([...net.traceLog]);
+  useEffect(() => {
+    return () => {
+      clearWirePlayback();
     };
-    net.onWireTransfer = (t: WireTransfer) => {
-      const from = net.devices.get(t.fromDeviceId)?.name ?? t.fromDeviceId;
-      const to = net.devices.get(t.toDeviceId)?.name ?? t.toDeviceId;
-      setWireToast(`${t.kind.toUpperCase()} ${from} → ${to}`);
+  }, [clearWirePlayback]);
+
+  const drainWireQueue = useCallback(() => {
+    if (wirePlayingRef.current || wireQueueRef.current.length === 0) return;
+
+    const net = netRef.current;
+    const first = wireQueueRef.current.shift()!;
+    const batch: WireTransfer[] = [first];
+    while (
+      batch.length < 6 &&
+      wireQueueRef.current.length > 0 &&
+      wireQueueRef.current[0].start === first.start
+    ) {
+      batch.push(wireQueueRef.current.shift()!);
+    }
+
+    if (toastClearTimerRef.current !== null) {
+      window.clearTimeout(toastClearTimerRef.current);
+      toastClearTimerRef.current = null;
+    }
+
+    wirePlayingRef.current = true;
+    const hopMs = Math.max(220, Math.min(900, Math.round(620 / speedRef.current)));
+    const animMs = Math.max(180, hopMs - 40);
+
+    for (const t of batch) {
       const link = net.links.get(t.linkId);
       const reverse = Boolean(link && link.b.device.id === t.fromDeviceId);
-      activePulsesRef.current.set(t.linkId, { id: t.id, kind: t.kind, reverse });
-      const prevTimer = pulseTimersRef.current.get(t.linkId);
-      if (prevTimer !== undefined) window.clearTimeout(prevTimer);
-      setEdges(projectEdges(net, null, activePulsesRef.current, hopTraceRef.current));
-      const tid = window.setTimeout(() => {
-        activePulsesRef.current.delete(t.linkId);
-        pulseTimersRef.current.delete(t.linkId);
-        setEdges(projectEdges(netRef.current, null, activePulsesRef.current, hopTraceRef.current));
-      }, 620);
-      pulseTimersRef.current.set(t.linkId, tid);
-    };
+      activePulsesRef.current.set(t.linkId, {
+        id: t.id,
+        kind: t.kind,
+        reverse,
+        durationMs: animMs,
+      });
+    }
+
+    if (batch.length === 1) {
+      const t = batch[0];
+      const from = net.devices.get(t.fromDeviceId)?.name ?? t.fromDeviceId;
+      const to = net.devices.get(t.toDeviceId)?.name ?? t.toDeviceId;
+      const link = net.links.get(t.linkId);
+      const via = link?.medium === 'wifi' ? ' [Wi-Fi]' : '';
+      setWireToast(`✉ ${t.kind.toUpperCase()} ${from} → ${to}${via}`);
+    } else {
+      const t = batch[0];
+      const from = net.devices.get(t.fromDeviceId)?.name ?? t.fromDeviceId;
+      setWireToast(`✉ ${t.kind.toUpperCase()} ${from} → ${batch.length} links`);
+    }
+
+    setEdges(
+      projectEdges(net, selectedEdgeRef.current, activePulsesRef.current, hopTraceRef.current),
+    );
+
+    wireStepTimerRef.current = window.setTimeout(() => {
+      wireStepTimerRef.current = null;
+      for (const t of batch) {
+        const cur = activePulsesRef.current.get(t.linkId);
+        if (cur && cur.id === t.id) activePulsesRef.current.delete(t.linkId);
+      }
+      wirePlayingRef.current = false;
+      setEdges(
+        projectEdges(
+          netRef.current,
+          selectedEdgeRef.current,
+          activePulsesRef.current,
+          hopTraceRef.current,
+        ),
+      );
+      if (wireQueueRef.current.length > 0) {
+        drainWireQueue();
+      } else {
+        toastClearTimerRef.current = window.setTimeout(() => {
+          toastClearTimerRef.current = null;
+          setWireToast(null);
+        }, 1800);
+      }
+    }, hopMs);
   }, []);
+
+  const attachNetworkHooks = useCallback(
+    (net: Network) => {
+      net.onTrace = () => {
+        setTraces([...net.traceLog]);
+      };
+      net.onWireTransfer = (t: WireTransfer) => {
+        const q = wireQueueRef.current;
+        if (q.length >= 24) {
+          const noiseIdx = q.findIndex((item) => item.kind === 'stp' || item.kind === 'udp');
+          if (noiseIdx >= 0) q.splice(noiseIdx, 1);
+          else q.shift();
+        }
+        q.push(t);
+        drainWireQueue();
+      };
+    },
+    [drainWireQueue],
+  );
 
   const syncHistoryMeta = useCallback(() => {
     const h = historyRef.current;
@@ -319,6 +436,7 @@ function WorkspaceInner({
       const h = historyRef.current;
       const nextIdx = h.index + delta;
       if (nextIdx < 0 || nextIdx >= h.stack.length) return;
+      clearWirePlayback();
       const targetSnap = h.stack[nextIdx];
       const restored = restoreNetwork(targetSnap);
       netRef.current = restored.network;
@@ -335,6 +453,10 @@ function WorkspaceInner({
       setSelectedEdgeId(null);
       setConnectMode(false);
       setConnectFrom(null);
+      setSendMode(false);
+      setSendFrom(null);
+      sendFromRef.current = null;
+      dropDeviceRef.current = null;
       setPortPicker(null);
       setNodes(projectNodes(restored.network, restored.positions, null));
       setEdges(projectEdges(restored.network, null));
@@ -343,7 +465,7 @@ function WorkspaceInner({
       setPulse((n) => n + 1);
       setBanner({ text: delta < 0 ? 'Undid last change' : 'Redid change' });
     },
-    [attachNetworkHooks, syncHistoryMeta],
+    [attachNetworkHooks, clearWirePlayback, syncHistoryMeta],
   );
 
   useEffect(() => {
@@ -370,9 +492,11 @@ function WorkspaceInner({
       cf: string | null = connectFrom,
       selEdge: string | null = selectedEdgeId,
       hop: TraceEvent | null = hopTraceRef.current,
+      pduFrom: string | null = sendFromRef.current,
+      dropDev: string | null = dropDeviceRef.current,
     ) => {
       const net = netRef.current;
-      setNodes(projectNodes(net, posRef.current, cf, hop?.deviceId ?? null));
+      setNodes(projectNodes(net, posRef.current, cf, hop?.deviceId ?? null, pduFrom, dropDev));
       setEdges(projectEdges(net, selEdge, activePulsesRef.current, hop));
       setClock(net.now);
       setTraces([...net.traceLog]);
@@ -452,8 +576,70 @@ function WorkspaceInner({
     setPortPicker({ aId: devA.id, bId: devB.id, aPort: freeA, bPort: freeB });
   };
 
+  const launchSimplePdu = (srcId: string, dstId: string) => {
+    const net = netRef.current;
+    const srcName = net.devices.get(srcId)?.name ?? srcId;
+    const dstName = net.devices.get(dstId)?.name ?? dstId;
+
+    if (activePduCancelRef.current) {
+      activePduCancelRef.current();
+      activePduCancelRef.current = null;
+    }
+    if (dropFlashTimerRef.current !== null) {
+      window.clearTimeout(dropFlashTimerRef.current);
+      dropFlashTimerRef.current = null;
+    }
+    dropDeviceRef.current = null;
+    setDropDeviceId(null);
+    setPaused(false);
+    setBanner({ text: `✉ Sending packet: ${srcName} → ${dstName}...` });
+
+    const handle = sendSimplePdu(net, srcId, dstId, (res) => {
+      activePduCancelRef.current = null;
+      setBanner({ text: res.summary, ok: res.ok, error: !res.ok });
+      if (!res.ok && res.dropDeviceId) {
+        dropDeviceRef.current = res.dropDeviceId;
+        setDropDeviceId(res.dropDeviceId);
+        syncAll(null, selectedEdgeRef.current, hopTraceRef.current, null, res.dropDeviceId);
+        dropFlashTimerRef.current = window.setTimeout(() => {
+          dropFlashTimerRef.current = null;
+          dropDeviceRef.current = null;
+          setDropDeviceId(null);
+          syncAll(null, selectedEdgeRef.current, hopTraceRef.current, sendFromRef.current, null);
+        }, 3000);
+      } else {
+        syncAll(null, selectedEdgeRef.current, hopTraceRef.current, null, null);
+      }
+    });
+    activePduCancelRef.current = handle.cancel;
+  };
+
   const handleNodeClick = (_: unknown, node: WbNode) => {
     setSelectedEdgeId(null);
+    if (sendMode) {
+      if (!sendFrom) {
+        sendFromRef.current = node.id;
+        setSendFrom(node.id);
+        setSelectedId(node.id);
+        setBanner({ text: `Send from ${node.data.label}: tap destination device` });
+        syncAll(null, null, hopTraceRef.current, node.id, dropDeviceRef.current);
+        return;
+      }
+      if (sendFrom === node.id) {
+        sendFromRef.current = null;
+        setSendFrom(null);
+        setBanner({ text: 'Send mode: tap source device, then destination' });
+        syncAll(null, null, hopTraceRef.current, null, dropDeviceRef.current);
+        return;
+      }
+      const src = sendFrom;
+      setSendMode(false);
+      sendFromRef.current = null;
+      setSendFrom(null);
+      setSelectedId(node.id);
+      launchSimplePdu(src, node.id);
+      return;
+    }
     if (!connectMode) {
       setSelectedId(node.id);
       return;
@@ -523,6 +709,7 @@ function WorkspaceInner({
 
   const handleResetLab = () => {
     if (!lab) return;
+    clearWirePlayback();
     const rebuilt = lab.customSave
       ? { lab, ...restoreNetwork(lab.customSave) }
       : buildLabNetwork(lab.id);
@@ -532,12 +719,15 @@ function WorkspaceInner({
     setCliTranscripts({});
     setLab(rebuilt.lab);
     setLabReport(null);
-    setWireToast(null);
+    setSendMode(false);
+    setSendFrom(null);
+    sendFromRef.current = null;
+    dropDeviceRef.current = null;
     attachNetworkHooks(rebuilt.network);
     const first = [...rebuilt.network.devices.values()][0];
     setSelectedId(first?.id ?? null);
     resetHistory(rebuilt.network, rebuilt.positions);
-    syncAll(null, null);
+    syncAll(null, null, null, null, null);
     setBanner({ text: `${lab.id} reset to initial state` });
     setTimeout(() => fitView({ padding: 0.2 }), 40);
   };
@@ -549,10 +739,27 @@ function WorkspaceInner({
     const next = !connectMode;
     setConnectMode(next);
     setConnectFrom(null);
+    setSendMode(false);
+    setSendFrom(null);
+    sendFromRef.current = null;
     setBanner({
       text: next ? 'Connect mode: tap source device, then destination' : 'Connect cancelled',
     });
-    syncAll(null, null);
+    syncAll(null, null, hopTraceRef.current, null, dropDeviceRef.current);
+  };
+
+  const toggleSend = () => {
+    const next = !sendMode;
+    setSendMode(next);
+    setSendFrom(null);
+    sendFromRef.current = null;
+    setConnectMode(false);
+    setConnectFrom(null);
+    setPortPicker(null);
+    setBanner({
+      text: next ? 'Send mode: tap source device, then destination' : 'Send cancelled',
+    });
+    syncAll(null, null, hopTraceRef.current, null, dropDeviceRef.current);
   };
 
   return (
@@ -578,6 +785,9 @@ function WorkspaceInner({
           <button onClick={() => addDevice('ap')}>+ AP</button>
           <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
             {connectMode ? 'Cancel link' : 'Connect'}
+          </button>
+          <button className={sendMode ? 'active' : ''} onClick={toggleSend}>
+            {sendMode ? 'Cancel send' : '✉ Send'}
           </button>
           <button
             onClick={() => applyHistoryStep(-1)}
@@ -635,6 +845,9 @@ function WorkspaceInner({
         <button className={connectMode ? 'active' : ''} onClick={toggleConnect}>
           {connectMode ? 'Cancel' : 'Connect'}
         </button>
+        <button className={sendMode ? 'active' : ''} onClick={toggleSend}>
+          {sendMode ? 'Cancel ✉' : '✉ Send'}
+        </button>
         <button
           onClick={() => applyHistoryStep(-1)}
           disabled={!historyMeta.canUndo}
@@ -689,7 +902,10 @@ function WorkspaceInner({
       )}
 
       {banner && (
-        <div className={`status-banner${banner.error ? ' error' : ''}`} role="status">
+        <div
+          className={`status-banner${banner.error ? ' error' : banner.ok ? ' ok' : ''}`}
+          role="status"
+        >
           <span>{banner.text}</span>
           <button
             style={{ minHeight: 28, minWidth: 28, padding: '0 8px', fontSize: 12 }}
@@ -860,19 +1076,19 @@ function WorkspaceInner({
                 }}
                 onChangeSpeed={(s) => setSpeed(s)}
                 onResetDynamic={() => {
+                  clearWirePlayback();
                   netRef.current.resetDynamicState();
                   hopTraceRef.current = null;
                   setSelectedTrace(null);
-                  setWireToast(null);
-                  syncAll();
+                  syncAll(null, selectedEdgeRef.current, null, sendFromRef.current, null);
                   setBanner({ text: 'Cleared ARP caches, MAC tables, and trace log' });
                 }}
                 onClearTrace={() => {
+                  clearWirePlayback();
                   netRef.current.clearTrace();
                   hopTraceRef.current = null;
                   setSelectedTrace(null);
-                  setWireToast(null);
-                  syncAll();
+                  syncAll(null, selectedEdgeRef.current, null, sendFromRef.current, null);
                 }}
               />
             )}
@@ -1027,9 +1243,36 @@ function WorkspaceInner({
                     <button
                       onClick={() => {
                         setDevicesModalOpen(false);
+                        if (sendMode && sendFrom && sendFrom !== d.id) {
+                          const src = sendFrom;
+                          setSendMode(false);
+                          sendFromRef.current = null;
+                          setSendFrom(null);
+                          setSelectedId(d.id);
+                          launchSimplePdu(src, d.id);
+                        } else {
+                          setConnectMode(false);
+                          setConnectFrom(null);
+                          setSendMode(true);
+                          sendFromRef.current = d.id;
+                          setSendFrom(d.id);
+                          setSelectedId(d.id);
+                          syncAll(null, null, hopTraceRef.current, d.id, dropDeviceRef.current);
+                          setBanner({ text: `Send from ${d.name}: pick destination device` });
+                        }
+                      }}
+                    >
+                      {sendMode && sendFrom && sendFrom !== d.id ? 'Send to' : '✉ Send'}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setDevicesModalOpen(false);
                         if (connectMode && connectFrom && connectFrom !== d.id) {
                           openPortPickerFor(connectFrom, d.id);
                         } else {
+                          setSendMode(false);
+                          setSendFrom(null);
+                          sendFromRef.current = null;
                           setConnectMode(true);
                           setConnectFrom(d.id);
                           syncAll(d.id, null);
@@ -1146,6 +1389,7 @@ function WorkspaceInner({
                   try {
                     const parsedObj = JSON.parse(jsonModal.text) as { schema?: unknown };
                     if (parsedObj?.schema === 'konek-lab') {
+                      clearWirePlayback();
                       const imported = parseCustomLabJson(jsonModal.text);
                       netRef.current = imported.network;
                       posRef.current = imported.positions;
@@ -1153,18 +1397,22 @@ function WorkspaceInner({
                       setCliTranscripts({});
                       setLab(imported.lab);
                       setLabReport(null);
+                      setSendMode(false);
+                      setSendFrom(null);
+                      sendFromRef.current = null;
                       setProjectName(imported.lab.title);
                       setTab('lab');
                       attachNetworkHooks(imported.network);
                       const first = [...imported.network.devices.values()][0];
                       setSelectedId(first?.id ?? null);
                       resetHistory(imported.network, imported.positions);
-                      syncAll(null, null);
+                      syncAll(null, null, null, null, null);
                       setJsonModal({ open: false, text: '' });
                       setBanner({ text: `Imported Teacher Lab "${imported.lab.title}"` });
                       setTimeout(() => fitView({ padding: 0.2 }), 40);
                       return;
                     }
+                    clearWirePlayback();
                     const imported = importProjectJson(jsonModal.text);
                     netRef.current = imported.network;
                     posRef.current = imported.positions;
@@ -1172,11 +1420,14 @@ function WorkspaceInner({
                     setCliTranscripts({});
                     setLab(null);
                     setLabReport(null);
+                    setSendMode(false);
+                    setSendFrom(null);
+                    sendFromRef.current = null;
                     attachNetworkHooks(imported.network);
                     const first = [...imported.network.devices.values()][0];
                     setSelectedId(first?.id ?? null);
                     resetHistory(imported.network, imported.positions);
-                    syncAll(null, null);
+                    syncAll(null, null, null, null, null);
                     setJsonModal({ open: false, text: '' });
                     setBanner({ text: 'Imported valid KONEK JSON project' });
                     setTimeout(() => fitView({ padding: 0.2 }), 40);

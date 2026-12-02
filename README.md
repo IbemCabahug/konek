@@ -8,7 +8,7 @@ KONEK is an offline-first educational network simulator built for Android smartp
 
 ## Core Capabilities
 
-- **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI, GUI inspector, animated packet flow & hop-sync trace, and offline storage (`IndexedDB` + native `.json` file/share import & export).
+- **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI, GUI inspector, `✉ Send` tap-to-send moving envelope animation (`wired` & `Wi-Fi`), hop-sync packet trace, and offline storage (`IndexedDB` + native `.json` file/share import & export).
 - **20 Guided Labs across 6 Modules (`L01`–`L20`)**:
   - **Module 1–2**: Ethernet switching, ARP, IPv4 subnetting, default gateways, static routing, and broken link troubleshooting (`L01`–`L05`).
   - **Module 3**: 802.1Q VLAN access & trunking, Router-on-a-Stick, multi-hop traceroute, STP BPDU root election, DHCP, DNS, and HTTP (`L06`–`L11`).

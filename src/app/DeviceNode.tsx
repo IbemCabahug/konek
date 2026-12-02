@@ -9,6 +9,8 @@ export interface WbNodeData extends Record<string, unknown> {
   allUp: boolean;
   connectSrc: boolean;
   hopActive?: boolean;
+  pduSrc?: boolean;
+  dropActive?: boolean;
 }
 
 export type WbNode = Node<WbNodeData>;
@@ -144,7 +146,7 @@ function WbDeviceNodeInner({ data, selected }: NodeProps<WbNode>) {
     <div
       className={`wb-node${selected ? ' selected' : ''}${data.connectSrc ? ' connect-src' : ''}${
         data.hopActive ? ' hop-active' : ''
-      }`}
+      }${data.pduSrc ? ' pdu-src' : ''}${data.dropActive ? ' drop-active' : ''}`}
       aria-label={`${data.label} (${data.kind}) ${data.allUp ? 'UP' : 'DOWN'}`}
     >
       <Handle

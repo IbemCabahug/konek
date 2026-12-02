@@ -325,3 +325,19 @@
   - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.30 kB`), `dist/assets/index-DNJl7jdd.css` (`29.88 kB` / `5.56 kB` gzip), `dist/assets/index-ClyM4NmI.js` (`635.66 kB` / `188.66 kB` gzip)
   - **Playwright (`390×844`):** Verified `0/20 completed` (`L18`–`L20`), `Pick .json file`, `L18` `Port-Sec OFF` -> `Port-Sec ON`, `H1` ping trace tap highlighting `.wb-node.hop-active`, and `More` -> `Build Teacher Lab` -> `Add check` -> `Save to Custom Labs` persistence on Home (`0` console errors / `0` warnings).
   - **Capacitor & Android APK:** `npx.cmd cap sync android` (`0.255s`), `.\gradlew.bat assembleDebug` **BUILD SUCCESSFUL in 2m 42s** — `app-debug.apk`: **`4,456,541` bytes** (`4.25 MB`); ADB `AUTH_DEVICES=0` (phone disconnected during run, ready to install).
+
+---
+
+## 17. Animated Moving Envelope (`✉ Send` Simple PDU Simulation, 2026-12-02)
+
+- **Scope implemented:**
+  - **Real-Engine Simple PDU Helper (`src/engine/pdu.ts`):** `sendSimplePdu()` executes real ICMPv4 (or ICMPv6 fallback) probes between L3 endpoints, rejects L2 switches/APs cleanly, and inspects trace events (`acl-deny`, `drop`, `route-miss`, `ttl-exceeded`, `arp-timeout`, `ndp-timeout`, `auth-fail`) to attribute drops to the exact device.
+  - **SVG Envelope Edge Animation (`src/app/PacketEdge.tsx`):** Replaced pulse circle with a color-coded `22×15` SVG envelope (`✉`) gliding via pure SVG `<animateMotion>` along wired Ethernet and dotted Wi-Fi links, plus active edge highlight (CSP-clean, hidden under `@media (prefers-reduced-motion: reduce)`).
+  - **Paced Hop-by-Hop Queue & Node Highlights (`src/app/WorkspaceView.tsx`, `src/app/DeviceNode.tsx`, `src/app/styles.css`):** Added `✉ Send` in portrait/landscape toolbars and Accessible Devices modal, source selection ring (`.wb-node.pdu-src`), drop ring (`.wb-node.drop-active`), and a bounded 24-entry hop playback queue with live `✉ <PROTO> <FROM> → <TO>` toast and delivery/drop status banner.
+- **Verification after final code edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `17` test files, **`63` passed, `0` failed** (`8.58s`; `tests/pdu-animation.test.ts` `4/4` covering Wi-Fi+wired delivery, L15 ACL drop attribution, ICMPv6 fallback, and L2 rejection)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`456.01ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.30 kB`), `dist/assets/index--EoaIT8y.css` (`30.07 kB` / `5.59 kB` gzip), `dist/assets/index-BqbcVNA-.js` (`643.28 kB` / `190.82 kB` gzip)
+  - **Playwright (`390×844` & `844×390`):** Verified Topo B `✉ Send` `H1` -> `H2` (`.wb-node.pdu-src`, `g.packet-dot animateMotion`, `.packet-toast`, `✓ Delivered: H1 → H2 (192.168.20.20, 1280ms)`), L2 `S1` rejection banner, L05 `H1` -> `H2` drop attribution (`✗ Dropped at R1: no usable route to 192.168.20.20` + `.wb-node.drop-active`), landscape toolbar (`10` buttons, `0` overlaps), and `0` console errors / `0` warnings.
+  - **Capacitor & Android APK:** `npx.cmd cap sync android` (`0.431s`), `.\gradlew.bat assembleDebug` **BUILD SUCCESSFUL in 1m 20s** — `app-debug.apk`: **`4,459,064` bytes** (`4.25 MB`). Connected test phone `adb install -r`: `Success`, `am start -n io.konek.app/.MainActivity` dispatched before USB went offline (`AUTH_DEVICES=0`; `APP_LOGCAT_ERRORS=0`).
