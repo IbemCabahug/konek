@@ -568,16 +568,40 @@ textarea {
   gap: 8px;
 }
 
+.device-picker-modal {
+  max-width: 520px;
+}
+
+@media (min-width: 640px) and (orientation: landscape) {
+  .device-picker-modal {
+    max-width: 720px;
+  }
+
+  .device-picker-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .device-picker-option {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.device-picker-option svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .device-picker-option:hover {
@@ -589,7 +613,13 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.device-picker-copy .muted {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .help-details {
@@ -730,10 +760,13 @@ textarea {
 }
 
 .sheet-tabs button {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 40px;
   padding: 4px 6px;
   font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sheet-tabs button.sheet-exit-full {
@@ -958,6 +991,7 @@ textarea {
   align-items: stretch;
   gap: 2px;
   width: 100%;
+  min-width: 0;
   min-height: 0;
   padding: 2px;
   border: none;
@@ -966,6 +1000,9 @@ textarea {
   color: inherit;
   font: inherit;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
   cursor: pointer;
 }
 
@@ -1022,6 +1059,7 @@ textarea {
   width: 100%;
   max-width: 460px;
   max-height: 88dvh;
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--bg);
   border: 1px solid var(--border);

@@ -1007,7 +1007,7 @@ function WorkspaceInner({
             if (e.target === e.currentTarget) closeDeviceModal();
           }}
         >
-          <div className="modal-box">
+          <div className="modal-box device-picker-modal">
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <strong>Add device</strong>
               <button type="button" onClick={closeDeviceModal} aria-label="Close Add device modal">
