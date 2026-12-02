@@ -147,6 +147,14 @@ function validateLabCheck(raw: unknown): raw is LabCheck {
       );
     case 'natEnabled':
       return isNonEmptyString(c.device, 40) && isNonEmptyString(c.outIface, 24);
+    case 'portSecurity':
+      return (
+        isNonEmptyString(c.device, 40) &&
+        isNonEmptyString(c.port, 24) &&
+        (c.maxMacs === undefined ||
+          (typeof c.maxMacs === 'number' && Number.isInteger(c.maxMacs) && c.maxMacs >= 1 && c.maxMacs <= 16)) &&
+        (c.violation === undefined || c.violation === 'restrict' || c.violation === 'shutdown')
+      );
     default:
       return false;
   }

@@ -15,7 +15,10 @@ export type BaseTopologyKey =
   | 'OSPF_TRI'
   | 'FW_ACL'
   | 'NAT_EDGE'
-  | 'IPV6_DUAL';
+  | 'IPV6_DUAL'
+  | 'PORT_SEC'
+  | 'TS_OSPF_ACL'
+  | 'TS_EDGE';
 
 export type LabCheck =
   | {
@@ -158,6 +161,13 @@ export type LabCheck =
       check: 'ndpExchange';
       source: string;
       destination: string;
+    }
+  | {
+      check: 'portSecurity';
+      device: string;
+      port: string;
+      maxMacs?: number;
+      violation?: 'restrict' | 'shutdown';
     };
 
 export interface LabDefinition {

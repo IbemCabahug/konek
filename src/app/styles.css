@@ -958,4 +958,30 @@ textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  .packet-dot {
+    display: none;
+  }
+}
+
+.wb-node.hop-active {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.25);
+}
+
+.edge-label-pill {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.trace-row.selected-trace {
+  background: #f5f3ff;
+  border-color: #7c3aed;
 }

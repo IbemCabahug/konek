@@ -5,7 +5,6 @@ import {
   ReactFlowProvider,
   applyNodeChanges,
   useReactFlow,
-  type Edge,
   type NodeChange,
 } from '@xyflow/react';
 import {
@@ -23,21 +22,34 @@ import {
   type WireTransfer,
 } from '../engine';
 import { createCliSession, type CliSession } from '../commands';
-import { buildLabNetwork, gradeLab, type AppMode, type LabDefinition, type LabGradeReport } from '../labs';
+import {
+  buildLabNetwork,
+  gradeLab,
+  type AppMode,
+  type CustomLabFile,
+  type LabDefinition,
+  type LabGradeReport,
+} from '../labs';
 import {
   buildStarterCustomLab,
+  copyJsonToClipboard,
+  downloadOrShareJson,
   exportCustomLabJson,
   exportProjectJson,
   importProjectJson,
   parseCustomLabJson,
+  readJsonFile,
 } from '../storage';
 import { WbDeviceNode, type WbNode } from './DeviceNode';
+import { PacketEdge, type ActiveEdgePulse, type WbEdge } from './PacketEdge';
 import { InspectorPanel } from './InspectorPanel';
 import { TerminalPanel } from './TerminalPanel';
 import { PacketPanel } from './PacketPanel';
 import { LabOverlay } from './LabOverlay';
+import { LabBuilderModal } from './LabBuilderModal';
 
 const nodeTypes = { wb: WbDeviceNode };
+const edgeTypes = { packet: PacketEdge };
 const MAX_HISTORY = 30;
 
 function formatDevicePrimaryLabel(d: Device): string {
@@ -70,6 +82,7 @@ interface WorkspaceViewProps {
     labId: string | undefined,
     save: SaveFile,
   ) => Promise<void>;
+  onSaveCustomLab: (file: CustomLabFile) => Promise<void>;
   onLabPassed: (labId: string, passed: number, total: number) => Promise<void>;
 }
 
@@ -77,6 +90,7 @@ function projectNodes(
   net: Network,
   posMap: Record<string, { x: number; y: number }>,
   connectFrom: string | null,
+  hopDeviceId: string | null = null,
 ): WbNode[] {
   return [...net.devices.values()].map((d) => {
     const allUp =
@@ -94,15 +108,27 @@ function projectNodes(
         ipLabel,
         allUp,
         connectSrc: d.id === connectFrom,
+        hopActive: d.id === hopDeviceId,
       },
     };
   });
 }
 
-function projectEdges(net: Network, selectedEdgeId: string | null): Edge[] {
+function projectEdges(
+  net: Network,
+  selectedEdgeId: string | null,
+  pulses?: Map<string, ActiveEdgePulse>,
+  hopTrace?: TraceEvent | null,
+): WbEdge[] {
   return [...net.links.values()].map((l) => {
     const up = l.a.up && l.b.up;
     const isSel = l.id === selectedEdgeId;
+    const activePulse = pulses?.get(l.id) ?? null;
+    const hopHighlighted = Boolean(
+      hopTrace?.iface &&
+        ((l.a.device.id === hopTrace.deviceId && l.a.name === hopTrace.iface) ||
+          (l.b.device.id === hopTrace.deviceId && l.b.name === hopTrace.iface)),
+    );
 
     if (l.medium === 'wifi') {
       const assoc = l.associationStatus;
@@ -116,10 +142,11 @@ function projectEdges(net: Network, selectedEdgeId: string | null): Edge[] {
       const baseLabel = ok ? `Wi-Fi · ${ap?.ssid ?? '802.11'}` : `Wi-Fi · ${!up ? 'Off' : assoc.reason}`;
       return {
         id: l.id,
-        type: 'straight',
+        type: 'packet',
         source: l.a.device.id,
         target: l.b.device.id,
         label: isSel ? `${baseLabel} (${l.a.name} ↔ ${l.b.name})` : baseLabel,
+        data: { activePulse, hopHighlighted },
         style: {
           stroke: isSel ? '#2563eb' : ok ? '#0284c7' : '#b91c1c',
           strokeWidth: isSel ? 3 : 2.5,
@@ -139,7 +166,7 @@ function projectEdges(net: Network, selectedEdgeId: string | null): Edge[] {
           l.b.device.getStpPort(l.b.name).state === 'blocking'));
     return {
       id: l.id,
-      type: 'straight',
+      type: 'packet',
       source: l.a.device.id,
       target: l.b.device.id,
       label: blocked
@@ -149,6 +176,7 @@ function projectEdges(net: Network, selectedEdgeId: string | null): Edge[] {
         : isSel
           ? `${l.a.name} ↔ ${l.b.name}`
           : undefined,
+      data: { activePulse, hopHighlighted },
       style: {
         stroke: isSel ? '#2563eb' : !up ? '#b91c1c' : blocked ? '#d97706' : '#0f766e',
         strokeWidth: isSel ? 3 : 2,
@@ -162,6 +190,7 @@ function WorkspaceInner({
   initial,
   onBackHome,
   onSaveProject,
+  onSaveCustomLab,
   onLabPassed,
 }: WorkspaceViewProps) {
   const netRef = useRef<Network>(initial.network);
@@ -172,7 +201,7 @@ function WorkspaceInner({
   const [projectName, setProjectName] = useState(initial.name);
   const [lab, setLab] = useState<LabDefinition | null>(initial.lab);
   const [nodes, setNodes] = useState<WbNode[]>([]);
-  const [edges, setEdges] = useState<Edge[]>([]);
+  const [edges, setEdges] = useState<WbEdge[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [connectMode, setConnectMode] = useState(false);
@@ -191,6 +220,7 @@ function WorkspaceInner({
   const [termFullscreen, setTermFullscreen] = useState(false);
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
   const [devicesModalOpen, setDevicesModalOpen] = useState(false);
   const [jsonModal, setJsonModal] = useState<{ open: boolean; text: string }>({
     open: false,
@@ -201,6 +231,7 @@ function WorkspaceInner({
   const [speed, setSpeed] = useState(1);
   const [clock, setClock] = useState(0);
   const [traces, setTraces] = useState<TraceEvent[]>([]);
+  const [selectedTrace, setSelectedTrace] = useState<TraceEvent | null>(null);
   const [wireToast, setWireToast] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; error?: boolean } | null>(null);
   const [labReport, setLabReport] = useState<LabGradeReport | null>(null);
@@ -208,6 +239,11 @@ function WorkspaceInner({
   const [cliTranscripts, setCliTranscripts] = useState<Record<string, string>>({});
   const [cliHistories, setCliHistories] = useState<Record<string, string[]>>({});
   const [, setPulse] = useState(0);
+
+  const activePulsesRef = useRef<Map<string, ActiveEdgePulse>>(new Map());
+  const pulseTimersRef = useRef<Map<string, number>>(new Map());
+  const hopTraceRef = useRef<TraceEvent | null>(null);
+  const wsFileInputRef = useRef<HTMLInputElement>(null);
 
   const historyRef = useRef<{ stack: SaveFile[]; index: number }>({
     stack: [serializeNetwork(initial.network, initial.positions)],
@@ -217,6 +253,13 @@ function WorkspaceInner({
 
   const { fitView } = useReactFlow();
 
+  useEffect(() => {
+    return () => {
+      for (const tid of pulseTimersRef.current.values()) window.clearTimeout(tid);
+      pulseTimersRef.current.clear();
+    };
+  }, []);
+
   const attachNetworkHooks = useCallback((net: Network) => {
     net.onTrace = () => {
       setTraces([...net.traceLog]);
@@ -225,6 +268,18 @@ function WorkspaceInner({
       const from = net.devices.get(t.fromDeviceId)?.name ?? t.fromDeviceId;
       const to = net.devices.get(t.toDeviceId)?.name ?? t.toDeviceId;
       setWireToast(`${t.kind.toUpperCase()} ${from} → ${to}`);
+      const link = net.links.get(t.linkId);
+      const reverse = Boolean(link && link.b.device.id === t.fromDeviceId);
+      activePulsesRef.current.set(t.linkId, { id: t.id, kind: t.kind, reverse });
+      const prevTimer = pulseTimersRef.current.get(t.linkId);
+      if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+      setEdges(projectEdges(net, null, activePulsesRef.current, hopTraceRef.current));
+      const tid = window.setTimeout(() => {
+        activePulsesRef.current.delete(t.linkId);
+        pulseTimersRef.current.delete(t.linkId);
+        setEdges(projectEdges(netRef.current, null, activePulsesRef.current, hopTraceRef.current));
+      }, 620);
+      pulseTimersRef.current.set(t.linkId, tid);
     };
   }, []);
 
@@ -311,10 +366,14 @@ function WorkspaceInner({
   }, [applyHistoryStep]);
 
   const syncAll = useCallback(
-    (cf: string | null = connectFrom, selEdge: string | null = selectedEdgeId) => {
+    (
+      cf: string | null = connectFrom,
+      selEdge: string | null = selectedEdgeId,
+      hop: TraceEvent | null = hopTraceRef.current,
+    ) => {
       const net = netRef.current;
-      setNodes(projectNodes(net, posRef.current, cf));
-      setEdges(projectEdges(net, selEdge));
+      setNodes(projectNodes(net, posRef.current, cf, hop?.deviceId ?? null));
+      setEdges(projectEdges(net, selEdge, activePulsesRef.current, hop));
       setClock(net.now);
       setTraces([...net.traceLog]);
       setPulse((n) => n + 1);
@@ -649,6 +708,7 @@ function WorkspaceInner({
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
             onNodeDragStop={() => recordHistorySnapshot()}
             onNodeClick={handleNodeClick}
@@ -787,6 +847,12 @@ function WorkspaceInner({
                 clock={clock}
                 paused={paused}
                 speed={speed}
+                selectedTraceId={selectedTrace?.id ?? null}
+                onSelectTrace={(ev) => {
+                  hopTraceRef.current = ev;
+                  setSelectedTrace(ev);
+                  syncAll(connectFrom, selectedEdgeId, ev);
+                }}
                 onTogglePause={() => setPaused((p) => !p)}
                 onStepNext={() => {
                   netRef.current.scheduler.stepNext();
@@ -795,12 +861,16 @@ function WorkspaceInner({
                 onChangeSpeed={(s) => setSpeed(s)}
                 onResetDynamic={() => {
                   netRef.current.resetDynamicState();
+                  hopTraceRef.current = null;
+                  setSelectedTrace(null);
                   setWireToast(null);
                   syncAll();
                   setBanner({ text: 'Cleared ARP caches, MAC tables, and trace log' });
                 }}
                 onClearTrace={() => {
                   netRef.current.clearTrace();
+                  hopTraceRef.current = null;
+                  setSelectedTrace(null);
                   setWireToast(null);
                   syncAll();
                 }}
@@ -907,6 +977,14 @@ function WorkspaceInner({
             <button
               onClick={() => {
                 setMoreOpen(false);
+                setBuilderOpen(true);
+              }}
+            >
+              Build Teacher Lab
+            </button>
+            <button
+              onClick={() => {
+                setMoreOpen(false);
                 setJsonModal({
                   open: true,
                   text: exportProjectJson(serializeNetwork(netRef.current, posRef.current)),
@@ -996,12 +1074,58 @@ function WorkspaceInner({
             <div className="muted">
               Note: exported JSON may include Wi-Fi passphrases or hostnames configured in this lab.
             </div>
+            <input
+              ref={wsFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: 'none' }}
+              aria-label="Load workspace JSON file"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                try {
+                  const text = await readJsonFile(file);
+                  setJsonModal({ open: true, text });
+                } catch (err) {
+                  setBanner({
+                    text: err instanceof Error ? err.message : 'Failed to read JSON file',
+                    error: true,
+                  });
+                }
+              }}
+            />
             <textarea
               value={jsonModal.text}
               onChange={(e) => setJsonModal({ open: true, text: e.target.value })}
               spellCheck={false}
             />
             <div className="row">
+              <button onClick={() => wsFileInputRef.current?.click()}>Load .json file</button>
+              <button
+                onClick={async () => {
+                  try {
+                    const slug = projectName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 24) || 'konek-project';
+                    const res = await downloadOrShareJson(`${slug}.json`, jsonModal.text);
+                    setBanner({ text: res === 'shared' ? 'Shared JSON file' : 'Downloaded .json file' });
+                  } catch {
+                    // ignore cancel
+                  }
+                }}
+              >
+                Save / Share .json
+              </button>
+              <button
+                onClick={async () => {
+                  const ok = await copyJsonToClipboard(jsonModal.text);
+                  setBanner({
+                    text: ok ? 'Copied JSON to clipboard' : 'Clipboard unavailable — use Save / Share .json',
+                    error: !ok,
+                  });
+                }}
+              >
+                Copy JSON
+              </button>
               <button
                 onClick={() => {
                   const save = serializeNetwork(netRef.current, posRef.current);
@@ -1073,6 +1197,17 @@ function WorkspaceInner({
             </div>
           </div>
         </div>
+      )}
+
+      {builderOpen && (
+        <LabBuilderModal
+          network={netRef.current}
+          positions={posRef.current}
+          defaultTitle={projectName}
+          onSaveCustomLab={onSaveCustomLab}
+          onNotify={(text, error) => setBanner({ text, error })}
+          onClose={() => setBuilderOpen(false)}
+        />
       )}
     </div>
   );

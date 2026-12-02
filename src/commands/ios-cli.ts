@@ -288,6 +288,14 @@ export class IosCliSession implements CliSession {
       io.write(this.formatSpanningTree(this.device));
       return;
     }
+    if (sub === 'port-security') {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% show port-security is only supported on switches\n');
+        return;
+      }
+      io.write(this.formatPortSecurity(this.device));
+      return;
+    }
     if (sub === 'wireless') {
       if (!(this.device instanceof ApDevice)) {
         io.write('% show wireless is only supported on Access Points\n');
@@ -612,6 +620,9 @@ export class IosCliSession implements CliSession {
     }
     if (cmd === 'no' && args.length === 1 && args[0] === 'shutdown') {
       iface.up = true;
+      if (this.device instanceof SwitchDevice) {
+        this.device.clearPortSecurityError(iface.name);
+      }
       this.device.network.notifyTopologyChange();
       return;
     }
@@ -635,6 +646,15 @@ export class IosCliSession implements CliSession {
         return;
       }
       this.handleSwitchport(iface.name, args, io);
+      return;
+    }
+    if (cmd === 'no' && args[0] === 'switchport' && args[1] === 'port-security' && args.length === 2) {
+      if (!(this.device instanceof SwitchDevice)) {
+        io.write('% switchport commands are only supported on switches\n');
+        return;
+      }
+      const err = this.device.enablePortSecurity(iface.name, false);
+      if (err) io.write(`% ${err}\n`);
       return;
     }
     if (cmd === 'ip' && args[0] === 'address') {
@@ -726,6 +746,29 @@ export class IosCliSession implements CliSession {
       }
       const err = sw.setTrunkAllowedVlans(portName, parsed);
       if (err) io.write(`% ${err}\n`);
+      return;
+    }
+    if (args[0] === 'port-security') {
+      if (args.length === 1) {
+        const err = sw.enablePortSecurity(portName, true);
+        if (err) io.write(`% ${err}\n`);
+        return;
+      }
+      if (args[1] === 'maximum' && args.length === 3) {
+        const err = sw.setPortSecurityMax(portName, Number(args[2]));
+        if (err) io.write(`% ${err}\n`);
+        return;
+      }
+      if (
+        args[1] === 'violation' &&
+        args.length === 3 &&
+        (args[2] === 'restrict' || args[2] === 'shutdown')
+      ) {
+        const err = sw.setPortSecurityViolation(portName, args[2]);
+        if (err) io.write(`% ${err}\n`);
+        return;
+      }
+      io.write('% Usage: switchport port-security [maximum <1-16> | violation <restrict|shutdown>]\n');
       return;
     }
     io.write(`% Unsupported switchport command: "switchport ${args.join(' ')}"\n`);
@@ -997,6 +1040,19 @@ export class IosCliSession implements CliSession {
     return lines.join('\n') + '\n';
   }
 
+  private formatPortSecurity(sw: SwitchDevice): string {
+    const rows = sw.getPortSecuritySummary();
+    if (rows.length === 0) return 'No port security configured.\n';
+    const lines = ['Port     Enabled  MaxMAC  Learned  Violation  Count  Status'];
+    for (const r of rows) {
+      const st = r.errDisabled ? 'err-disabled' : r.enabled ? 'secure-up' : 'disabled';
+      lines.push(
+        `${r.port.padEnd(9)}${(r.enabled ? 'yes' : 'no').padEnd(9)}${String(r.maxMacs).padEnd(8)}${String(r.learnedCount).padEnd(9)}${r.violation.padEnd(11)}${String(r.violationCount).padEnd(7)}${st}`,
+      );
+    }
+    return lines.join('\n') + '\n';
+  }
+
   private formatWireless(ap: ApDevice): string {
     const uplink = ap.getInterface('eth0');
     const lines = [
@@ -1083,6 +1139,14 @@ export class IosCliSession implements CliSession {
             lines.push(` switchport trunk allowed vlan ${cfg.allowedVlans.join(',')}`);
           }
         }
+        const ps = this.device.portSecurity.get(iface.name);
+        if (ps?.enabled) {
+          lines.push(' switchport port-security');
+          if (ps.maxMacs !== 1) lines.push(` switchport port-security maximum ${ps.maxMacs}`);
+          if (ps.violation !== 'shutdown') {
+            lines.push(` switchport port-security violation ${ps.violation}`);
+          }
+        }
       }
       if (iface.ip) {
         lines.push(
@@ -1144,7 +1208,7 @@ export class IosCliSession implements CliSession {
     switch (this.mode) {
       case 'user':
         return isSw
-          ? 'User EXEC commands:\n  enable\n  show <vlan brief | interfaces trunk | spanning-tree | mac address-table | ip interface brief' +
+          ? 'User EXEC commands:\n  enable\n  show <vlan brief | interfaces trunk | spanning-tree | port-security | mac address-table | ip interface brief' +
               (this.device instanceof ApDevice ? ' | wireless' : '') +
               '>\n  ?\n'
           : 'User EXEC commands:\n  enable\n  show <ip interface brief | ip route | ip protocols | ip ospf neighbor | access-lists | ip nat translations | ipv6 ...>\n  ping [-c N] [-t TTL] <IPv4|IPv6>\n  traceroute [-m N] <IPv4|IPv6>\n  ?\n';
@@ -1155,6 +1219,7 @@ export class IosCliSession implements CliSession {
               '  show vlan brief\n' +
               '  show interfaces trunk\n' +
               '  show spanning-tree\n' +
+              '  show port-security\n' +
               (this.device instanceof ApDevice ? '  show wireless\n' : '') +
               '  show mac address-table\n' +
               '  show ip interface brief\n' +
@@ -1204,6 +1269,8 @@ export class IosCliSession implements CliSession {
               '  switchport access vlan <1-4094>\n' +
               '  switchport trunk native vlan <1-4094>\n' +
               '  switchport trunk allowed vlan <all | list>\n' +
+              '  switchport port-security [maximum <1-16> | violation <restrict|shutdown>]\n' +
+              '  no switchport port-security\n' +
               '  shutdown | no shutdown\n' +
               '  do show <command>\n' +
               '  exit | end | ?\n'

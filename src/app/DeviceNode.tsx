@@ -8,6 +8,7 @@ export interface WbNodeData extends Record<string, unknown> {
   ipLabel: string;
   allUp: boolean;
   connectSrc: boolean;
+  hopActive?: boolean;
 }
 
 export type WbNode = Node<WbNodeData>;
@@ -141,7 +142,9 @@ export function DeviceGlyph({
 function WbDeviceNodeInner({ data, selected }: NodeProps<WbNode>) {
   return (
     <div
-      className={`wb-node${selected ? ' selected' : ''}${data.connectSrc ? ' connect-src' : ''}`}
+      className={`wb-node${selected ? ' selected' : ''}${data.connectSrc ? ' connect-src' : ''}${
+        data.hopActive ? ' hop-active' : ''
+      }`}
       aria-label={`${data.label} (${data.kind}) ${data.allUp ? 'UP' : 'DOWN'}`}
     >
       <Handle

@@ -64,6 +64,10 @@ export interface SavedDevice {
   trunks?: Record<string, SavedTrunk>;
   createdVlans?: number[];
   stp?: { enabled: boolean; priority: number };
+  portSecurity?: Record<
+    string,
+    { enabled: boolean; maxMacs: number; violation: 'restrict' | 'shutdown'; errDisabled?: boolean }
+  >;
   ssid?: string;
   wifiSecurity?: 'open' | 'wpa2';
   wifiPassphrase?: string;
@@ -181,6 +185,16 @@ export function serializeNetwork(
       if (d.stpEnabled || d.stpPriority !== 32768) {
         saved.stp = { enabled: d.stpEnabled, priority: d.stpPriority };
       }
+      const psec: NonNullable<SavedDevice['portSecurity']> = {};
+      for (const ps of d.getPortSecuritySummary()) {
+        psec[ps.port] = {
+          enabled: ps.enabled,
+          maxMacs: ps.maxMacs,
+          violation: ps.violation,
+          ...(ps.errDisabled ? { errDisabled: true } : {}),
+        };
+      }
+      if (Object.keys(psec).length) saved.portSecurity = psec;
       if (d instanceof ApDevice) {
         saved.ssid = d.ssid;
         saved.wifiSecurity = d.wifiSecurity;
@@ -448,6 +462,29 @@ export function restoreNetwork(data: SaveFile): {
         d.stpRootPriority = sd.stp.priority;
         if (sd.stp.enabled) {
           d.stpEnabled = true; // pre-mark so cycle check passes while connecting links
+        }
+      }
+      if (sd.portSecurity !== undefined) {
+        if (!sd.portSecurity || typeof sd.portSecurity !== 'object' || Array.isArray(sd.portSecurity)) {
+          throw new Error(`Invalid portSecurity map on ${sd.id}`);
+        }
+        for (const [port, ps] of Object.entries(sd.portSecurity)) {
+          if (RESERVED_KEYS.has(port) || !ps || typeof ps !== 'object') {
+            throw new Error(`Invalid portSecurity entry on ${sd.id}`);
+          }
+          if (typeof ps.enabled !== 'boolean') {
+            throw new Error(`Invalid portSecurity enabled flag on ${sd.id}:${port}`);
+          }
+          if (ps.violation !== 'restrict' && ps.violation !== 'shutdown') {
+            throw new Error(`Invalid portSecurity violation mode on ${sd.id}:${port}`);
+          }
+          const mErr = d.setPortSecurityMax(port, ps.maxMacs);
+          if (mErr) throw new Error(mErr);
+          const vErr = d.setPortSecurityViolation(port, ps.violation);
+          if (vErr) throw new Error(vErr);
+          const eErr = d.enablePortSecurity(port, ps.enabled);
+          if (eErr) throw new Error(eErr);
+          if (ps.errDisabled) d.getPortSecurity(port).errDisabled = true;
         }
       }
       if (d instanceof ApDevice) {

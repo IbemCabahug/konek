@@ -45,6 +45,17 @@ export interface SwitchPortConfig {
   allowedVlans: number[] | 'all';
 }
 
+export type PortSecurityViolation = 'restrict' | 'shutdown';
+
+export interface PortSecurityState {
+  enabled: boolean;
+  maxMacs: number;
+  violation: PortSecurityViolation;
+  learnedMacs: string[];
+  violationCount: number;
+  errDisabled: boolean;
+}
+
 export function isValidVlanId(vlanId: number): boolean {
   return Number.isInteger(vlanId) && vlanId >= 1 && vlanId <= 4094;
 }
@@ -84,6 +95,7 @@ export class SwitchDevice extends Device {
   macTable = new Map<string, { iface: NetInterface; learnedAt: number }>();
   vlans = new Map<string, number>();
   portConfigs = new Map<string, SwitchPortConfig>();
+  portSecurity = new Map<string, PortSecurityState>();
   createdVlans = new Set<number>([1]);
 
   stpEnabled = false;
@@ -233,6 +245,87 @@ export class SwitchDevice extends Device {
     return list;
   }
 
+  getPortSecurity(portName: string): PortSecurityState {
+    const existing = this.portSecurity.get(portName);
+    if (existing) return existing;
+    const state: PortSecurityState = {
+      enabled: false,
+      maxMacs: 1,
+      violation: 'shutdown',
+      learnedMacs: [],
+      violationCount: 0,
+      errDisabled: false,
+    };
+    this.portSecurity.set(portName, state);
+    return state;
+  }
+
+  enablePortSecurity(portName: string, enabled: boolean): string | null {
+    const iface = this.getInterface(portName);
+    if (!iface) return `Invalid interface "${portName}"`;
+    const st = this.getPortSecurity(portName);
+    st.enabled = enabled;
+    if (!enabled) {
+      st.learnedMacs = [];
+      st.errDisabled = false;
+    }
+    return null;
+  }
+
+  setPortSecurityMax(portName: string, maxMacs: number): string | null {
+    const iface = this.getInterface(portName);
+    if (!iface) return `Invalid interface "${portName}"`;
+    if (!Number.isInteger(maxMacs) || maxMacs < 1 || maxMacs > 16) {
+      return `Invalid port-security maximum ${maxMacs} (expected integer 1..16)`;
+    }
+    const st = this.getPortSecurity(portName);
+    st.maxMacs = maxMacs;
+    if (st.learnedMacs.length > maxMacs) st.learnedMacs = st.learnedMacs.slice(0, maxMacs);
+    return null;
+  }
+
+  setPortSecurityViolation(portName: string, mode: PortSecurityViolation): string | null {
+    const iface = this.getInterface(portName);
+    if (!iface) return `Invalid interface "${portName}"`;
+    this.getPortSecurity(portName).violation = mode;
+    return null;
+  }
+
+  clearPortSecurityError(portName: string): void {
+    const st = this.portSecurity.get(portName);
+    if (!st) return;
+    st.errDisabled = false;
+    st.learnedMacs = [];
+  }
+
+  getPortSecuritySummary(): {
+    port: string;
+    enabled: boolean;
+    maxMacs: number;
+    learnedCount: number;
+    violation: PortSecurityViolation;
+    violationCount: number;
+    errDisabled: boolean;
+  }[] {
+    return this.interfaces
+      .map((i) => {
+        const st = this.portSecurity.get(i.name);
+        if (!st || (!st.enabled && st.maxMacs === 1 && st.violation === 'shutdown' && !st.errDisabled)) {
+          return null;
+        }
+        return {
+          port: i.name,
+          enabled: st.enabled,
+          maxMacs: st.maxMacs,
+          learnedCount: st.learnedMacs.length,
+          violation: st.violation,
+          violationCount: st.violationCount,
+          errDisabled: st.errDisabled,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }
+
   enableStp(on: boolean): string | null {
     if (!on) {
       if (this.stpEnabled && this.network.isSwitchInCycle(this)) {
@@ -318,6 +411,10 @@ export class SwitchDevice extends Device {
 
   clearDynamicState(): void {
     this.macTable.clear();
+    for (const ps of this.portSecurity.values()) {
+      ps.learnedMacs = [];
+      ps.violationCount = 0;
+    }
     this.cancelStpTimers();
     this.stpPorts.clear();
     this.stpRootPriority = this.stpPriority;
@@ -575,6 +672,48 @@ export class SwitchDevice extends Device {
         reason: `frame dropped on STP blocking port ${iface.name}`,
       });
       return;
+    }
+
+    const ps = this.portSecurity.get(iface.name);
+    if (ps?.enabled) {
+      if (ps.errDisabled) {
+        this.network.emitTrace({
+          deviceId: this.id,
+          deviceName: this.name,
+          iface: iface.name,
+          protocol: 'ethernet',
+          action: 'drop',
+          srcMac: frame.srcMac,
+          dstMac: frame.dstMac,
+          ...wifiMeta,
+          reason: `port-security err-disabled on ${iface.name}`,
+        });
+        return;
+      }
+      if (!ps.learnedMacs.includes(frame.srcMac)) {
+        if (ps.learnedMacs.length < ps.maxMacs) {
+          ps.learnedMacs.push(frame.srcMac);
+        } else {
+          ps.violationCount++;
+          if (ps.violation === 'shutdown') {
+            ps.errDisabled = true;
+            iface.up = false;
+            this.network.notifyTopologyChange();
+          }
+          this.network.emitTrace({
+            deviceId: this.id,
+            deviceName: this.name,
+            iface: iface.name,
+            protocol: 'ethernet',
+            action: 'drop',
+            srcMac: frame.srcMac,
+            dstMac: frame.dstMac,
+            ...wifiMeta,
+            reason: `port-security violation (${ps.violation}) on ${iface.name}: max ${ps.maxMacs} MAC(s)`,
+          });
+          return;
+        }
+      }
     }
 
     const cfg = this.getPortConfig(iface.name);

@@ -6,7 +6,13 @@ import {
   type CustomLabFile,
   type LabProgressRecord,
 } from '../labs';
-import { exportCustomLabJson, type StoredProject } from '../storage';
+import {
+  copyJsonToClipboard,
+  downloadOrShareJson,
+  exportCustomLabJson,
+  readJsonFile,
+  type StoredProject,
+} from '../storage';
 import { KonekLogo } from './DeviceNode';
 
 export type TrackFilter = 'all' | 'learning' | 'troubleshooting';
@@ -51,9 +57,15 @@ export function HomeView({
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importErr, setImportErr] = useState<string | null>(null);
-  const [customExportModal, setCustomExportModal] = useState<{ title: string; json: string } | null>(null);
+  const [customExportModal, setCustomExportModal] = useState<{
+    id: string;
+    title: string;
+    json: string;
+    note?: string;
+  } | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -279,6 +291,7 @@ export function HomeView({
                       <button
                         onClick={() =>
                           setCustomExportModal({
+                            id: cl.id,
                             title: cl.title,
                             json: exportCustomLabJson(cl),
                           })
@@ -459,6 +472,25 @@ export function HomeView({
 }`}</pre>
               </details>
             </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: 'none' }}
+              aria-label="Pick JSON file"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                try {
+                  const text = await readJsonFile(file);
+                  setImportText(text);
+                  setImportErr(null);
+                } catch (err) {
+                  setImportErr(err instanceof Error ? err.message : 'Failed to read JSON file');
+                }
+              }}
+            />
             <textarea
               value={importText}
               onChange={(e) => {
@@ -470,6 +502,7 @@ export function HomeView({
             />
             {importErr && <div className="status-banner error">{importErr}</div>}
             <div className="row">
+              <button onClick={() => fileInputRef.current?.click()}>Pick .json file</button>
               <button
                 className="primary"
                 onClick={async () => {
@@ -508,8 +541,46 @@ export function HomeView({
             <div className="muted">
               Note: exported JSON may include Wi-Fi passphrases or hostnames configured in this lab.
             </div>
+            {customExportModal.note && <div className="status-banner ok">{customExportModal.note}</div>}
             <textarea value={customExportModal.json} readOnly spellCheck={false} />
             <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button
+                onClick={async () => {
+                  try {
+                    const res = await downloadOrShareJson(
+                      `${customExportModal.id}.konek-lab.json`,
+                      customExportModal.json,
+                    );
+                    setCustomExportModal((m) =>
+                      m
+                        ? {
+                            ...m,
+                            note: res === 'shared' ? 'Shared .json file' : 'Downloaded .json file',
+                          }
+                        : null,
+                    );
+                  } catch {
+                    // ignore cancel
+                  }
+                }}
+              >
+                Save / Share .json
+              </button>
+              <button
+                onClick={async () => {
+                  const ok = await copyJsonToClipboard(customExportModal.json);
+                  setCustomExportModal((m) =>
+                    m
+                      ? {
+                          ...m,
+                          note: ok ? 'Copied JSON to clipboard' : 'Clipboard unavailable — use Save / Share',
+                        }
+                      : null,
+                  );
+                }}
+              >
+                Copy JSON
+              </button>
               <button onClick={() => setCustomExportModal(null)}>Close</button>
             </div>
           </div>

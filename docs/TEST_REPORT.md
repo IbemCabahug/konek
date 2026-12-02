@@ -307,3 +307,21 @@
 | Portrait (`390×844`) & Landscape (`844×390`) | **Verified** | 0 overlaps, compact landscape bar with Undo/Redo & `Exit full` terminal control |
 | Scale Targets (`20/30` & stretch `50/100`) | **Verified (Engine)** | Deterministic ping & bounded trace log (`<= 500`) pass in Vitest; interactive 50-node touch drag profiling on low-RAM phones remains manual |
 | Signed Release APK | **Ready** | `app-release-unsigned.apk` builds cleanly; add local `android/keystore.properties` when ready to sign for distribution |
+
+---
+
+## 16. Milestone M6 Enhancements — Port Security, Animated Packet Flow, Native JSON File I/O, Lab Builder & CI (2026-12-02)
+
+- **Scope implemented (M6):**
+  - **Switch Port Security & Module 6 Labs (`L18`–`L20`):** Implemented per-port MAC lock (`maximum 1..16`, `restrict` drop+count vs `shutdown` `err-disabled` + `no shutdown` recovery) in `src/engine/switch.ts` & `serialize.ts`, IOS CLI (`switchport port-security`, `show port-security`) in `src/commands/ios-cli.ts`, Inspector controls in `InspectorPanel.tsx`, and Module 6 (`MOD-6`: `L18` Port Security, `L19` OSPF + TCP/80 ACL troubleshooting, `L20` Dual-Stack Edge NAT & IPv6 troubleshooting) expanding the course to **`20` labs across `6` modules**.
+  - **Animated Canvas Packet Dots & Hop Highlight:** Added custom edge `src/app/PacketEdge.tsx` with SVG `<animateMotion>` packet pulses driven by `onWireTransfer` and trace-to-canvas `.wb-node.hop-active` / edge glow synced with `PacketPanel.tsx` & `WorkspaceView.tsx` (respects `prefers-reduced-motion`).
+  - **Native `.json` File Export/Share & Picker (`src/storage/file-io.ts`):** Added Web Share / Blob `.json` download (`Save / Share .json`), `1 MB`-guarded file picker (`Pick .json file` / `Load .json file`), and `Copy JSON` across `HomeView.tsx` and `WorkspaceView.tsx`.
+  - **Interactive Teacher Lab Builder (`src/app/LabBuilderModal.tsx`):** Visual builder for editing Title, Mode, Objectives, Hints, Explanation, and adding/removing typed checks before saving directly to `Custom / Teacher labs` or sharing `.json`.
+  - **GitHub Actions CI (`.github/workflows/ci.yml`):** Automated `verify` (`typecheck`, `test`, `test:fixtures`, `build`) + `android-apk` artifact builds on push/PR.
+- **Verification after final code edit:**
+  - `npm.cmd run typecheck` (`tsc --noEmit`): **exit `0`**
+  - `npm.cmd test` (`vitest run`): **exit `0`** — `16` test files, **`59` passed, `0` failed** (`13.85s`; `tests/m6-enhancements.test.ts` `3/3`)
+  - `npm.cmd run test:fixtures` (`node --test validation/check-fixtures.mjs`): **exit `0`** — **`29` passed, `0` failed, `0` skipped** (`492.35ms`)
+  - `npm.cmd run build` (`tsc --noEmit && vite build`): **exit `0`** — `dist/index.html` (`1.30 kB`), `dist/assets/index-DNJl7jdd.css` (`29.88 kB` / `5.56 kB` gzip), `dist/assets/index-ClyM4NmI.js` (`635.66 kB` / `188.66 kB` gzip)
+  - **Playwright (`390×844`):** Verified `0/20 completed` (`L18`–`L20`), `Pick .json file`, `L18` `Port-Sec OFF` -> `Port-Sec ON`, `H1` ping trace tap highlighting `.wb-node.hop-active`, and `More` -> `Build Teacher Lab` -> `Add check` -> `Save to Custom Labs` persistence on Home (`0` console errors / `0` warnings).
+  - **Capacitor & Android APK:** `npx.cmd cap sync android` (`0.255s`), `.\gradlew.bat assembleDebug` **BUILD SUCCESSFUL in 2m 42s** — `app-debug.apk`: **`4,456,541` bytes** (`4.25 MB`); ADB `AUTH_DEVICES=0` (phone disconnected during run, ready to install).

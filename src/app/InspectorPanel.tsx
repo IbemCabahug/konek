@@ -74,6 +74,7 @@ export function InspectorPanel({
   const [vlanDrafts, setVlanDrafts] = useState<Record<string, string>>({});
   const [trunkNativeDrafts, setTrunkNativeDrafts] = useState<Record<string, string>>({});
   const [trunkAllowedDrafts, setTrunkAllowedDrafts] = useState<Record<string, string>>({});
+  const [psMaxDrafts, setPsMaxDrafts] = useState<Record<string, string>>({});
 
   // Server service drafts
   const [dhcpStartDraft, setDhcpStartDraft] = useState('192.168.10.50');
@@ -198,11 +199,13 @@ export function InspectorPanel({
       const vd: Record<string, string> = {};
       const nd: Record<string, string> = {};
       const ad: Record<string, string> = {};
+      const pd: Record<string, string> = {};
       for (const iface of device.interfaces) {
         const cfg = device.getPortConfig(iface.name);
         vd[iface.name] = String(cfg.accessVlan);
         nd[iface.name] = String(cfg.nativeVlan);
         ad[iface.name] = cfg.allowedVlans === 'all' ? 'all' : cfg.allowedVlans.join(',');
+        pd[iface.name] = String(device.getPortSecurity(iface.name).maxMacs);
       }
       if (device instanceof ApDevice) {
         setApSsidDraft(device.ssid);
@@ -213,6 +216,7 @@ export function InspectorPanel({
       setVlanDrafts(vd);
       setTrunkNativeDrafts(nd);
       setTrunkAllowedDrafts(ad);
+      setPsMaxDrafts(pd);
     }
     if (device instanceof IpDevice) {
       setWifiClientSsidDraft(device.wifiClient.ssid);
@@ -548,6 +552,7 @@ export function InspectorPanel({
                     className={confirmBtnClass(`shut:${iface.name}`, iface.up ? '' : 'ok')}
                     onClick={() => {
                       iface.up = !iface.up;
+                      if (iface.up && swDev) swDev.clearPortSecurityError(iface.name);
                       device.network.notifyTopologyChange();
                       flashConfirm(
                         `shut:${iface.name}`,
@@ -763,6 +768,69 @@ export function InspectorPanel({
                       </>
                     )}
                   </div>
+                  {(() => {
+                    const ps = swDev.getPortSecurity(iface.name);
+                    return (
+                      <div className="row">
+                        <button
+                          className={confirmBtnClass(`psec-on:${iface.name}`, ps.enabled ? 'active' : '')}
+                          onClick={() => {
+                            const next = !ps.enabled;
+                            const res = swDev.enablePortSecurity(iface.name, next);
+                            if (res) setErr(res);
+                            else {
+                              flashConfirm(
+                                `psec-on:${iface.name}`,
+                                `${iface.name} port-security ${next ? 'enabled' : 'disabled'}`,
+                              );
+                              onStateChanged();
+                            }
+                          }}
+                        >
+                          {ps.enabled ? 'Port-Sec ON' : 'Port-Sec OFF'}
+                        </button>
+                        <input
+                          type="text"
+                          style={{ width: 64 }}
+                          value={psMaxDrafts[iface.name] ?? String(ps.maxMacs)}
+                          onChange={(e) =>
+                            setPsMaxDrafts((p) => ({ ...p, [iface.name]: e.target.value }))
+                          }
+                          aria-label={`${iface.name} port security max MACs`}
+                          placeholder="Max 1"
+                        />
+                        <select
+                          aria-label={`${iface.name} port security violation mode`}
+                          value={ps.violation}
+                          onChange={(e) => {
+                            const mode = e.target.value === 'restrict' ? 'restrict' : 'shutdown';
+                            swDev.setPortSecurityViolation(iface.name, mode);
+                            flashConfirm(`psec-viol:${iface.name}`, `${iface.name} violation: ${mode}`);
+                            onStateChanged();
+                          }}
+                        >
+                          <option value="shutdown">Shutdown</option>
+                          <option value="restrict">Restrict</option>
+                        </select>
+                        <button
+                          className={confirmBtnClass(`psec-max:${iface.name}`)}
+                          onClick={() => {
+                            setErr(null);
+                            const max = Number((psMaxDrafts[iface.name] ?? String(ps.maxMacs)).trim());
+                            const errMsg = swDev.setPortSecurityMax(iface.name, max);
+                            if (errMsg) setErr(errMsg);
+                            else {
+                              flashConfirm(`psec-max:${iface.name}`, `${iface.name} max MACs set to ${max}`);
+                              onStateChanged();
+                            }
+                          }}
+                        >
+                          {confirmLabel(`psec-max:${iface.name}`, 'Set Max')}
+                        </button>
+                        {ps.errDisabled && <span className="pill fail">ERR-DISABLED</span>}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

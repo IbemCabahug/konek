@@ -408,6 +408,70 @@ export const COURSE_MODULES: CourseModule[] = [
       },
     ],
   },
+  {
+    id: 'MOD-6',
+    number: 6,
+    title: 'Module 6: Port Security & Multi-Layer Troubleshooting',
+    subtitle: 'Switch MAC-address lockdown and combined routing, firewall, NAT, and IPv6 repair labs.',
+    status: 'available',
+    badge: '3 Hands-On Labs',
+    lessons: [
+      {
+        id: '6.1',
+        code: '6.1',
+        title: 'Switch Port Security (MAC Lock & Violations)',
+        durationMin: 4,
+        mode: 'learning',
+        summary: 'Limit allowed MAC addresses per switch access port and observe Restrict vs Shutdown violations.',
+        keyPoints: [
+          'Port security tracks source MAC addresses seen on an access port up to a configured maximum (1..16).',
+          'Restrict mode drops unauthorized MAC frames and increments violation counters while keeping permitted hosts online.',
+          'Shutdown mode err-disables the port until an administrator clears the fault with `no shutdown`.',
+        ],
+        commands: [
+          { cmd: 'S1(config-if)# switchport port-security', note: 'Enable port security on interface' },
+          { cmd: 'S1(config-if)# switchport port-security maximum 1', note: 'Allow at most 1 learned MAC' },
+          { cmd: 'S1# show port-security', note: 'Inspect secure counts, violation mode, and port status' },
+        ],
+        labId: 'L18',
+      },
+      {
+        id: '6.2',
+        code: '6.2',
+        title: 'Multi-Layer Repair: OSPF + Firewall TCP/80',
+        durationMin: 5,
+        mode: 'troubleshooting',
+        summary: 'Diagnose both an unconfigured OSPF edge router and a stateful HTTP deny ACL rule.',
+        keyPoints: [
+          'Routing and firewall policies fail differently: missing routes stall pings before TCP ever starts.',
+          'Once L3 reachability succeeds, inspect forward ACL chains (`show access-lists`) for service-specific drops.',
+        ],
+        commands: [
+          { cmd: 'R1(config)# router ospf 1', note: 'Enable OSPF Area 0 to join FW1 and R2' },
+          { cmd: 'FW1# show access-lists', note: 'Identify rule blocking TCP port 80' },
+          { cmd: 'FW1(config)# no access-list 1', note: 'Remove the blocking HTTP rule' },
+        ],
+        labId: 'L19',
+      },
+      {
+        id: '6.3',
+        code: '6.3',
+        title: 'Dual-Stack Edge NAT & IPv6 Troubleshooting',
+        durationMin: 5,
+        mode: 'troubleshooting',
+        summary: 'Restore both private-to-public IPv4 Overload NAT and native IPv6 forwarding on an ISP edge router.',
+        keyPoints: [
+          'IPv4 private subnets need WAN Overload NAT/PAT when upstream routers lack private return routes.',
+          'IPv6 requires explicit `ipv6 unicast-routing` enabled on every forwarding router even when link addresses are configured.',
+        ],
+        commands: [
+          { cmd: 'R1(config)# ip nat inside source overload g0/1 192.168.10.0/24', note: 'Translate private IPv4 onto WAN IP' },
+          { cmd: 'R1(config)# ipv6 unicast-routing', note: 'Enable global IPv6 packet forwarding' },
+        ],
+        labId: 'L20',
+      },
+    ],
+  },
 ];
 
 export function getLessonForLab(labId: string): CourseLesson | undefined {

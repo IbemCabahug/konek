@@ -238,6 +238,8 @@ function checkLabel(c: LabCheck): string {
       return `IPv6 Ping ${c.source} → ${c.destination}`;
     case 'ndpExchange':
       return `NDP Neighbor Discovery ${c.source} → ${c.destination}`;
+    case 'portSecurity':
+      return `${c.device}:${c.port} port security enabled${c.maxMacs ? ` (max ${c.maxMacs})` : ''}`;
   }
 }
 
@@ -579,6 +581,28 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass,
           detail: pass ? `${probe.ndpCount} NDP frames observed` : `${probe.reason} (NDP frames: ${probe.ndpCount})`,
+        };
+      }
+      case 'portSecurity': {
+        const dev = findByIdOrName(net, c.device);
+        if (!(dev instanceof SwitchDevice)) {
+          return { index, label, pass: false, detail: 'not a switch' };
+        }
+        const st = dev.portSecurity.get(c.port);
+        if (!st?.enabled) {
+          return { index, label, pass: false, detail: `port-security disabled on ${c.port}` };
+        }
+        if (c.maxMacs !== undefined && st.maxMacs !== c.maxMacs) {
+          return { index, label, pass: false, detail: `max MACs=${st.maxMacs} (expected ${c.maxMacs})` };
+        }
+        if (c.violation !== undefined && st.violation !== c.violation) {
+          return { index, label, pass: false, detail: `violation=${st.violation} (expected ${c.violation})` };
+        }
+        return {
+          index,
+          label,
+          pass: true,
+          detail: `enabled (max ${st.maxMacs}, ${st.violation})`,
         };
       }
     }

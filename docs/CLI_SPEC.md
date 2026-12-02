@@ -52,6 +52,7 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 | `privileged` | `show vlan brief` | Switch | Prints configured VLAN IDs and access port assignments (rejected on routers) |
 | `privileged` | `show interfaces trunk` | Switch | Prints trunk ports, native VLAN, and allowed VLAN lists (rejected on routers) |
 | `privileged` | `show spanning-tree` | Switch | Prints Root ID, Bridge ID, and forwarding/blocking port roles (rejected on routers) |
+| `privileged` | `show port-security` | Switch | Prints port-security enable state, max MACs, learned MACs, violation mode/count, and `err-disabled` status |
 | `privileged` | `copy running-config startup-config` | Router, Switch | Snapshots rendered running config into `device.startupConfig` |
 | `privileged` | `disable` / `exit` | Router, Switch | Returns to `user` mode |
 | `config` | `hostname <name>` | Router, Switch | Validates `^[A-Za-z][A-Za-z0-9_-]{0,31}$` and updates `device.name` |
@@ -70,8 +71,9 @@ KONEK provides an educational simulated CLI backed directly by `src/engine/` dev
 | `config-if` | `switchport access vlan <1-4094>` | Switch | Assigns access VLAN (`1..4094`) |
 | `config-if` | `switchport trunk native vlan <1-4094>` | Switch | Sets untagged trunk native VLAN (`1..4094`) |
 | `config-if` | `switchport trunk allowed vlan <all \| list>` | Switch | Sets allowed VLANs (`all`, comma list, or hyphen ranges `10-20`) |
+| `config-if` | `switchport port-security [maximum <1-16> \| violation <restrict\|shutdown>]` | Switch | Enables/disables (`no switchport port-security`) MAC lock and violation handling |
 | `config-if` | `ip address <IPv4> <mask>` / `ipv6 address <IPv6>/<prefix>` | Router, Firewall | Configures or clears (`no ip address` / `no ipv6 address`) interface IPv4/IPv6 |
-| `config-if` | `shutdown` / `no shutdown` | Router, Switch | Sets interface admin state (`up = false` / `up = true`) |
+| `config-if` | `shutdown` / `no shutdown` | Router, Switch | Sets interface admin state (`up = false` / `up = true`; clears port-security `err-disabled` on switches) |
 | `config`, `config-if` | `exit` / `end` | Router, Switch | `exit` steps up one mode; `end` returns to `privileged` |
 | Any | `?` / `help` | Router, Switch | Prints commands valid for the active mode |
 

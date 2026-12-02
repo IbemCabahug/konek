@@ -164,6 +164,10 @@ export function App() {
           void refreshHome();
         }}
         onSaveProject={handleSaveProject}
+        onSaveCustomLab={async (file) => {
+          await putCustomLab(file);
+          await refreshHome();
+        }}
         onLabPassed={handleLabPassed}
       />
     );

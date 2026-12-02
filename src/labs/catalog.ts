@@ -26,6 +26,7 @@ interface TopoDeviceDef {
   ripEnabled?: boolean;
   ospf?: { enabled: boolean; area?: number; routerId?: string };
   ipv6Gateway?: string | null;
+  ipv6Routes?: { network: string; prefix: number; via: string }[];
   ipv6UnicastRouting?: boolean;
 }
 
@@ -798,6 +799,228 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
       { id: 'R1:g0/1-H2:eth0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'H2', port: 'eth0' } },
     ],
   },
+  PORT_SEC: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 30,
+        y: 90,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'H2',
+        kind: 'host',
+        x: 30,
+        y: 200,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.20', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'S1',
+        kind: 'switch',
+        x: 170,
+        y: 145,
+        ports: [
+          { id: 'p1', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p2', ipv4: null, prefix: null, adminUp: true },
+          { id: 'p3', ipv4: null, prefix: null, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+      },
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 310,
+        y: 145,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.50', prefix: 24, adminUp: true }],
+        gateway: null,
+        routes: [],
+        httpServer: { enabled: true, port: 80, body: '<h1>Secure LAN Server</h1>' },
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-S1:p1', a: { device: 'H1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'H2:eth0-S1:p2', a: { device: 'H2', port: 'eth0' }, b: { device: 'S1', port: 'p2' } },
+      { id: 'S1:p3-SRV1:eth0', a: { device: 'S1', port: 'p3' }, b: { device: 'SRV1', port: 'eth0' } },
+    ],
+  },
+  TS_OSPF_ACL: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 20,
+        y: 145,
+        ports: [{ id: 'eth0', ipv4: '192.168.10.10', prefix: 24, adminUp: true }],
+        gateway: '192.168.10.1',
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 115,
+        y: 95,
+        ports: [
+          { id: 'g0/0', ipv4: '192.168.10.1', prefix: 24, adminUp: true },
+          { id: 'g0/1', ipv4: '10.0.1.1', prefix: 30, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        ospf: { enabled: false, routerId: '1.1.1.1' },
+      },
+      {
+        id: 'FW1',
+        kind: 'firewall',
+        x: 210,
+        y: 95,
+        ports: [
+          { id: 'g0/0', ipv4: '10.0.1.2', prefix: 30, adminUp: true },
+          { id: 'g0/1', ipv4: '10.0.2.1', prefix: 30, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        ospf: { enabled: true, routerId: '2.2.2.2' },
+      },
+      {
+        id: 'R2',
+        kind: 'router',
+        x: 305,
+        y: 95,
+        ports: [
+          { id: 'g0/0', ipv4: '10.0.2.2', prefix: 30, adminUp: true },
+          { id: 'g0/1', ipv4: '192.168.20.1', prefix: 24, adminUp: true },
+        ],
+        gateway: null,
+        routes: [],
+        ospf: { enabled: true, routerId: '3.3.3.3' },
+      },
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 355,
+        y: 195,
+        ports: [{ id: 'eth0', ipv4: '192.168.20.50', prefix: 24, adminUp: true }],
+        gateway: '192.168.20.1',
+        routes: [],
+        httpServer: { enabled: true, port: 80, body: '<h1>Enterprise App OK</h1>' },
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-R1:g0/0', a: { device: 'H1', port: 'eth0' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-FW1:g0/0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'FW1', port: 'g0/0' } },
+      { id: 'FW1:g0/1-R2:g0/0', a: { device: 'FW1', port: 'g0/1' }, b: { device: 'R2', port: 'g0/0' } },
+      { id: 'R2:g0/1-SRV1:eth0', a: { device: 'R2', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
+    ],
+  },
+  TS_EDGE: {
+    devices: [
+      {
+        id: 'H1',
+        kind: 'host',
+        x: 20,
+        y: 165,
+        ports: [
+          {
+            id: 'eth0',
+            ipv4: '192.168.10.10',
+            prefix: 24,
+            ipv6: '2001:db8:1::10',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+        ],
+        gateway: '192.168.10.1',
+        ipv6Gateway: '2001:db8:1::1',
+        routes: [],
+      },
+      {
+        id: 'R1',
+        kind: 'router',
+        x: 120,
+        y: 95,
+        ports: [
+          {
+            id: 'g0/0',
+            ipv4: '192.168.10.1',
+            prefix: 24,
+            ipv6: '2001:db8:1::1',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+          {
+            id: 'g0/1',
+            ipv4: '203.0.113.1',
+            prefix: 30,
+            ipv6: '2001:db8:ffff::1',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+        ],
+        gateway: '203.0.113.2',
+        ipv6Gateway: '2001:db8:ffff::2',
+        ipv6UnicastRouting: false,
+        routes: [],
+      },
+      {
+        id: 'ISP',
+        kind: 'router',
+        x: 225,
+        y: 95,
+        ports: [
+          {
+            id: 'g0/0',
+            ipv4: '203.0.113.2',
+            prefix: 30,
+            ipv6: '2001:db8:ffff::2',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+          {
+            id: 'g0/1',
+            ipv4: '198.51.100.1',
+            prefix: 24,
+            ipv6: '2001:db8:2::1',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+        ],
+        gateway: null,
+        ipv6UnicastRouting: true,
+        ipv6Routes: [{ network: '2001:db8:1::', prefix: 64, via: '2001:db8:ffff::1' }],
+        routes: [],
+      },
+      {
+        id: 'SRV1',
+        kind: 'server',
+        x: 320,
+        y: 165,
+        ports: [
+          {
+            id: 'eth0',
+            ipv4: '198.51.100.50',
+            prefix: 24,
+            ipv6: '2001:db8:2::50',
+            ipv6Prefix: 64,
+            adminUp: true,
+          },
+        ],
+        gateway: '198.51.100.1',
+        ipv6Gateway: '2001:db8:2::1',
+        routes: [],
+        httpServer: { enabled: true, port: 80, body: '<h1>Dual-Stack Edge OK</h1>' },
+      },
+    ],
+    links: [
+      { id: 'H1:eth0-R1:g0/0', a: { device: 'H1', port: 'eth0' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-ISP:g0/0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'ISP', port: 'g0/0' } },
+      { id: 'ISP:g0/1-SRV1:eth0', a: { device: 'ISP', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
+    ],
+  },
 };
 
 export const MVP_LABS: LabDefinition[] = [
@@ -1193,7 +1416,75 @@ export const M4_LABS: LabDefinition[] = [
   },
 ];
 
-export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS, ...M4_LABS];
+export const M6_LABS: LabDefinition[] = [
+  {
+    id: 'L18',
+    mode: 'learning',
+    base: 'PORT_SEC',
+    title: 'Switch Port Security (MAC lock & violation modes)',
+    objectives: [
+      'Enable Port Security on S1 port p1 with a maximum of 1 learned MAC address.',
+      'Choose Restrict or Shutdown violation handling and verify `show port-security`.',
+      'Verify H1 (192.168.10.10) can reach SRV1 (192.168.10.50) cleanly.',
+    ],
+    hints: [
+      'In S1 Terminal: `enable` -> `conf t` -> `interface p1` -> `switchport port-security` -> `switchport port-security maximum 1` -> `switchport port-security violation restrict`.',
+      'Or enable Port Security inside S1 Configure -> Interfaces -> p1.',
+    ],
+    checks: [
+      { check: 'portSecurity', device: 'S1', port: 'p1', maxMacs: 1 },
+      { check: 'ping', source: 'H1', destination: 'SRV1', success: true },
+      { check: 'ping', source: 'SRV1', destination: 'H1', success: true },
+    ],
+    explanation: 'Switch Port Security restricts how many source MAC addresses may enter an access port, dropping or err-disabling rogue devices.',
+  },
+  {
+    id: 'L19',
+    mode: 'troubleshooting',
+    base: 'TS_OSPF_ACL',
+    title: 'Troubleshoot OSPF + Firewall TCP port 80 outage',
+    objectives: [
+      'Investigate why H1 cannot ping SRV1 (192.168.20.50) or open HTTP web traffic.',
+      'Enable OSPF Area 0 on R1 (`router ospf 1`) so it learns remote routes from FW1 and R2.',
+      'Remove the blocking TCP/80 deny rule on FW1 and verify both ping and `curl 192.168.20.50` return 200 OK.',
+    ],
+    hints: [
+      'Run `show ip route` on R1 first — OSPF is not enabled on R1 yet.',
+      'After OSPF converges and ping works, inspect `show access-lists` on FW1 and remove the `deny tcp ... eq 80` rule.',
+    ],
+    checks: [
+      { check: 'dynamicRoute', device: 'R1', protocol: 'ospf', network: '192.168.20.0', prefix: 24 },
+      { check: 'ping', source: 'H1', destination: 'SRV1', success: true },
+      { check: 'httpGetCheck', source: 'H1', url: 'http://192.168.20.50/', expectedStatus: 200 },
+    ],
+    explanation: 'Multi-layer outages often span routing and filtering: OSPF establishes L3 paths before firewall ACL rules govern application ports.',
+  },
+  {
+    id: 'L20',
+    mode: 'troubleshooting',
+    base: 'TS_EDGE',
+    title: 'Troubleshoot Dual-Stack Edge NAT & IPv6 Forwarding',
+    objectives: [
+      'Both IPv4 (198.51.100.50) and IPv6 (2001:db8:2::50) requests from H1 to SRV1 currently fail.',
+      'Enable Overload NAT/PAT on R1 WAN port g0/1 (`ip nat inside source overload g0/1 192.168.10.0/24`).',
+      'Enable `ipv6 unicast-routing` on R1 and verify IPv4 ping, HTTP 200 OK, and IPv6 ping all succeed.',
+    ],
+    hints: [
+      'ISP knows the IPv6 route back to 2001:db8:1::/64, so R1 only needs `ipv6 unicast-routing`.',
+      'For IPv4, ISP has no route to private 192.168.10.0/24 — configure Overload NAT on R1 g0/1.',
+    ],
+    checks: [
+      { check: 'natEnabled', device: 'R1', outIface: 'g0/1' },
+      { check: 'ipv6RoutingEnabled', device: 'R1' },
+      { check: 'ping', source: 'H1', destination: 'SRV1', success: true },
+      { check: 'httpGetCheck', source: 'H1', url: 'http://198.51.100.50/', expectedStatus: 200 },
+      { check: 'ping6', source: 'H1', destination: 'SRV1', success: true },
+    ],
+    explanation: 'Dual-stack edge routers simultaneously translate private IPv4 traffic via PAT while forwarding global IPv6 prefixes natively.',
+  },
+];
+
+export const ALL_LABS: LabDefinition[] = [...MVP_LABS, ...M3_LABS, ...M4_LABS, ...M6_LABS];
 
 export function buildBaseTopology(key: BaseTopologyKey): {
   network: Network;
@@ -1271,6 +1562,11 @@ export function buildBaseTopology(key: BaseTopologyKey): {
         const gw6 = parseIpv6(d.ipv6Gateway);
         if (gw6 !== null) dev.addIpv6Route(0n, 0, gw6);
       }
+      for (const r6 of d.ipv6Routes ?? []) {
+        const n6 = parseIpv6(r6.network);
+        const v6 = parseIpv6(r6.via);
+        if (n6 !== null && v6 !== null) dev.addIpv6Route(n6, r6.prefix, v6);
+      }
       if (d.ospf?.routerId) dev.ospfRouterId = d.ospf.routerId;
       if (d.ripEnabled) dev.enableRip(true);
       if (d.ospf?.enabled) dev.enableOspf(true, d.ospf.area ?? 0);
@@ -1344,6 +1640,11 @@ export function buildLabNetwork(labId: string): {
       const h2 = network.devices.get('H2') as IpDevice;
       h2.setIpv6('eth0', null);
       h2.delIpv6Route(0n, 0);
+      break;
+    }
+    case 'L19': {
+      const fw = network.devices.get('FW1') as IpDevice;
+      fw.addAclRule({ verdict: 'drop', proto: 'tcp', dport: 80 });
       break;
     }
   }

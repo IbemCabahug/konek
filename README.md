@@ -2,19 +2,20 @@
 
 **Build. Connect. Simulate. Learn.**
 
-KONEK is an offline-first educational network simulator built for Android smartphones (Capacitor + React + TypeScript + React Flow) with an original Minimal Whiteboard UI, deterministic discrete-event simulation engine, simulated host/IOS-style CLIs, interactive packet tracing, and a structured 5-module networking course.
+KONEK is an offline-first educational network simulator built for Android smartphones (Capacitor + React + TypeScript + React Flow) with an original Minimal Whiteboard UI, deterministic discrete-event simulation engine, simulated host/IOS-style CLIs, interactive animated packet tracing, and a structured 6-module networking course.
 
 ---
 
 ## Core Capabilities
 
-- **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI, GUI inspector, event trace, and offline storage (`IndexedDB` + JSON import/export).
-- **17 Guided Labs across 5 Modules (`L01`–`L17`)**:
+- **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI, GUI inspector, animated packet flow & hop-sync trace, and offline storage (`IndexedDB` + native `.json` file/share import & export).
+- **20 Guided Labs across 6 Modules (`L01`–`L20`)**:
   - **Module 1–2**: Ethernet switching, ARP, IPv4 subnetting, default gateways, static routing, and broken link troubleshooting (`L01`–`L05`).
   - **Module 3**: 802.1Q VLAN access & trunking, Router-on-a-Stick, multi-hop traceroute, STP BPDU root election, DHCP, DNS, and HTTP (`L06`–`L11`).
   - **Module 4**: Wireless Access Point (`ApDevice`) + Host `wlan0` association, RIPv2, and Single-Area OSPF Area 0 with Dijkstra SPF failover (`L12`–`L14`).
   - **Module 5**: Stateful Firewall ACLs, Overload NAT/PAT masquerading, and Dual-Stack IPv6 / NDP / ICMPv6 routing (`L15`–`L17`).
-- **Teacher / Custom Labs (`konek-lab` v1)**: Export any workspace as a custom graded lab JSON or import teacher-authored `.json` exercises offline.
+  - **Module 6**: Switch Port Security (`restrict` / `shutdown` + recovery) and multi-layer OSPF/ACL & Edge NAT/IPv6 troubleshooting (`L18`–`L20`).
+- **Interactive Teacher Lab Builder (`konek-lab` v1)**: Customize objectives, hints, and typed grading checks inside a visual builder, then save offline or share/export `.json` files.
 - **Accessibility & Touch UX**: 44–48px touch targets, button confirmation flashes (`✓ Applied`), keyboard & toolbar `Undo`/`Redo`, non-drag accessible device list, and `prefers-reduced-motion` support.
 
 ---
@@ -53,7 +54,14 @@ Push-Location android
 Pop-Location
 ```
 
-To produce a signed release APK, create a local untracked `android/keystore.properties` file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) before running `assembleRelease`. Never commit keystores or `keystore.properties`.
+To produce a signed release APK, generate a local release keystore and create an untracked `android/keystore.properties` file before running `assembleRelease` (never commit keystores or `keystore.properties`):
+
+```powershell
+keytool -genkey -v -keystore android/konek-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias konek
+# Then create android/keystore.properties with storeFile, storePassword, keyAlias, keyPassword
+```
+
+GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) also automatically runs `typecheck`, `vitest`, `test:fixtures`, `vite build`, and Android APK builds on every push and PR.
 
 ---
 

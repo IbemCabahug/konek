@@ -6,6 +6,8 @@ interface PacketPanelProps {
   clock: number;
   paused: boolean;
   speed: number;
+  selectedTraceId?: number | null;
+  onSelectTrace?: (ev: TraceEvent | null) => void;
   onTogglePause: () => void;
   onStepNext: () => void;
   onChangeSpeed: (s: number) => void;
@@ -37,6 +39,8 @@ export function PacketPanel({
   clock,
   paused,
   speed,
+  selectedTraceId = null,
+  onSelectTrace,
   onTogglePause,
   onStepNext,
   onChangeSpeed,
@@ -99,11 +103,16 @@ export function PacketPanel({
       ) : (
         visible.map((ev) => {
           const open = expandedId === ev.id;
+          const isSel = selectedTraceId === ev.id;
           return (
             <div
               key={ev.id}
-              className={`trace-row ${ev.protocol} ${ev.action}`}
-              onClick={() => setExpandedId(open ? null : ev.id)}
+              className={`trace-row ${ev.protocol} ${ev.action}${isSel ? ' selected-trace' : ''}`}
+              onClick={() => {
+                const nextOpen = open ? null : ev.id;
+                setExpandedId(nextOpen);
+                onSelectTrace?.(nextOpen !== null ? ev : null);
+              }}
             >
               <div>
                 <strong>
