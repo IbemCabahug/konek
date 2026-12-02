@@ -43,6 +43,7 @@ import {
 } from '../storage';
 import { WbDeviceNode, type WbNode } from './DeviceNode';
 import { PacketEdge, type ActiveEdgePulse, type WbEdge } from './PacketEdge';
+import { WirePlaybackQueue } from './wirePlayback';
 import { InspectorPanel } from './InspectorPanel';
 import { TerminalPanel } from './TerminalPanel';
 import { PacketPanel } from './PacketPanel';
@@ -264,7 +265,8 @@ function WorkspaceInner({
   const [, setPulse] = useState(0);
 
   const activePulsesRef = useRef<Map<string, ActiveEdgePulse>>(new Map());
-  const wireQueueRef = useRef<WireTransfer[]>([]);
+  const wireQueueRef = useRef(new WirePlaybackQueue());
+  const probingRef = useRef(false);
   const wirePlayingRef = useRef(false);
   const wireStepTimerRef = useRef<number | null>(null);
   const toastClearTimerRef = useRef<number | null>(null);
@@ -292,7 +294,8 @@ function WorkspaceInner({
   const { fitView } = useReactFlow();
 
   const clearWirePlayback = useCallback(() => {
-    wireQueueRef.current = [];
+    wireQueueRef.current = new WirePlaybackQueue();
+    probingRef.current = false;
     wirePlayingRef.current = false;
     activePulsesRef.current.clear();
     if (wireStepTimerRef.current !== null) {
@@ -325,15 +328,7 @@ function WorkspaceInner({
     if (wirePlayingRef.current || wireQueueRef.current.length === 0) return;
 
     const net = netRef.current;
-    const first = wireQueueRef.current.shift()!;
-    const batch: WireTransfer[] = [first];
-    while (
-      batch.length < 6 &&
-      wireQueueRef.current.length > 0 &&
-      wireQueueRef.current[0].start === first.start
-    ) {
-      batch.push(wireQueueRef.current.shift()!);
-    }
+    const batch = wireQueueRef.current.nextBatch();
 
     if (toastClearTimerRef.current !== null) {
       window.clearTimeout(toastClearTimerRef.current);
@@ -411,13 +406,7 @@ function WorkspaceInner({
         setTraces([...net.traceLog]);
       };
       net.onWireTransfer = (t: WireTransfer) => {
-        const q = wireQueueRef.current;
-        if (q.length >= 24) {
-          const noiseIdx = q.findIndex((item) => item.kind === 'stp' || item.kind === 'udp');
-          if (noiseIdx >= 0) q.splice(noiseIdx, 1);
-          else q.shift();
-        }
-        q.push(t);
+        wireQueueRef.current.enqueue(t, probingRef.current);
         drainWireQueue();
       };
     },
@@ -619,7 +608,9 @@ function WorkspaceInner({
     setPaused(false);
     setBanner({ text: `✉ Sending packet: ${srcName} → ${dstName}...` });
 
+    probingRef.current = true;
     const handle = sendSimplePdu(net, srcId, dstId, (res) => {
+      probingRef.current = false;
       activePduCancelRef.current = null;
       triggerHaptic(res.ok ? [20, 30, 20] : [45, 30, 45]);
       setBanner({ text: res.summary, ok: res.ok, error: !res.ok });
@@ -637,7 +628,7 @@ function WorkspaceInner({
         syncAll(null, selectedEdgeRef.current, hopTraceRef.current, null, null);
       }
     });
-    activePduCancelRef.current = handle.cancel;
+    activePduCancelRef.current = probingRef.current ? handle.cancel : null;
   };
 
   const handleNodeClick = (_: unknown, node: WbNode) => {

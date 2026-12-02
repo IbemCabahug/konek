@@ -796,6 +796,18 @@ export const COURSE_MODULES: CourseModule[] = [
       },
     ],
   },
+  {
+    id: 'MOD-8', number: 8, title: 'Module 8: Follow the Packet', status: 'available',
+    subtitle: 'Optional advanced track: diagnose a support ticket using packet evidence.', badge: '1 Troubleshooting Lab',
+    lessons: [{
+      id: '8.1', code: '8.1', title: 'One PC Offline?', durationMin: 8, level: 'Advanced', mode: 'troubleshooting', labId: 'L23',
+      summary: 'PC1 can reach PC2, but only PC2 can reach the server. Find the difference and prove the repair.',
+      analogy: 'Compare two journeys to the same address: where do their paths first differ?',
+      keyPoints: ['A working path is a useful control.', 'A repair is not complete until the original working paths still pass.'],
+      tryItSteps: ['Reproduce the ticket before changing anything.', 'Compare packet traces for the same destination from each PC. Predict one change.', 'Apply the change and retest both PCs. Use Check to verify your result.'],
+      commands: [{ cmd: 'ping 192.168.2.80', note: 'Compare the server probe from each PC.' }],
+    }],
+  },
 ];
 
 export function getLessonForLab(labId: string): CourseLesson | undefined {

@@ -8,7 +8,7 @@ import {
 } from '../src/app/CareerGuideModal';
 
 describe('Networking course catalog & beginner self-sufficiency', () => {
-  it('covers all 26 live labs across 8 modules with analogies, walkthrough steps, and CLI commands', () => {
+  it('covers every live lab with analogies, walkthrough steps, and CLI commands', () => {
     const labIds = new Set(ALL_LABS.map((l) => l.id));
     const covered = new Set<string>();
     let totalLessons = 0;
@@ -32,7 +32,7 @@ describe('Networking course catalog & beginner self-sufficiency', () => {
       }
     }
 
-    expect(totalLessons).toBe(26);
+    expect(totalLessons).toBe(27);
     for (const id of labIds) {
       expect(covered.has(id)).toBe(true);
       const found = getLessonForLab(id);

@@ -21,6 +21,7 @@ export type BaseTopologyKey =
   | 'TS_EDGE'
   | 'DIRECT_PAIR'
   | 'OSI_PATH'
+  | 'PACKET_TICKET'
   | 'SUBNET_LAB'
   | 'CLI_INTRO'
   | 'SOHO_HYBRID'

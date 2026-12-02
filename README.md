@@ -2,15 +2,15 @@
 
 **Build. Connect. Simulate. Learn.**
 
-KONEK is an offline-first educational network simulator built for Android smartphones (Capacitor + React + TypeScript + React Flow) with an original Minimal Whiteboard UI, deterministic discrete-event simulation engine, simulated host/IOS-style CLIs, interactive animated packet tracing, and a structured 8-module Cisco-inspired networking course.
+KONEK is an offline-first educational network simulator built for Android smartphones (Capacitor + React + TypeScript + React Flow) with an original Minimal Whiteboard UI, deterministic discrete-event simulation engine, simulated host/IOS-style CLIs, interactive animated packet tracing, and a structured 9-module Cisco-inspired networking course.
 
 ---
 
 ## Core Capabilities
 
 - **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI (`hostname`, `show cdp neighbors`, `write memory`, `reload`), GUI inspector, `✉ Send` tap-to-send moving envelope animation (`wired` & `Wi-Fi`), stacked OSI/TCP-IP PDU inspector, floating canvas speed/pause/`Ports` controls, and offline storage (`IndexedDB` + native `.json` file/share import & export).
-- **Random Outage Challenge, Offline Subnet Drill, Career Guide & Mastery Ranks**: Unlimited fault-injection challenges, IPv4 CIDR calculator & multiple-choice subnet drill, entry-level Career Guide (Job Roadmap, Error Decoder, Top 10 Interview Q&A), plain-English analogies + numbered walkthroughs across all 26 lessons, module mastery badges, and subtle mobile haptics.
-- **26 Guided Labs across 8 Modules (`B01`–`B04`, `L01`–`L22`)**:
+- **Random Outage Challenge, Offline Subnet Drill, Career Guide & Mastery Ranks**: Unlimited fault-injection challenges, IPv4 CIDR calculator & multiple-choice subnet drill, entry-level Career Guide (Job Roadmap, Error Decoder, Top 10 Interview Q&A), plain-English analogies + numbered walkthroughs across all 27 lessons, module mastery badges, and subtle mobile haptics.
+- **27 Labs across 9 Modules (`B01`–`B04`, `L01`–`L23`)**:
   - **Module 0 (Start Here — Beginner Path)**: First cable & ping, OSI/TCP-IP layers, `/26` IPv4 subnetting, and Cisco IOS CLI mode hierarchy (`B01`–`B04`) with analogies & step-by-step guides.
   - **Module 1**: Ethernet switching, ARP, IPv4 subnets, default gateways, static routing, and Layer 1/2 troubleshooting (`L01`–`L05`).
   - **Module 2**: 802.1Q VLAN access & trunking, Router-on-a-Stick, and STP BPDU root election (`L06`, `L07`, `L09`).
@@ -19,6 +19,7 @@ KONEK is an offline-first educational network simulator built for Android smartp
   - **Module 5**: Stateful Firewall ACLs, Overload NAT/PAT masquerading, and Dual-Stack IPv6 / NDP / ICMPv6 routing (`L15`–`L17`).
   - **Module 6**: Switch Port Security (`restrict` / `shutdown` + recovery) and multi-layer OSPF/ACL & Edge NAT/IPv6 troubleshooting (`L18`–`L20`).
   - **Module 7 (Capstone)**: Small Office Hybrid LAN (Wi-Fi + wired + DNS/HTTP) and Branch Office Full-Stack Troubleshooting (`L21`–`L22`).
+  - **Module 8 (Follow the Packet)**: Diagnose one broken path using two working controls, optional hints, and three reachability checks (`L23`).
 - **Interactive Teacher Lab Builder (`konek-lab` v1)**: Customize objectives, hints, and typed grading checks inside a visual builder, then save offline or share/export `.json` files.
 - **Accessibility & Touch UX**: 44–48px touch targets, button confirmation flashes (`✓ Applied`), keyboard & toolbar `Undo`/`Redo`, non-drag accessible device list, and `prefers-reduced-motion` support.
 

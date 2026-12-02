@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getStraightPath, type Edge, type EdgeProps } from '@xyflow/react';
 import type { WireTransfer } from '../engine';
 
@@ -44,6 +45,12 @@ export function PacketEdge({
   const hop = Boolean(data?.hopHighlighted);
   const dotColor = pulse ? KIND_COLOR[pulse.kind] ?? '#2563eb' : '#2563eb';
   const durationMs = pulse?.durationMs ?? 1170;
+  const motionRef = useRef<SVGAnimateMotionElement>(null);
+  const pulseId = pulse?.id;
+  useLayoutEffect(() => {
+    // Each queued hop starts now, not at time zero of the existing edge SVG.
+    motionRef.current?.beginElement();
+  }, [pulseId]);
 
   return (
     <>
@@ -119,6 +126,8 @@ export function PacketEdge({
           />
           <circle cx={8.2} cy={-5} r={2.1} fill={dotColor} />
           <animateMotion
+            ref={motionRef}
+            begin="indefinite"
             dur={`${durationMs}ms`}
             repeatCount="1"
             fill="freeze"

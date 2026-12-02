@@ -19,6 +19,23 @@ const ip = (s: string) => parseIp(s)!;
 const ip6 = (s: string) => parseIpv6(s)!;
 
 describe('Simple PDU Probe & Wired/Wireless Animated Wire Transfers', () => {
+  it.each([['PC1', 'PC2'], ['PC2', 'PC1']])('animates the request and reply through S1 from %s to %s', (src, dst) => {
+    const net = new Network();
+    createDevice(net, 'switch', { id: 'S1', name: 'S1' });
+    for (const [i, name] of ['PC1', 'PC2'].entries()) {
+      const pc = createDevice(net, 'host', { id: name, name }) as Host;
+      net.connect(name, 'S1', { aIface: 'eth0', bIface: `p${i + 1}` });
+      pc.setIp('eth0', ip(`192.168.1.${(i + 1) * 10}`), 24);
+    }
+    const hops: string[][] = [];
+    net.onWireTransfer = (t) => {
+      if (t.kind === 'icmp') hops.push([t.fromDeviceId, t.toDeviceId]);
+    };
+    sendSimplePdu(net, src, dst, () => {});
+    net.scheduler.advanceTo(5000);
+    expect(hops).toEqual([[src, 'S1'], ['S1', dst], [dst, 'S1'], ['S1', src]]);
+  });
+
   it('delivers real ICMP across both Wi-Fi and wired Ethernet hops and records ordered transfers', () => {
     const net = new Network();
     const h1 = createDevice(net, 'host', { id: 'H1', name: 'H1' }) as Host;

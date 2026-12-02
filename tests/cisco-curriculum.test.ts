@@ -21,11 +21,12 @@ function runCli(dev: IpDevice | SwitchDevice, net: Network, lines: string[]): vo
 }
 
 describe('Cisco-Style Beginner-to-Mastery Curriculum Expansion (M0 & M7)', () => {
-  it('exposes 8 course modules and 26 complete labs with beginner analogies and step guides', () => {
-    expect(COURSE_MODULES.length).toBe(8);
+  it('keeps the beginner and capstone modules alongside the optional advanced track', () => {
+    expect(COURSE_MODULES.length).toBe(9);
     expect(COURSE_MODULES[0].id).toBe('MOD-0');
-    expect(COURSE_MODULES[COURSE_MODULES.length - 1].id).toBe('MOD-7');
-    expect(ALL_LABS.length).toBe(26);
+    expect(COURSE_MODULES[7].id).toBe('MOD-7');
+    expect(COURSE_MODULES[8].lessons[0].labId).toBe('L23');
+    expect(ALL_LABS.length).toBe(27);
     expect(BEGINNER_LABS.map((l) => l.id)).toEqual(['B01', 'B02', 'B03', 'B04']);
     expect(CAPSTONE_LABS.map((l) => l.id)).toEqual(['L21', 'L22']);
 

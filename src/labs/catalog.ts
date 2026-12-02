@@ -44,6 +44,27 @@ interface TopoDef {
 const ip = (s: string) => parseIp(s)!;
 
 export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
+  PACKET_TICKET: {
+    devices: [
+      { id: 'PC1', kind: 'host', x: 0, y: 20, gateway: '192.168.1.254', routes: [],
+        ports: [{ id: 'eth0', ipv4: '192.168.1.10', prefix: 24, adminUp: true }] },
+      { id: 'PC2', kind: 'host', x: 0, y: 220, gateway: '192.168.1.1', routes: [],
+        ports: [{ id: 'eth0', ipv4: '192.168.1.20', prefix: 24, adminUp: true }] },
+      { id: 'S1', kind: 'switch', x: 175, y: 120, gateway: null, routes: [], ports: [] },
+      { id: 'R1', kind: 'router', x: 350, y: 120, gateway: null, routes: [], ports: [
+        { id: 'g0/0', ipv4: '192.168.1.1', prefix: 24, adminUp: true },
+        { id: 'g0/1', ipv4: '192.168.2.1', prefix: 24, adminUp: true },
+      ] },
+      { id: 'SRV1', kind: 'server', x: 525, y: 120, gateway: '192.168.2.1', routes: [],
+        ports: [{ id: 'eth0', ipv4: '192.168.2.80', prefix: 24, adminUp: true }] },
+    ],
+    links: [
+      { id: 'PC1:eth0-S1:p1', a: { device: 'PC1', port: 'eth0' }, b: { device: 'S1', port: 'p1' } },
+      { id: 'PC2:eth0-S1:p2', a: { device: 'PC2', port: 'eth0' }, b: { device: 'S1', port: 'p2' } },
+      { id: 'S1:p3-R1:g0/0', a: { device: 'S1', port: 'p3' }, b: { device: 'R1', port: 'g0/0' } },
+      { id: 'R1:g0/1-SRV1:eth0', a: { device: 'R1', port: 'g0/1' }, b: { device: 'SRV1', port: 'eth0' } },
+    ],
+  },
   A: {
     devices: [
       {
@@ -1970,6 +1991,17 @@ export const ALL_LABS: LabDefinition[] = [
   ...M4_LABS,
   ...M6_LABS,
   ...CAPSTONE_LABS,
+  {
+    id: 'L23', mode: 'troubleshooting', base: 'PACKET_TICKET', title: 'Follow the Packet: One PC Offline?',
+    objectives: ['Ticket: PC1 can ping PC2 but not SRV1 (192.168.2.80). PC2 can reach both. Restore PC1 access without breaking either working path.'],
+    hints: ['Which destination needs a gateway?', 'Compare the two PCs’ default routes. Which next hop answers ARP on this LAN?'],
+    checks: [
+      { check: 'ping', source: 'PC1', destination: 'PC2', success: true },
+      { check: 'ping', source: 'PC2', destination: 'SRV1', success: true },
+      { check: 'ping', source: 'PC1', destination: 'SRV1', success: true },
+    ],
+    explanation: 'Local delivery never used PC1’s default route. Its remote packets needed a next hop, but nobody owned 192.168.1.254. R1 owns 192.168.1.1 on this LAN.',
+  },
 ];
 
 export function buildBaseTopology(key: BaseTopologyKey): {
