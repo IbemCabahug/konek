@@ -181,8 +181,19 @@ textarea {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 8px;
+}
+
+.course-head > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.course-head > button,
+.course-head > .pill {
+  flex-shrink: 0;
 }
 
 .course-progress {
@@ -391,6 +402,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -399,7 +411,7 @@ textarea {
 }
 
 .saved-info {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
 }
 
@@ -414,7 +426,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   flex-shrink: 0;
 }
 
@@ -893,6 +905,49 @@ textarea {
 .modal-box textarea {
   min-height: 170px;
   width: 100%;
+}
+
+.format-guide {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.format-guide ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.format-guide code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.format-example {
+  margin: 6px 0 0;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre;
 }
 
 @media (prefers-reduced-motion: reduce) {

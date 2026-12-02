@@ -242,7 +242,7 @@ export function HomeView({
             <div>
               <h2 style={{ marginBottom: 2 }}>Custom / Teacher labs ({customLabs.length})</h2>
               <div className="muted">
-                Import custom `konek-lab` v1 exercises offline or export any Sandbox workspace as a lab
+                Import Teacher Lab JSON (<code>konek-lab</code> v1) or export any workspace as a custom lab.
               </div>
             </div>
             <button onClick={() => setImportOpen(true)}>Import Teacher Lab</button>
@@ -414,9 +414,50 @@ export function HomeView({
         >
           <div className="modal-box">
             <strong>Import Project or Teacher Lab JSON</strong>
-            <div className="muted">
-              Accepts KONEK project JSON (`schema: &quot;konek&quot;`) or custom Teacher Lab JSON
-              (`schema: &quot;konek-lab&quot;`).
+            <div className="format-guide">
+              <strong>Supported import formats</strong>
+              <ul>
+                <li>
+                  <strong>Project JSON</strong> (<code>schema: &quot;konek&quot;</code>,{' '}
+                  <code>schemaVersion: 1</code>): exported from any workspace (
+                  <em>More → Export / Import JSON</em>); opens directly in Sandbox.
+                </li>
+                <li>
+                  <strong>Teacher Lab JSON</strong> (<code>schema: &quot;konek-lab&quot;</code>,{' '}
+                  <code>schemaVersion: 1</code>): includes <code>id</code>, <code>mode</code> (
+                  <code>learning</code> or <code>troubleshooting</code>), <code>title</code>,{' '}
+                  <code>objectives</code>, <code>hints</code>, <code>explanation</code>, typed{' '}
+                  <code>checks</code> (<code>interfaceIPv4</code>, <code>ping</code>,{' '}
+                  <code>routePresent</code>, <code>switchPortVlan</code>,{' '}
+                  <code>wifiAssociated</code>, <code>aclRulePresent</code>,{' '}
+                  <code>natEnabled</code>, <code>ping6</code>), and a nested <code>project</code>{' '}
+                  save. <em>Tip:</em> build a topology in Sandbox →{' '}
+                  <em>More → Export / Import JSON</em> → <strong>Export as Teacher Lab</strong> to
+                  generate a ready-to-edit file.
+                </li>
+                <li>
+                  <strong>Limits:</strong> Valid JSON text only, up to <code>1 MB</code>.
+                </li>
+              </ul>
+              <details>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                  View minimal Teacher Lab JSON format
+                </summary>
+                <pre className="format-example">{`{
+  "schema": "konek-lab",
+  "schemaVersion": 1,
+  "id": "LAB-CUSTOM-01",
+  "mode": "learning",
+  "title": "Sample Ping Lab",
+  "objectives": ["Verify H1 can ping H2."],
+  "hints": ["Both hosts share 192.168.10.0/24."],
+  "explanation": "Same-subnet hosts reach each other via ARP and ICMP.",
+  "checks": [
+    { "check": "ping", "source": "H1", "destination": "H2", "success": true }
+  ],
+  "project": { "schema": "konek", "schemaVersion": 1, "devices": [], "links": [], "positions": {} }
+}`}</pre>
+              </details>
             </div>
             <textarea
               value={importText}
@@ -424,7 +465,7 @@ export function HomeView({
                 setImportText(e.target.value);
                 setImportErr(null);
               }}
-              placeholder="Paste exported KONEK JSON or konek-lab v1 JSON here..."
+              placeholder="Paste exported KONEK Project or Teacher Lab JSON here..."
               spellCheck={false}
             />
             {importErr && <div className="status-banner error">{importErr}</div>}
