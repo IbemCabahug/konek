@@ -382,3 +382,19 @@
 | Portrait Mobile QA | Playwright (`390×844`) | **PASS** (`Rank: Novice`, `0/26`, `Subnet Drill` `192.168.50.64/26`, `Random Outage`, `Ports` toggle `4` pills, `2×` toggle, `✉ Send` delivery, `.osi-stack` L1/L3/L4 layers, IOS `show cdp neighbors` & `write memory`) |
 | Landscape Mobile QA | Playwright (`844×390`) | **PASS** (`10` landscape bar buttons, `0` overlaps, `0` console errors / `0` warnings) |
 | Android Debug & Release APKs | `cap sync` (`0.32s`) + `assembleDebug assembleRelease` (`2m 57s`, `lintVitalRelease`) | **PASS** (`app-debug.apk`: `4,471,847` bytes / `4.26 MB`; `app-release-unsigned.apk`: `3,305,553` bytes / `3.15 MB`; `AUTH_DEVICES=0` at verification) |
+
+---
+
+## 20. Beginner Self-Sufficiency & Career Reference Release Gate (2026-12-02)
+
+- **Scope implemented:**
+  - **100% Lesson Walkthrough Coverage (`src/labs/course.ts`):** Added `level` (`Beginner` / `Intermediate` / `Advanced`), plain-English `analogy`, and numbered `tryItSteps` across all `20` lessons in `MOD-1`–`MOD-6` (`L01`–`L20`) so all **`26` lessons across `8` modules** share uniform step-by-step guidance.
+  - **Offline Career & Reference Guide (`src/app/CareerGuideModal.tsx`, `src/app/HomeView.tsx`):** Added a 3-tab modal covering **Job Roadmap** (`6` Help Desk L2 / NOC Tier-1 / Junior Network Tech requirements mapped to KONEK + *Beyond this simulator* hardware/ops roadmap), **Error Decoder** (`8` common errors & first checks), and **Interview Q&A** (`10` collapsible questions).
+- **Final Release Verification After Last Code Edit:**
+  - `npm.cmd run typecheck`: **exit `0`**
+  - `npm.cmd test`: **exit `0`** — `19` test files, **`70` passed, `0` failed** (`13.13s`; `tests/course-catalog.test.ts` `2/2` validating all 26 lessons + Career Guide datasets)
+  - `npm.cmd run test:fixtures`: **exit `0`** — **`29` passed, `0` failed** (`332.89ms`)
+  - `npm.cmd run build`: **exit `0`** — `dist/index.html` (`1.30 kB`), `dist/assets/index-SHZM2d6T.css` (`31.51 kB` / `5.81 kB` gzip), `dist/assets/index-BWWzCkxu.js` (`700.06 kB` / `207.78 kB` gzip)
+  - `npm.cmd audit --omit=dev`: **exit `0`** (`found 0 vulnerabilities`)
+  - **Playwright (`390×844`):** Verified `1.1 · L01` (`Beginner`, analogy, `3` walkthrough steps), `5.3 · L17` (`Advanced`, analogy, `3` walkthrough steps), `Career Guide` (`Job Roadmap` 6 skills + Beyond, `Error Decoder` 8 errors, `Interview Q&A` 10 accordions), and `0` console errors / `0` warnings.
+  - **Android Debug & Release APKs:** `npx.cmd cap sync android` (`2.29s`) + `.\gradlew.bat assembleDebug assembleRelease` **BUILD SUCCESSFUL in 2m 11s** — `app-debug.apk`: **`4,479,119` bytes** (`4.27 MB`); `app-release-unsigned.apk`: **`3,311,689` bytes** (`3.16 MB`, `<= 50 MB` budget); `AUTH_DEVICES=0`.

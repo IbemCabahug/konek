@@ -15,6 +15,7 @@ import {
 } from '../storage';
 import { KonekLogo } from './DeviceNode';
 import { SubnetDrillModal } from './SubnetDrillModal';
+import { CareerGuideModal } from './CareerGuideModal';
 
 const MODULE_BADGE_TITLES: Record<string, string> = {
   'MOD-0': 'First Link',
@@ -87,6 +88,7 @@ export function HomeView({
   } | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [subnetModalOpen, setSubnetModalOpen] = useState(false);
+  const [careerGuideOpen, setCareerGuideOpen] = useState(false);
   const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -171,6 +173,7 @@ export function HomeView({
                   Random Outage
                 </button>
                 <button onClick={() => setSubnetModalOpen(true)}>Subnet Drill</button>
+                <button onClick={() => setCareerGuideOpen(true)}>Career Guide</button>
               </div>
             </div>
           </div>
@@ -707,6 +710,7 @@ export function HomeView({
       )}
 
       {subnetModalOpen && <SubnetDrillModal onClose={() => setSubnetModalOpen(false)} />}
+      {careerGuideOpen && <CareerGuideModal onClose={() => setCareerGuideOpen(false)} />}
     </div>
   );
 }

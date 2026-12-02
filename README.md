@@ -9,7 +9,7 @@ KONEK is an offline-first educational network simulator built for Android smartp
 ## Core Capabilities
 
 - **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI (`hostname`, `show cdp neighbors`, `write memory`, `reload`), GUI inspector, `✉ Send` tap-to-send moving envelope animation (`wired` & `Wi-Fi`), stacked OSI/TCP-IP PDU inspector, floating canvas speed/pause/`Ports` controls, and offline storage (`IndexedDB` + native `.json` file/share import & export).
-- **Random Outage Challenge, Offline Subnet Drill & Mastery Ranks**: Unlimited fault-injection challenges, IPv4 CIDR calculator & multiple-choice subnet drill, module mastery badges, and subtle mobile haptics.
+- **Random Outage Challenge, Offline Subnet Drill, Career Guide & Mastery Ranks**: Unlimited fault-injection challenges, IPv4 CIDR calculator & multiple-choice subnet drill, entry-level Career Guide (Job Roadmap, Error Decoder, Top 10 Interview Q&A), plain-English analogies + numbered walkthroughs across all 26 lessons, module mastery badges, and subtle mobile haptics.
 - **26 Guided Labs across 8 Modules (`B01`–`B04`, `L01`–`L22`)**:
   - **Module 0 (Start Here — Beginner Path)**: First cable & ping, OSI/TCP-IP layers, `/26` IPv4 subnetting, and Cisco IOS CLI mode hierarchy (`B01`–`B04`) with analogies & step-by-step guides.
   - **Module 1**: Ethernet switching, ARP, IPv4 subnets, default gateways, static routing, and Layer 1/2 troubleshooting (`L01`–`L05`).
