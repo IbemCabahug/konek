@@ -131,8 +131,7 @@ export function PacketEdge({
             dur={`${durationMs}ms`}
             repeatCount="1"
             fill="freeze"
-            calcMode="spline"
-            keySplines="0.25 0.1 0.25 1"
+            calcMode="linear"
             keyPoints={pulse.reverse ? '1;0' : '0;1'}
             keyTimes="0;1"
             path={edgePath}

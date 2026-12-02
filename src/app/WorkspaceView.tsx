@@ -337,7 +337,6 @@ function WorkspaceInner({
 
     wirePlayingRef.current = true;
     const hopMs = Math.max(450, Math.min(2600, Math.round(1250 / speedRef.current)));
-    const animMs = Math.max(380, hopMs - 80);
 
     for (const t of batch) {
       const link = net.links.get(t.linkId);
@@ -346,7 +345,7 @@ function WorkspaceInner({
         id: t.id,
         kind: t.kind,
         reverse,
-        durationMs: animMs,
+        durationMs: hopMs,
       });
     }
 

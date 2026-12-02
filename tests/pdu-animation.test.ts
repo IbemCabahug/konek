@@ -14,6 +14,7 @@ import {
 } from '../src/engine';
 import { IosCliSession } from '../src/commands';
 import { buildLabNetwork } from '../src/labs';
+import { WirePlaybackQueue } from '../src/app/wirePlayback';
 
 const ip = (s: string) => parseIp(s)!;
 const ip6 = (s: string) => parseIpv6(s)!;
@@ -27,13 +28,20 @@ describe('Simple PDU Probe & Wired/Wireless Animated Wire Transfers', () => {
       net.connect(name, 'S1', { aIface: 'eth0', bIface: `p${i + 1}` });
       pc.setIp('eth0', ip(`192.168.1.${(i + 1) * 10}`), 24);
     }
-    const hops: string[][] = [];
-    net.onWireTransfer = (t) => {
-      if (t.kind === 'icmp') hops.push([t.fromDeviceId, t.toDeviceId]);
+    const queue = new WirePlaybackQueue();
+    net.onWireTransfer = t => queue.enqueue(t, true);
+    const probe = () => {
+      sendSimplePdu(net, src, dst, () => {});
+      net.scheduler.advanceTo(net.now + 5000);
+      const hops = [];
+      while (queue.length) {
+        for (const t of queue.nextBatch()) hops.push([t.kind, t.fromDeviceId, t.toDeviceId]);
+      }
+      return hops;
     };
-    sendSimplePdu(net, src, dst, () => {});
-    net.scheduler.advanceTo(5000);
-    expect(hops).toEqual([[src, 'S1'], ['S1', dst], [dst, 'S1'], ['S1', src]]);
+    const roundTrip = (kind: string) => [[kind, src, 'S1'], [kind, 'S1', dst], [kind, dst, 'S1'], [kind, 'S1', src]];
+    expect(probe()).toEqual([...roundTrip('arp'), ...roundTrip('icmp')]);
+    expect(probe()).toEqual(roundTrip('icmp'));
   });
 
   it('delivers real ICMP across both Wi-Fi and wired Ethernet hops and records ordered transfers', () => {
