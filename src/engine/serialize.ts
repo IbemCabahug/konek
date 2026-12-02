@@ -8,6 +8,11 @@ import { ipv6CidrToString, ipv6NetworkOf, ipv6ToString, parseIpv6, parseIpv6Cidr
 import { firewallFromJSON, firewallToJSON, type FirewallJSON } from './firewall';
 
 const MAX_IMPORT_BYTES = 1_048_576; // 1 MB safety cap
+const MAX_IMPORT_DEVICES = 200;
+const MAX_IMPORT_LINKS = 500;
+const MAX_HTTP_BODY_CHARS = 32_768;
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const SAFE_ID_RE = /^[A-Za-z0-9_.:-]{1,48}$/;
 const VALID_KINDS = new Set<DeviceKind>(['host', 'switch', 'router', 'firewall', 'server', 'ap']);
 
 export interface SavedIface {
@@ -209,12 +214,27 @@ export function restoreNetwork(data: SaveFile): {
   if (!Array.isArray(data.devices) || !Array.isArray(data.links)) {
     throw new Error('Project must contain devices and links arrays');
   }
+  if (data.devices.length > MAX_IMPORT_DEVICES) {
+    throw new Error(`Project exceeds maximum ${MAX_IMPORT_DEVICES} devices`);
+  }
+  if (data.links.length > MAX_IMPORT_LINKS) {
+    throw new Error(`Project exceeds maximum ${MAX_IMPORT_LINKS} links`);
+  }
 
   const net = new Network();
-  const positions: Record<string, { x: number; y: number }> = {};
+  const positions = Object.create(null) as Record<string, { x: number; y: number }>;
 
   for (const sd of data.devices) {
-    if (!sd || typeof sd.id !== 'string' || typeof sd.name !== 'string' || !VALID_KINDS.has(sd.kind)) {
+    if (
+      !sd ||
+      typeof sd.id !== 'string' ||
+      RESERVED_KEYS.has(sd.id) ||
+      !SAFE_ID_RE.test(sd.id) ||
+      typeof sd.name !== 'string' ||
+      sd.name.length < 1 ||
+      sd.name.length > 64 ||
+      !VALID_KINDS.has(sd.kind)
+    ) {
       throw new Error('Invalid device entry in project file');
     }
     if (typeof sd.x !== 'number' || typeof sd.y !== 'number' || !Number.isFinite(sd.x) || !Number.isFinite(sd.y)) {
@@ -271,7 +291,19 @@ export function restoreNetwork(data: SaveFile): {
     }
 
     if (d instanceof IpDevice) {
-      if (sd.services) {
+      if (sd.services !== undefined) {
+        if (
+          !sd.services ||
+          typeof sd.services !== 'object' ||
+          !Array.isArray(sd.services.tcp) ||
+          !Array.isArray(sd.services.udp)
+        ) {
+          throw new Error(`Invalid services entry on ${sd.id}`);
+        }
+        const validPort = (p: unknown) => typeof p === 'number' && Number.isInteger(p) && p >= 1 && p <= 65535;
+        if (!sd.services.tcp.every(validPort) || !sd.services.udp.every(validPort)) {
+          throw new Error(`Invalid service port on ${sd.id}`);
+        }
         d.services.tcp = new Set(sd.services.tcp);
         d.services.udp = new Set(sd.services.udp);
       }
@@ -294,16 +326,44 @@ export function restoreNetwork(data: SaveFile): {
           leases: new Map(),
         };
       }
-      if (sd.dnsServer) {
+      if (sd.dnsServer !== undefined) {
+        if (
+          !sd.dnsServer ||
+          typeof sd.dnsServer !== 'object' ||
+          typeof sd.dnsServer.enabled !== 'boolean' ||
+          !Array.isArray(sd.dnsServer.records) ||
+          sd.dnsServer.records.length > 128
+        ) {
+          throw new Error(`Invalid DNS server config on ${sd.id}`);
+        }
         const records = new Map<string, number>();
-        for (const [name, addr] of sd.dnsServer.records) {
+        for (const rec of sd.dnsServer.records) {
+          if (!Array.isArray(rec) || rec.length !== 2 || typeof rec[0] !== 'string' || typeof rec[1] !== 'string') {
+            throw new Error(`Invalid DNS record entry on ${sd.id}`);
+          }
+          const [name, addr] = rec;
           const ip = parseIp(addr);
           if (ip === null) throw new Error(`Invalid DNS record IP on ${sd.id}`);
           records.set(name.toLowerCase(), ip);
         }
         d.dnsServer = { enabled: sd.dnsServer.enabled, records };
       }
-      if (sd.httpServer) d.httpServer = { ...sd.httpServer };
+      if (sd.httpServer !== undefined) {
+        if (
+          !sd.httpServer ||
+          typeof sd.httpServer !== 'object' ||
+          typeof sd.httpServer.enabled !== 'boolean' ||
+          typeof sd.httpServer.port !== 'number' ||
+          !Number.isInteger(sd.httpServer.port) ||
+          sd.httpServer.port < 1 ||
+          sd.httpServer.port > 65535 ||
+          typeof sd.httpServer.body !== 'string' ||
+          sd.httpServer.body.length > MAX_HTTP_BODY_CHARS
+        ) {
+          throw new Error(`Invalid HTTP server config on ${sd.id}`);
+        }
+        d.httpServer = { ...sd.httpServer };
+      }
       if (sd.ospf) {
         if (typeof sd.ospf.area === 'number') d.ospfArea = sd.ospf.area;
         if (typeof sd.ospf.routerId === 'string') d.ospfRouterId = sd.ospf.routerId;
@@ -354,14 +414,24 @@ export function restoreNetwork(data: SaveFile): {
           d.createdVlans.add(v);
         }
       }
-      if (sd.vlans) {
+      if (sd.vlans !== undefined) {
+        if (!sd.vlans || typeof sd.vlans !== 'object' || Array.isArray(sd.vlans)) {
+          throw new Error(`Invalid vlans map on ${sd.id}`);
+        }
         for (const [port, vlan] of Object.entries(sd.vlans)) {
+          if (RESERVED_KEYS.has(port)) continue;
           const err = d.setAccessVlan(port, vlan);
           if (err) throw new Error(err);
         }
       }
-      if (sd.trunks) {
+      if (sd.trunks !== undefined) {
+        if (!sd.trunks || typeof sd.trunks !== 'object' || Array.isArray(sd.trunks)) {
+          throw new Error(`Invalid trunks map on ${sd.id}`);
+        }
         for (const [port, tr] of Object.entries(sd.trunks)) {
+          if (RESERVED_KEYS.has(port) || !tr || typeof tr !== 'object') {
+            throw new Error(`Invalid trunk entry on ${sd.id}`);
+          }
           const mErr = d.setPortMode(port, 'trunk');
           if (mErr) throw new Error(mErr);
           const nErr = d.setTrunkNativeVlan(port, tr.nativeVlan);
@@ -393,7 +463,20 @@ export function restoreNetwork(data: SaveFile): {
   }
 
   for (const sl of data.links) {
-    if (!sl || !Array.isArray(sl.a) || !Array.isArray(sl.b) || sl.a.length !== 2 || sl.b.length !== 2) {
+    if (
+      !sl ||
+      typeof sl.id !== 'string' ||
+      sl.id.length < 1 ||
+      sl.id.length > 96 ||
+      !Array.isArray(sl.a) ||
+      !Array.isArray(sl.b) ||
+      sl.a.length !== 2 ||
+      sl.b.length !== 2 ||
+      typeof sl.a[0] !== 'string' ||
+      typeof sl.a[1] !== 'string' ||
+      typeof sl.b[0] !== 'string' ||
+      typeof sl.b[1] !== 'string'
+    ) {
       throw new Error('Invalid link entry in project file');
     }
     net.connect(sl.a[0], sl.b[0], { id: sl.id, aIface: sl.a[1], bIface: sl.b[1] });

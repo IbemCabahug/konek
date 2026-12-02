@@ -13,3 +13,4 @@ android/keystore.properties
 *.jks
 *.keystore
 android/capacitor-cordova-android-plugins/build/
+.playwright-mcp/

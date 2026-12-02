@@ -30,4 +30,64 @@ describe('Project JSON export and strict import validation', () => {
     };
     expect(() => importProjectJson(JSON.stringify(loopSave))).toThrow(/L2 loop rejected/i);
   });
+
+  it('rejects prototype pollution keys, excessive entity counts, and malformed service configs', () => {
+    const protoPayload = JSON.stringify({
+      app: 'konek',
+      schemaVersion: 1,
+      devices: [
+        { id: '__proto__', kind: 'host', name: 'Bad', x: 1, y: 2, forwarding: false, ifaces: [], routes: [] },
+      ],
+      links: [],
+    });
+    expect(() => importProjectJson(protoPayload)).toThrow(/Invalid device entry/);
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+
+    const ctorPayload = JSON.stringify({
+      app: 'konek',
+      schemaVersion: 1,
+      devices: [
+        { id: 'constructor', kind: 'host', name: 'Bad', x: 1, y: 2, forwarding: false, ifaces: [], routes: [] },
+      ],
+      links: [],
+    });
+    expect(() => importProjectJson(ctorPayload)).toThrow(/Invalid device entry/);
+
+    const tooManyDevices = {
+      app: 'konek',
+      schemaVersion: 1,
+      devices: Array.from({ length: 201 }, (_, i) => ({
+        id: `H${i}`,
+        kind: 'host',
+        name: `H${i}`,
+        x: 0,
+        y: 0,
+        forwarding: false,
+        ifaces: [],
+        routes: [],
+      })),
+      links: [],
+    };
+    expect(() => importProjectJson(JSON.stringify(tooManyDevices))).toThrow(/maximum 200 devices/);
+
+    const badHttp = {
+      app: 'konek',
+      schemaVersion: 1,
+      devices: [
+        {
+          id: 'SRV1',
+          kind: 'server',
+          name: 'SRV1',
+          x: 0,
+          y: 0,
+          forwarding: false,
+          ifaces: [],
+          routes: [],
+          httpServer: { enabled: true, port: 99999, body: 'hi' },
+        },
+      ],
+      links: [],
+    };
+    expect(() => importProjectJson(JSON.stringify(badHttp))).toThrow(/Invalid HTTP server config/);
+  });
 });
