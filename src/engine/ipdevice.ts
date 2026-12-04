@@ -11,6 +11,7 @@ import type {
   L4,
   OriginalRef,
   OspfHelloApp,
+  OspfIpv4Packet,
   OspfLinkInfo,
   OspfLsaApp,
   TcpSegment,
@@ -18,9 +19,12 @@ import type {
 } from './types';
 import { BROADCAST_IP, BROADCAST_MAC, ipToString, networkOf, type U32 } from './ip';
 import {
+  isIpv6Multicast,
+  ipv6MulticastMac,
   ipv6NetworkOf,
   ipv6ToString,
   linkLocalFromMac,
+  solicitedNodeMulticast,
   type U128,
 } from './ipv6';
 import { FirewallModel, type EvalResult, type FilterHook, type RuleMatch } from './firewall';
@@ -36,10 +40,13 @@ const DNS_TIMEOUT_MS = 2500;
 const RIP_INTERVAL_MS = 4_000;
 const RIP_TIMEOUT_MS = 14_000;
 const RIP_INFINITY = 16;
+const RIP_MULTICAST_IP = 0xe0000009;
+const RIP_MULTICAST_MAC = '01:00:5e:00:00:09';
 const OSPF_HELLO_MS = 2_000;
 const OSPF_DEAD_MS = 8_000;
 const OSPF_LINK_COST = 10;
-const OSPF_UDP_PORT = 89;
+const OSPF_ALL_ROUTERS = 0xe0000005;
+const OSPF_ALL_ROUTERS_MAC = '01:00:5e:00:00:05';
 
 export interface OspfNeighbor {
   routerId: string;
@@ -98,6 +105,15 @@ export type TcpSessionEvent =
   | { type: 'data'; app: AppData };
 
 export type DnsResult = U32 | null | 'timeout' | 'refused';
+
+interface DhcpBinding {
+  port: string;
+  address: U32;
+  prefix: number;
+  serverIp: U32;
+  defaultRoute: Route | undefined;
+  dns: U32 | null | undefined;
+}
 
 export interface Route {
   dest: U32;
@@ -204,7 +220,10 @@ function correlationOf(pkt: Ipv4Packet): string | undefined {
   return undefined;
 }
 
-export function summarizePacket(pkt: Ipv4Packet): string {
+export function summarizePacket(pkt: Ipv4Packet | OspfIpv4Packet): string {
+  if ('ospf' in pkt) {
+    return `ospf (IP protocol ${pkt.protocol}) ${ipToString(pkt.src)} > ${ipToString(pkt.dst)}`;
+  }
   const l4 = pkt.l4;
   if (l4.kind === 'tcp') {
     const flags = [l4.syn && 'SYN', l4.ack && 'ACK', l4.rst && 'RST', l4.fin && 'FIN']
@@ -233,6 +252,9 @@ export abstract class IpDevice extends Device {
   dnsServer: DnsServerConfig | null = null;
   httpServer: HttpServerConfig | null = null;
   dhcpListeners = new Set<(app: DhcpApp) => void>();
+  dhcpClientPort: string | null = null;
+  dhcpBinding: DhcpBinding | null = null;
+  dhcpRequest: { port: string; cancel: () => void } | null = null;
   wifiClient: { ssid: string; passphrase: string } = { ssid: 'KONEK-WiFi', passphrase: '' };
   ripEnabled = false;
   private ripRoutes: RipRoute[] = [];
@@ -250,7 +272,7 @@ export abstract class IpDevice extends Device {
   ndpTable = new Map<U128, NdpEntry>();
 
   private pendingArp = new Map<U32, PendingArp>();
-  private pendingNdp = new Map<U128, PendingNdp>();
+  private pendingNdp = new Map<string, PendingNdp>();
   private icmpListeners = new Map<number, (ev: IcmpEvent) => void>();
   private icmpv6Listeners = new Map<number, (ev: Icmpv6Event) => void>();
   private icmpIdSeq = 0;
@@ -263,6 +285,8 @@ export abstract class IpDevice extends Device {
   private natPortSeq = 0;
 
   clearDynamicState(): void {
+    this.dhcpRequest?.cancel();
+    this.clearDhcpBinding();
     for (const p of this.pendingArp.values()) {
       if (p.timer) this.network.scheduler.cancel(p.timer);
     }
@@ -293,17 +317,53 @@ export abstract class IpDevice extends Device {
     if (this.ospfEnabled) this.ospfTick();
   }
 
-  releaseDhcp(ifaceName?: string): void {
-    if (ifaceName) {
-      const iface = this.getInterface(ifaceName);
-      if (iface) iface.ip = null;
-    } else {
-      for (const iface of this.interfaces) {
-        if (!iface.parent) iface.ip = null;
-      }
-    }
+  bindDhcp(port: string, app: DhcpApp): void {
+    const iface = this.getInterface(port);
+    if (!iface || app.yourIp === undefined || app.prefix === undefined || app.serverIp === undefined) return;
+    this.clearDhcpBinding();
+    iface.ip = { addr: app.yourIp, prefix: app.prefix };
+    this.dhcpClientPort = port;
     this.delRoute(0, 0);
-    this.nameserver = null;
+    if (app.router != null) this.addRoute(0, 0, app.router, port);
+    if (app.dns !== undefined) this.nameserver = app.dns;
+    this.dhcpBinding = {
+      port,
+      address: app.yourIp,
+      prefix: app.prefix,
+      serverIp: app.serverIp,
+      defaultRoute: this.staticRoutes.find((r) => r.prefix === 0),
+      dns: app.dns,
+    };
+  }
+
+  private clearDhcpBinding(): void {
+    const lease = this.dhcpBinding;
+    if (!lease) return;
+    const iface = this.getInterface(lease.port);
+    if (iface?.ip?.addr === lease.address && iface.ip.prefix === lease.prefix) iface.ip = null;
+    this.staticRoutes = this.staticRoutes.filter((r) => r !== lease.defaultRoute);
+    if (this.nameserver === lease.dns) this.nameserver = null;
+    this.dhcpBinding = null;
+  }
+
+  releaseDhcp(ifaceName?: string): boolean {
+    if (ifaceName && ifaceName !== this.dhcpClientPort && ifaceName !== this.dhcpRequest?.port) return false;
+    const active = this.dhcpClientPort !== null || this.dhcpRequest !== null;
+    this.dhcpRequest?.cancel();
+    const lease = this.dhcpBinding;
+    const iface = lease && this.getInterface(lease.port);
+    if (lease && iface?.operationalUp) {
+      this.sendL4(lease.serverIp, {
+        kind: 'udp', srcPort: 68, dstPort: 67,
+        app: {
+          kind: 'dhcp', op: 'release', xid: this.nextDhcpXid(), clientMac: iface.mac,
+          serverIp: lease.serverIp, yourIp: lease.address,
+        },
+      }, { srcOverride: lease.address });
+    }
+    this.clearDhcpBinding();
+    this.dhcpClientPort = null;
+    return active;
   }
 
   freshArpEntries(): Map<U32, ArpEntry> {
@@ -474,9 +534,17 @@ export abstract class IpDevice extends Device {
       protocol: 'rip',
       action: 'rip-update',
       srcIp: ipToString(iface.ip!.addr),
+      dstIp: ipToString(RIP_MULTICAST_IP),
+      srcMac: iface.mac,
+      dstMac: RIP_MULTICAST_MAC,
+      ipProtocol: 17,
+      srcPort: 520,
+      dstPort: 520,
+      ttl: 1,
       reason: `RIPv2 advertised ${entries.length} route(s) on ${iface.name}`,
     });
-    this.sendBroadcastUdp(iface, iface.ip!.addr, 520, 520, { kind: 'rip', routes: entries });
+    this.sendLanUdp(iface, iface.ip!.addr, 520, 520, { kind: 'rip', routes: entries },
+      RIP_MULTICAST_IP, RIP_MULTICAST_MAC, 1);
   }
 
   private handleRip(app: { routes: { dest: U32; prefix: number; metric: number }[] }, iif: string, from: U32): void {
@@ -599,7 +667,7 @@ export abstract class IpDevice extends Device {
     const seen = [...this.ospfNeighbors.values()].map((n) => n.routerId);
     for (const iface of this.interfaces) {
       if (!iface.operationalUp || !iface.ip) continue;
-      this.sendBroadcastUdp(iface, iface.ip.addr, OSPF_UDP_PORT, OSPF_UDP_PORT, {
+      this.sendOspf(iface, iface.ip.addr, {
         kind: 'ospf-hello',
         routerId: selfId,
         area: this.ospfArea,
@@ -663,7 +731,7 @@ export abstract class IpDevice extends Device {
     };
     for (const iface of this.interfaces) {
       if (iface.name === exceptIface || !iface.operationalUp || !iface.ip) continue;
-      this.sendBroadcastUdp(iface, iface.ip.addr, OSPF_UDP_PORT, OSPF_UDP_PORT, app);
+      this.sendOspf(iface, iface.ip.addr, app);
     }
   }
 
@@ -700,7 +768,7 @@ export abstract class IpDevice extends Device {
         const iface = this.getInterface(iif);
         if (iface?.operationalUp && iface.ip) {
           for (const lsa of this.ospfLsdb.values()) {
-            this.sendBroadcastUdp(iface, iface.ip.addr, OSPF_UDP_PORT, OSPF_UDP_PORT, {
+            this.sendOspf(iface, iface.ip.addr, {
               kind: 'ospf-lsa',
               originRouterId: lsa.routerId,
               area: this.ospfArea,
@@ -736,7 +804,7 @@ export abstract class IpDevice extends Device {
     });
     for (const iface of this.interfaces) {
       if (iface.name === iif || !iface.operationalUp || !iface.ip) continue;
-      this.sendBroadcastUdp(iface, iface.ip.addr, OSPF_UDP_PORT, OSPF_UDP_PORT, app);
+      this.sendOspf(iface, iface.ip.addr, app);
     }
     this.recomputeOspfSpf();
   }
@@ -874,14 +942,11 @@ export abstract class IpDevice extends Device {
   setIp(ifaceName: string, addr: U32 | null, prefix = 24): string | null {
     const iface = this.getInterface(ifaceName);
     if (!iface) return `Cannot find device "${ifaceName}"`;
-    if (addr === null) {
-      iface.ip = null;
-      return null;
-    }
-    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) {
+    if (addr !== null && (!Number.isInteger(prefix) || prefix < 0 || prefix > 32)) {
       return `Invalid prefix length /${prefix}`;
     }
-    iface.ip = { addr, prefix };
+    if (this.dhcpClientPort === ifaceName || this.dhcpRequest?.port === ifaceName) this.releaseDhcp(ifaceName);
+    iface.ip = addr === null ? null : { addr, prefix };
     return null;
   }
 
@@ -892,8 +957,7 @@ export abstract class IpDevice extends Device {
       return 'RTNETLINK answers: File exists';
     if (iface.ip)
       return `One address per interface: remove ${ifaceName}'s current address first`;
-    iface.ip = { addr, prefix };
-    return null;
+    return this.setIp(ifaceName, addr, prefix);
   }
 
   delIp(ifaceName: string, addr: U32, prefix: number): string | null {
@@ -901,8 +965,7 @@ export abstract class IpDevice extends Device {
     if (!iface) return `Cannot find device "${ifaceName}"`;
     if (!iface.ip || iface.ip.addr !== addr || iface.ip.prefix !== prefix)
       return 'RTNETLINK answers: Cannot assign requested address';
-    iface.ip = null;
-    return null;
+    return this.setIp(ifaceName, null);
   }
 
   addRoute(dest: U32, prefix: number, via: U32 | null, dev?: string): string | null {
@@ -998,24 +1061,51 @@ export abstract class IpDevice extends Device {
     return null;
   }
 
-  sendBroadcastUdp(iface: NetInterface, srcIp: U32, srcPort: number, dstPort: number, app: AppData): boolean {
+  private sendOspf(iface: NetInterface, src: U32, ospf: OspfIpv4Packet['ospf']): void {
+    const pkt: OspfIpv4Packet = { kind: 'ipv4', src, dst: OSPF_ALL_ROUTERS, ttl: 1, protocol: 89, ospf };
+    const result = this.fw.evaluate('output', pkt, { oif: iface.name, ctState: 'new' });
+    this.logFw(result, pkt);
+    if (result.verdict !== 'accept') return;
+    if (ospf.kind === 'ospf-hello') {
+      this.network.emitTrace({
+        deviceId: this.id,
+        deviceName: this.name,
+        iface: iface.name,
+        protocol: 'ospf',
+        action: 'ospf-hello',
+        srcIp: ipToString(src),
+        dstIp: ipToString(pkt.dst),
+        srcMac: iface.mac,
+        dstMac: OSPF_ALL_ROUTERS_MAC,
+        ipProtocol: pkt.protocol,
+        ttl: pkt.ttl,
+        reason: `OSPF Hello looks for routers in area ${ospf.area} on this link.`,
+      });
+    }
+    iface.send({ srcMac: iface.mac, dstMac: OSPF_ALL_ROUTERS_MAC, payload: pkt });
+  }
+
+  private sendLanUdp(
+    iface: NetInterface, srcIp: U32, srcPort: number, dstPort: number, app: AppData,
+    dst = BROADCAST_IP, dstMac = BROADCAST_MAC, ttl = DEFAULT_TTL,
+  ): boolean {
     if (!iface.operationalUp) return false;
     const pkt: Ipv4Packet = {
       kind: 'ipv4',
       src: srcIp,
-      dst: BROADCAST_IP,
-      ttl: DEFAULT_TTL,
+      dst,
+      ttl,
       l4: { kind: 'udp', srcPort, dstPort, app },
     };
     const res = this.fw.evaluate('output', pkt, { oif: iface.name, ctState: 'new' });
     this.logFw(res, pkt);
     if (res.verdict !== 'accept') return false;
-    iface.send({ srcMac: iface.mac, dstMac: BROADCAST_MAC, payload: pkt });
+    iface.send({ srcMac: iface.mac, dstMac, payload: pkt });
     return true;
   }
 
   sendDhcpClient(iface: NetInterface, app: DhcpApp): boolean {
-    return this.sendBroadcastUdp(iface, 0, 68, 67, app);
+    return this.sendLanUdp(iface, 0, 68, 67, app);
   }
 
   tcpListening(port: number): boolean {
@@ -1031,8 +1121,7 @@ export abstract class IpDevice extends Device {
       this.services.udp.has(port) ||
       this.ncUdp.has(port) ||
       (port === 53 && this.dnsServer?.enabled === true) ||
-      (port === 520 && this.ripEnabled) ||
-      (port === OSPF_UDP_PORT && this.ospfEnabled)
+      (port === 520 && this.ripEnabled)
     );
   }
 
@@ -1210,11 +1299,40 @@ export abstract class IpDevice extends Device {
       this.handleArp(targetIface, frame.payload);
       return;
     }
-    if (frame.dstMac !== targetIface.mac && frame.dstMac !== BROADCAST_MAC) return;
     if (frame.payload.kind === 'ipv6') {
-      this.handleIpv6(frame.payload, targetIface);
+      const pkt = frame.payload;
+      const accepted = isIpv6Multicast(pkt.dst)
+        ? pkt.icmpv6.type === 'ndp-ns' &&
+          pkt.dst === solicitedNodeMulticast(pkt.icmpv6.target) &&
+          frame.dstMac === ipv6MulticastMac(pkt.dst)
+        : frame.dstMac === targetIface.mac;
+      if (accepted) this.handleIpv6(pkt, targetIface);
       return;
     }
+    if ('ospf' in frame.payload) {
+      const pkt = frame.payload;
+      if (!this.ospfEnabled || !targetIface.ip || pkt.protocol !== 89 ||
+        pkt.ttl !== 1 || pkt.dst !== OSPF_ALL_ROUTERS || frame.dstMac !== OSPF_ALL_ROUTERS_MAC ||
+        networkOf(pkt.src, targetIface.ip.prefix) !== networkOf(targetIface.ip.addr, targetIface.ip.prefix)) return;
+      const result = this.fw.evaluate('input', pkt, { iif: targetIface.name, ctState: 'new' });
+      this.logFw(result, pkt);
+      if (result.verdict !== 'accept') return;
+      if (pkt.ospf.kind === 'ospf-hello') this.handleOspfHello(pkt.ospf, targetIface.name, pkt.src);
+      else this.handleOspfLsa(pkt.ospf, targetIface.name);
+      return;
+    }
+    if (frame.dstMac === RIP_MULTICAST_MAC && frame.payload.dst === RIP_MULTICAST_IP) {
+      const pkt = frame.payload;
+      const udp = pkt.l4;
+      if (!this.ripEnabled || !targetIface.ip || udp.kind !== 'udp' || udp.srcPort !== 520 ||
+        udp.dstPort !== 520 || udp.app?.kind !== 'rip' ||
+        networkOf(pkt.src, targetIface.ip.prefix) !== networkOf(targetIface.ip.addr, targetIface.ip.prefix)) return;
+      const result = this.fw.evaluate('input', pkt, { iif: targetIface.name, ctState: 'new' });
+      this.logFw(result, pkt);
+      if (result.verdict === 'accept') this.handleRip(udp.app, targetIface.name, pkt.src);
+      return;
+    }
+    if (frame.dstMac !== targetIface.mac && frame.dstMac !== BROADCAST_MAC) return;
     this.handleIp(frame.payload, targetIface.name);
   }
 
@@ -1268,7 +1386,12 @@ export abstract class IpDevice extends Device {
         const t = tupleOf(pkt);
         if (t) this.ct.confirm(origTuple, t, now);
       }
-      this.deliverLocal(pkt);
+      if (pkt.l4.kind === 'udp' && pkt.l4.dstPort === 67 && pkt.l4.app?.kind === 'dhcp' &&
+        pkt.l4.app.op === 'release' && pkt.l4.app.yourIp === pkt.src) {
+        this.handleDhcpServer(pkt.l4.app, iif);
+      } else {
+        this.deliverLocal(pkt);
+      }
       return;
     }
 
@@ -1368,10 +1491,6 @@ export abstract class IpDevice extends Device {
       this.handleRip(l4.app, iif, pkt.src);
       return;
     }
-    if (l4.dstPort === OSPF_UDP_PORT && this.ospfEnabled) {
-      if (l4.app.kind === 'ospf-hello') this.handleOspfHello(l4.app, iif, pkt.src);
-      else if (l4.app.kind === 'ospf-lsa') this.handleOspfLsa(l4.app, iif);
-    }
   }
 
   private handleDhcpServer(app: DhcpApp, iif: string): void {
@@ -1379,7 +1498,14 @@ export abstract class IpDevice extends Device {
     if (!cfg?.enabled) return;
     const iface = this.getInterface(iif);
     if (!iface?.ip) return;
-    if (app.op === 'discover') {
+    if (app.op === 'release') {
+      if (app.serverIp !== iface.ip.addr || cfg.leases.get(app.clientMac) !== app.yourIp) return;
+      cfg.leases.delete(app.clientMac);
+      this.network.emitTrace({
+        deviceId: this.id, deviceName: this.name, iface: iif, protocol: 'dhcp', action: 'dhcp-release',
+        srcMac: app.clientMac, srcPort: 68, dstPort: 67, reason: 'DHCP server returned the released address to the pool.',
+      });
+    } else if (app.op === 'discover') {
       this.network.emitTrace({
         deviceId: this.id,
         deviceName: this.name,
@@ -1412,7 +1538,7 @@ export abstract class IpDevice extends Device {
         dstMac: app.clientMac,
         reason: `DHCPOFFER ${ipToString(lease)}/${iface.ip.prefix} to ${app.clientMac}`,
       });
-      this.sendBroadcastUdp(iface, iface.ip.addr, 67, 68, {
+      this.sendLanUdp(iface, iface.ip.addr, 67, 68, {
         kind: 'dhcp',
         op: 'offer',
         xid: app.xid,
@@ -1425,6 +1551,7 @@ export abstract class IpDevice extends Device {
       });
     } else if (app.op === 'request' && app.yourIp !== undefined) {
       const requested = app.yourIp >>> 0;
+      if (app.serverIp !== iface.ip.addr) return;
       const inRange = requested >= (cfg.rangeStart >>> 0) && requested <= (cfg.rangeEnd >>> 0);
       const isServerIp = this.myIps().some((m) => (m >>> 0) === requested);
       const leasedToOther = [...cfg.leases.entries()].some(
@@ -1454,7 +1581,7 @@ export abstract class IpDevice extends Device {
         dstMac: app.clientMac,
         reason: `DHCPACK ${ipToString(requested)}/${iface.ip.prefix} leased to ${app.clientMac}`,
       });
-      this.sendBroadcastUdp(iface, iface.ip.addr, 67, 68, {
+      this.sendLanUdp(iface, iface.ip.addr, 67, 68, {
         kind: 'dhcp',
         op: 'ack',
         xid: app.xid,
@@ -1594,7 +1721,7 @@ export abstract class IpDevice extends Device {
     this.sendIcmp(pkt.src, { type: 'dest-unreachable', code: 'port', original: refOf(pkt) });
   }
 
-  private logFw(res: EvalResult, pkt: Ipv4Packet): void {
+  private logFw(res: EvalResult, pkt: Ipv4Packet | OspfIpv4Packet): void {
     if (!res.filtered) return;
     const ruleDesc = res.rule ? filterRuleText(res.rule) : `policy ${res.verdict}`;
     this.fwLog.unshift({
@@ -1611,7 +1738,12 @@ export abstract class IpDevice extends Device {
         deviceName: this.name,
         protocol: 'firewall',
         action: 'acl-deny',
-        correlationId: correlationOf(pkt),
+        ...('l4' in pkt
+          ? {
+              correlationId: correlationOf(pkt),
+              ...(pkt.l4.kind !== 'icmp' ? { srcPort: pkt.l4.srcPort, dstPort: pkt.l4.dstPort } : {}),
+            }
+          : { ipProtocol: pkt.protocol }),
         srcIp: ipToString(pkt.src),
         dstIp: ipToString(pkt.dst),
         ttl: pkt.ttl,
@@ -2016,6 +2148,9 @@ export abstract class IpDevice extends Device {
     if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) {
       return `Invalid IPv6 prefix length /${prefix}`;
     }
+    if (addr === 0n || addr === 1n || isIpv6Multicast(addr) || addr >> 32n === 0xffffn) {
+      return 'Use a unicast IPv6 address for this port, such as 2001:db8:1::10/64.';
+    }
     iface.ipv6 = { addr, prefix };
     return null;
   }
@@ -2049,6 +2184,10 @@ export abstract class IpDevice extends Device {
   }
 
   addIpv6Route(dest: U128, prefix: number, via: U128 | null, dev?: string): string | null {
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) return 'IPv6 prefix length must be 0–128.';
+    if (via !== null && (via <= 1n || isIpv6Multicast(via) || via >> 32n === 0xffffn)) {
+      return 'Enter the unicast IPv6 address of a router as the next hop.';
+    }
     let ifaceName = dev ?? null;
     if (ifaceName && !this.getInterface(ifaceName)) return `Cannot find device "${ifaceName}"`;
     if (!ifaceName) {
@@ -2129,7 +2268,7 @@ export abstract class IpDevice extends Device {
       action: 'echo-request',
       srcIp: ipv6ToString(src),
       dstIp: ipv6ToString(dst),
-      ttl: hopLimit,
+      hopLimit,
       reason: `ICMPv6 echo request id=${id} seq=${seq}`,
     });
     const nextHop = route.via ?? dst;
@@ -2160,7 +2299,9 @@ export abstract class IpDevice extends Device {
   private handleIpv6(pkt: Ipv6Packet, iface: NetInterface): void {
     const msg = pkt.icmpv6;
     if (msg.type === 'ndp-ns') {
-      if (this.hasIpv6(msg.target)) {
+      const targetHere = iface.ipv6?.addr === msg.target || linkLocalFromMac(iface.mac) === msg.target;
+      if (pkt.hopLimit === 255 && msg.code === 0 && targetHere && pkt.src !== 0n &&
+        !isIpv6Multicast(pkt.src) && (pkt.dst === msg.target || pkt.dst === solicitedNodeMulticast(msg.target))) {
         this.ndpTable.set(pkt.src, { mac: msg.senderMac, ifaceName: iface.name, at: this.network.now });
         this.network.emitTrace({
           deviceId: this.id,
@@ -2172,7 +2313,10 @@ export abstract class IpDevice extends Device {
           dstIp: ipv6ToString(pkt.src),
           srcMac: iface.mac,
           dstMac: msg.senderMac,
-          reason: `Neighbor Advertisement: ${ipv6ToString(msg.target)} is-at ${iface.mac}`,
+          hopLimit: 255,
+          ipProtocol: 58,
+          icmpv6Type: 136,
+          reason: `Neighbor Advertisement: ${ipv6ToString(msg.target)} uses MAC address ${iface.mac}.`,
         });
         iface.send({
           srcMac: iface.mac,
@@ -2182,7 +2326,10 @@ export abstract class IpDevice extends Device {
             src: msg.target,
             dst: pkt.src,
             hopLimit: 255,
-            icmpv6: { type: 'ndp-na', target: msg.target, targetMac: iface.mac },
+            icmpv6: {
+              type: 'ndp-na', code: 0, target: msg.target, targetMac: iface.mac,
+              solicited: true, router: this.ipv6UnicastRouting, override: true,
+            },
           },
         });
       }
@@ -2190,6 +2337,12 @@ export abstract class IpDevice extends Device {
     }
 
     if (msg.type === 'ndp-na') {
+      const key = `${iface.name}|${msg.target}`;
+      const pending = this.pendingNdp.get(key);
+      const dstHere = iface.ipv6?.addr === pkt.dst || linkLocalFromMac(iface.mac) === pkt.dst;
+      if (pkt.hopLimit !== 255 || msg.code !== 0 || msg.target === 0n ||
+        isIpv6Multicast(msg.target) || pkt.src !== msg.target || !dstHere ||
+        pending?.iface !== iface) return;
       this.ndpTable.set(msg.target, { mac: msg.targetMac, ifaceName: iface.name, at: this.network.now });
       this.network.emitTrace({
         deviceId: this.id,
@@ -2199,15 +2352,16 @@ export abstract class IpDevice extends Device {
         action: 'ndp-learned',
         srcIp: ipv6ToString(msg.target),
         srcMac: msg.targetMac,
-        reason: `NDP cached ${ipv6ToString(msg.target)} -> ${msg.targetMac}`,
+        dstIp: ipv6ToString(pkt.dst),
+        hopLimit: pkt.hopLimit,
+        ipProtocol: 58,
+        icmpv6Type: 136,
+        reason: `Neighbor Discovery saved the local MAC address for ${ipv6ToString(msg.target)}.`,
       });
-      const pending = this.pendingNdp.get(msg.target);
-      if (pending) {
-        if (pending.timer) this.network.scheduler.cancel(pending.timer);
-        this.pendingNdp.delete(msg.target);
-        for (const q of pending.queue) {
-          pending.iface.send({ srcMac: pending.iface.mac, dstMac: msg.targetMac, payload: q });
-        }
+      if (pending.timer) this.network.scheduler.cancel(pending.timer);
+      this.pendingNdp.delete(key);
+      for (const q of pending.queue) {
+        pending.iface.send({ srcMac: pending.iface.mac, dstMac: msg.targetMac, payload: q });
       }
       return;
     }
@@ -2226,7 +2380,7 @@ export abstract class IpDevice extends Device {
         action: 'drop',
         srcIp: ipv6ToString(pkt.src),
         dstIp: ipv6ToString(pkt.dst),
-        ttl: pkt.hopLimit,
+        hopLimit: pkt.hopLimit,
         reason: 'IPv6 unicast routing disabled on device',
       });
       return;
@@ -2242,7 +2396,7 @@ export abstract class IpDevice extends Device {
         action: 'time-exceeded',
         srcIp: ipv6ToString(pkt.src),
         dstIp: ipv6ToString(pkt.dst),
-        ttl: 0,
+        hopLimit: 0,
         reason: 'IPv6 Hop Limit expired at router',
       });
       if (msg.type === 'echo-request') {
@@ -2267,7 +2421,7 @@ export abstract class IpDevice extends Device {
         action: 'route-miss',
         srcIp: ipv6ToString(fwdPkt.src),
         dstIp: ipv6ToString(fwdPkt.dst),
-        ttl: fwdPkt.hopLimit,
+        hopLimit: fwdPkt.hopLimit,
         reason: `no usable IPv6 route to ${ipv6ToString(fwdPkt.dst)}`,
       });
       if (msg.type === 'echo-request') {
@@ -2290,7 +2444,7 @@ export abstract class IpDevice extends Device {
       action: 'forward',
       srcIp: ipv6ToString(fwdPkt.src),
       dstIp: ipv6ToString(fwdPkt.dst),
-      ttl: fwdPkt.hopLimit,
+      hopLimit: fwdPkt.hopLimit,
       reason: `IPv6 forwarded via ${route.ifaceName} (${route.kind}/${route.prefix})`,
     });
     const outIface = this.getInterface(route.ifaceName)!;
@@ -2307,7 +2461,7 @@ export abstract class IpDevice extends Device {
       action: `deliver-${msg.type}`,
       srcIp: ipv6ToString(pkt.src),
       dstIp: ipv6ToString(pkt.dst),
-      ttl: pkt.hopLimit,
+      hopLimit: pkt.hopLimit,
       reason: `local ICMPv6 ${msg.type} from ${ipv6ToString(pkt.src)}`,
     });
     switch (msg.type) {
@@ -2350,20 +2504,21 @@ export abstract class IpDevice extends Device {
       this.ndpTable.delete(nextHop);
     }
 
-    const pending = this.pendingNdp.get(nextHop);
+    const key = `${iface.name}|${nextHop}`;
+    const pending = this.pendingNdp.get(key);
     if (pending) {
       pending.queue.push(pkt);
       return;
     }
     const entry: PendingNdp = { iface, queue: [pkt], tries: 1, timer: null };
-    this.pendingNdp.set(nextHop, entry);
+    this.pendingNdp.set(key, entry);
     this.sendNdpNs(iface, nextHop);
     entry.timer = this.network.scheduler.schedule(ARP_RETRY_MS, () => this.ndpRetry(nextHop, entry));
   }
 
   private ndpRetry(nextHop: U128, entry: PendingNdp): void {
     if (entry.tries >= ARP_MAX_TRIES) {
-      this.pendingNdp.delete(nextHop);
+      this.pendingNdp.delete(`${entry.iface.name}|${nextHop}`);
       this.network.emitTrace({
         deviceId: this.id,
         deviceName: this.name,
@@ -2391,6 +2546,8 @@ export abstract class IpDevice extends Device {
 
   private sendNdpNs(iface: NetInterface, target: U128): void {
     const src = iface.ipv6?.addr ?? linkLocalFromMac(iface.mac);
+    const dst = solicitedNodeMulticast(target);
+    const dstMac = ipv6MulticastMac(dst);
     this.network.emitTrace({
       deviceId: this.id,
       deviceName: this.name,
@@ -2398,20 +2555,23 @@ export abstract class IpDevice extends Device {
       protocol: 'ndp',
       action: 'ndp-ns',
       srcIp: ipv6ToString(src),
-      dstIp: ipv6ToString(target),
+      dstIp: ipv6ToString(dst),
       srcMac: iface.mac,
-      dstMac: BROADCAST_MAC,
-      reason: `Neighbor Solicitation: who-has ${ipv6ToString(target)}`,
+      dstMac,
+      hopLimit: 255,
+      ipProtocol: 58,
+      icmpv6Type: 135,
+      reason: `Neighbor Solicitation: asking the local multicast group who has ${ipv6ToString(target)}.`,
     });
     iface.send({
       srcMac: iface.mac,
-      dstMac: BROADCAST_MAC,
+      dstMac,
       payload: {
         kind: 'ipv6',
         src,
-        dst: target,
+        dst,
         hopLimit: 255,
-        icmpv6: { type: 'ndp-ns', target, senderMac: iface.mac },
+        icmpv6: { type: 'ndp-ns', code: 0, target, senderMac: iface.mac },
       },
     });
   }

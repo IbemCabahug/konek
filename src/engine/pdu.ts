@@ -1,5 +1,6 @@
 import { ipToString, networkOf, type U32 } from './ip';
 import { ipv6ToString, type U128 } from './ipv6';
+import type { NetInterface } from './device';
 import { IpDevice } from './ipdevice';
 import { L3SwitchDevice } from './l3switch';
 import type { Network } from './network';
@@ -25,34 +26,62 @@ export interface PduHandle {
 
 const PDU_TIMEOUT_MS = 3000;
 
-const DROP_ACTIONS = new Set([
-  'drop',
-  'acl-deny',
-  'route-miss',
-  'ttl-exceeded',
-  'arp-timeout',
-  'ndp-timeout',
-  'auth-fail',
-]);
+const PROBE_DROP_ACTIONS = new Set(['acl-deny', 'drop', 'route-miss', 'ttl-exceeded']);
 
-function isDropTrace(ev: TraceEvent): boolean {
-  if (DROP_ACTIONS.has(ev.action)) return true;
-  return /drop|deny|fail|timeout/.test(ev.action);
-}
-
-function findDropTrace(traces: TraceEvent[], startIdx: number): TraceEvent | null {
-  const slice = traces.slice(startIdx);
-  const prioritized = slice.find(
-    (ev) =>
-      ev.action === 'acl-deny' ||
-      ev.action === 'drop' ||
-      ev.action === 'auth-fail' ||
-      ev.action === 'route-miss' ||
-      ev.action === 'ttl-exceeded',
+function findProbeDrop(
+  traces: TraceEvent[],
+  afterId: number,
+  correlationId: string,
+  sourceIps: ReadonlySet<string>,
+  targetIp: string,
+): TraceEvent | undefined {
+  // Echo IDs are local to a device. Confirm only a correlated outgoing probe
+  // with both addresses so another sender or a reverse probe cannot match.
+  return traces.find((event) =>
+    event.id > afterId &&
+    event.correlationId === correlationId &&
+    event.dstIp === targetIp &&
+    event.srcIp !== undefined &&
+    sourceIps.has(event.srcIp) &&
+    PROBE_DROP_ACTIONS.has(event.action),
   );
-  if (prioritized) return prioritized;
-  return slice.find(isDropTrace) ?? null;
 }
+
+function describeDownPort(iface: NetInterface): string {
+  const physical = iface.parent ?? iface;
+  const port = `${iface.device.name} ${physical.name}`;
+  if (!iface.up || !physical.up) {
+    const disabled = `${iface.device.name} ${iface.up ? physical.name : iface.name}`;
+    return `${disabled} is disabled. Enable that interface in Configure.`;
+  }
+  if (physical.errDisabled) {
+    return `${port} is error-disabled. Resolve the port security violation, then enable the port again.`;
+  }
+  if (!physical.link) {
+    return physical.medium === 'wifi'
+      ? `${port} has no Wi-Fi link. Link it to an access point and check association.`
+      : `${port} has no cable. Connect it to an available Ethernet port.`;
+  }
+  const peer = physical.link.other(physical);
+  if (!peer.up || peer.errDisabled) {
+    return `${peer.device.name} ${peer.name} is ${peer.errDisabled ? 'error-disabled' : 'disabled'}. Inspect that port in Configure.`;
+  }
+  if (!physical.link.associationStatus.ok) {
+    return `${port} is not associated. Check the Wi-Fi network name, passphrase, and access point radio.`;
+  }
+  return `${iface.device.name} ${iface.name} is down. Check its parent link and VLAN settings.`;
+}
+
+function dropHint(drop: TraceEvent): string {
+  switch (drop.action) {
+    case 'acl-deny': return 'Check the firewall access rule and its order.';
+    case 'route-miss': return 'Check the routing table and the next hop for the destination network.';
+    case 'ttl-exceeded': return 'Check the routing tables for a loop.';
+    default: return `Inspect ${drop.iface ? `interface ${drop.iface} and ` : ''}the packet details in Packets.`;
+  }
+}
+
+type ProbeFailure = 'local-route' | 'local-error' | 'neighbor' | 'unreachable' | 'hop-limit' | 'timeout';
 
 function pickIpv4Target(src: IpDevice, dst: IpDevice | L3SwitchDevice): { dstIp: U32 } | null {
   const srcV4 = src.interfaces.filter((i) => i.ip);
@@ -162,7 +191,7 @@ export function sendSimplePdu(
   const v4Target = pickIpv4Target(src, dst);
   const v6Target = v4Target || dst instanceof L3SwitchDevice ? null : pickIpv6Target(src, dst);
   if (!v4Target && !v6Target) {
-    const msg = `Both ${src.name} and ${dst.name} need a configured IPv4 or IPv6 address.`;
+    const msg = `${src.name} and ${dst.name} need addresses in the same IP version. Set IPv4 on both devices or IPv6 on both in Configure.`;
     onDone({
       ok: false,
       protocol: 'ICMP',
@@ -177,7 +206,18 @@ export function sendSimplePdu(
 
   const protocol: 'ICMP' | 'ICMPv6' = v4Target ? 'ICMP' : 'ICMPv6';
   const targetIp = v4Target ? ipToString(v4Target.dstIp) : ipv6ToString(v6Target!.dstIp6);
-  const traceStartIdx = net.traceLog.length;
+  if (v4Target ? src.hasIp(v4Target.dstIp) : src.hasIpv6(v6Target!.dstIp6)) {
+    const reason = `${src.name} and ${dst.name} both use ${targetIp}. Set a unique IP address on each device before testing.`;
+    onDone({ ok: false, protocol, srcName: src.name, dstName: dst.name, targetIp, reason, summary: reason });
+    return noop;
+  }
+
+  const srcPorts = src.interfaces.filter((iface) => v4Target ? iface.ip : iface.ipv6);
+  const sourceIps = new Set(src.myIps().map(ipToString));
+  const dstPort = dst instanceof IpDevice ? dst.interfaces.find((iface) =>
+    v4Target ? iface.ip?.addr === v4Target.dstIp : iface.ipv6?.addr === v6Target!.dstIp6,
+  ) : undefined;
+  const traceStartId = net.traceLog[net.traceLog.length - 1]?.id ?? 0;
   const sentAt = net.now;
   const id = src.allocIcmpId();
   const seq = 1;
@@ -210,17 +250,39 @@ export function sendSimplePdu(
     });
   };
 
-  const finishFailure = (fallbackReason: string) => {
+  const finishFailure = (failure: ProbeFailure, fallbackReason: string) => {
     if (settled) return;
     settled = true;
     cleanup();
-    const drop = findDropTrace(net.traceLog, traceStartIdx);
+    const drop = v4Target
+      ? findProbeDrop(net.traceLog, traceStartId, `icmp:${id}:${seq}`, sourceIps, targetIp)
+      : undefined;
     const reason = drop?.reason ?? fallbackReason;
-    const dropDeviceId = drop?.deviceId && drop.deviceId !== 'sim' ? drop.deviceId : undefined;
-    const dropDeviceName = dropDeviceId ? drop?.deviceName : undefined;
+    const dropDeviceId = drop?.deviceId;
+    const dropDeviceName = drop?.deviceName;
+    let hint: string;
+    if (drop) {
+      hint = dropHint(drop);
+    } else if (failure === 'local-route') {
+      if (srcPorts.length > 0 && srcPorts.every((iface) => !iface.operationalUp)) {
+        hint = describeDownPort(srcPorts[0]);
+      } else {
+        hint = 'Check the source IP address and prefix, the default gateway, and any routes to the destination network.';
+      }
+    } else if (dstPort && !dstPort.operationalUp) {
+      hint = describeDownPort(dstPort);
+    } else if (failure === 'neighbor') {
+      hint = 'Check the next hop’s IP address, the link, and whether both ports are in the same VLAN.';
+    } else if (failure === 'unreachable') {
+      hint = 'Check the routing table and the link to the next device.';
+    } else if (failure === 'hop-limit') {
+      hint = 'Check the routing tables for a loop.';
+    } else {
+      hint = 'Check both directions. Start with the links, then check IP settings, routes, and firewall rules.';
+    }
     const summary = dropDeviceName
-      ? `✗ Dropped at ${dropDeviceName}: ${reason}`
-      : `✗ Delivery failed (${src.name} → ${dst.name}): ${reason}`;
+      ? `✗ Dropped at ${dropDeviceName}: ${reason}. ${hint}`
+      : `✗ Delivery failed (${src.name} → ${dst.name}): ${reason}. ${hint}`;
     onDone({
       ok: false,
       protocol,
@@ -234,40 +296,50 @@ export function sendSimplePdu(
     });
   };
 
-  if (protocol === 'ICMP' && v4Target) {
+  if (v4Target) {
     src.onIcmp(id, (ev) => {
-      if (ev.type === 'reply' && ev.seq === seq) {
+      if (ev.seq !== seq) return;
+      if (ev.type === 'reply') {
         finishSuccess();
       } else if (ev.type === 'unreachable') {
-        finishFailure(`Destination ${ev.code} unreachable`);
+        const destination = ev.code === 'net' ? 'network' : ev.code;
+        finishFailure('unreachable', `${ipToString(ev.from)} reported that the destination ${destination} is unreachable`);
       } else if (ev.type === 'time-exceeded') {
-        finishFailure('TTL exceeded in transit');
+        finishFailure('hop-limit', `IPv4 Time to Live expired at ${ipToString(ev.from)}`);
       } else if (ev.type === 'send-error') {
-        finishFailure(ev.message);
+        finishFailure('neighbor', ev.message);
       }
     });
     timer = net.scheduler.schedule(PDU_TIMEOUT_MS, () => {
-      finishFailure(`Request timed out (${targetIp})`);
+      finishFailure('timeout', `No echo reply from ${targetIp} before timeout`);
     });
     const sendErr = src.sendEcho(v4Target.dstIp, id, seq);
-    if (sendErr) finishFailure(sendErr);
+    if (sendErr) {
+      if (sendErr === 'Network is unreachable') {
+        finishFailure('local-route', `${src.name} has no usable route to ${targetIp}`);
+      } else {
+        finishFailure('local-error', sendErr);
+      }
+    }
   } else if (v6Target) {
     src.onIcmp6(id, (ev) => {
-      if (ev.type === 'reply' && ev.seq === seq) {
+      if (ev.seq !== seq) return;
+      if (ev.type === 'reply') {
         finishSuccess();
       } else if (ev.type === 'unreachable') {
-        finishFailure(`Destination ${ev.code} unreachable`);
+        const destination = ev.code === 'net' ? 'network' : 'host';
+        finishFailure('unreachable', `${ipv6ToString(ev.from)} reported that the destination ${destination} is unreachable`);
       } else if (ev.type === 'time-exceeded') {
-        finishFailure('Hop limit exceeded in transit');
+        finishFailure('hop-limit', `IPv6 Hop Limit expired at ${ipv6ToString(ev.from)}`);
       } else if (ev.type === 'send-error') {
-        finishFailure(ev.message);
+        finishFailure('neighbor', ev.message);
       }
     });
     timer = net.scheduler.schedule(PDU_TIMEOUT_MS, () => {
-      finishFailure(`Request timed out (${targetIp})`);
+      finishFailure('timeout', `No echo reply from ${targetIp} before timeout`);
     });
     const sendErr = src.sendEcho6(v6Target.dstIp6, id, seq);
-    if (sendErr) finishFailure(sendErr);
+    if (sendErr) finishFailure('local-route', `${src.name} has no usable IPv6 route to ${targetIp}`);
   }
 
   return {

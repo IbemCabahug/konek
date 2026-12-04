@@ -12,6 +12,8 @@ export interface ActiveEdgePulse {
 export interface PacketEdgeData extends Record<string, unknown> {
   activePulse?: ActiveEdgePulse | null;
   hopHighlighted?: boolean;
+  selected?: boolean;
+  offset?: number;
 }
 
 export type WbEdge = Edge<PacketEdgeData>;
@@ -19,6 +21,8 @@ export type WbEdge = Edge<PacketEdgeData>;
 const KIND_COLOR: Record<WireTransfer['kind'], string> = {
   icmp: '#2563eb',
   arp: '#d97706',
+  ndp: '#a16207',
+  ospf: '#4338ca',
   tcp: '#0f766e',
   udp: '#0284c7',
   stp: '#7c3aed',
@@ -34,12 +38,19 @@ export function PacketEdge({
   label,
   data,
 }: EdgeProps<WbEdge>) {
-  const [edgePath, labelX, labelY] = getStraightPath({
+  const [straight, midpointX, midpointY] = getStraightPath({
     sourceX,
     sourceY,
     targetX,
     targetY,
   });
+  const offset = data?.offset ?? 0;
+  const length = Math.hypot(targetX - sourceX, targetY - sourceY) || 1;
+  const dx = (sourceY - targetY) * offset / length;
+  const dy = (targetX - sourceX) * offset / length;
+  const edgePath = offset
+    ? `M ${sourceX},${sourceY} Q ${midpointX + 2 * dx},${midpointY + 2 * dy} ${targetX},${targetY}`
+    : straight;
 
   const pulse = data?.activePulse ?? null;
   const hop = Boolean(data?.hopHighlighted);
@@ -74,13 +85,13 @@ export function PacketEdge({
           strokeLinecap="round"
         />
       )}
-      <BaseEdge id={id} path={edgePath} style={style} />
+      <BaseEdge id={id} path={edgePath} style={style} interactionWidth={24} />
       {label && (
         <EdgeLabelRenderer>
           <div
-            className="edge-label-pill nodrag nopan"
+            className={`edge-label-pill nodrag nopan${data?.selected ? ' selected' : ''}`}
             style={{
-              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+              transform: `translate(-50%, -50%) translate(${midpointX + dx}px,${midpointY + dy}px)`,
             }}
           >
             {label}

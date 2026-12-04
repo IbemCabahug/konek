@@ -22,6 +22,7 @@ export interface SavedIface {
   ipv6?: string | null;
   up: boolean;
   vlanId?: number | null;
+  dhcp?: true;
 }
 
 export interface SavedRoute {
@@ -95,6 +96,7 @@ export interface SaveFile {
 export function serializeNetwork(
   net: Network,
   positions: Record<string, { x: number; y: number }> = {},
+  { includeRuntime = false }: { includeRuntime?: boolean } = {},
 ): SaveFile {
   const devices: SavedDevice[] = [...net.devices.values()].map((d) => {
     const l3 = d instanceof L3SwitchDevice ? d : null;
@@ -107,15 +109,19 @@ export function serializeNetwork(
       x: pos.x,
       y: pos.y,
       forwarding: ipd?.forwarding ?? false,
-      ifaces: d.interfaces.map((i) => ({
-        name: i.name,
-        ip: i.ip ? cidrToString(i.ip.addr, i.ip.prefix) : null,
-        ...(i.ipv6 ? { ipv6: ipv6CidrToString(i.ipv6.addr, i.ipv6.prefix) } : {}),
-        up: i.up,
-        ...(i.parent !== null ? { vlanId: i.vlanId } : {}),
-      })),
+      ifaces: d.interfaces.map((i) => {
+        const usesDhcp = !includeRuntime && ipd?.dhcpClientPort === i.name;
+        return {
+          name: i.name,
+          ip: !usesDhcp && i.ip ? cidrToString(i.ip.addr, i.ip.prefix) : null,
+          ...(i.ipv6 ? { ipv6: ipv6CidrToString(i.ipv6.addr, i.ipv6.prefix) } : {}),
+          up: i.up,
+          ...(usesDhcp ? { dhcp: true as const } : {}),
+          ...(i.parent !== null ? { vlanId: i.vlanId } : {}),
+        };
+      }),
       routes: ipd
-        ? ipd.staticRoutes.map((r) => ({
+        ? ipd.staticRoutes.filter((r) => includeRuntime || r !== ipd.dhcpBinding?.defaultRoute).map((r) => ({
             dest: cidrToString(r.dest, r.prefix),
             via: r.via !== null ? ipToString(r.via) : null,
             dev: r.ifaceName,
@@ -145,7 +151,9 @@ export function serializeNetwork(
       }
       const fwj = firewallToJSON(ipd.fw);
       if (fwj) saved.firewall = fwj;
-      if (ipd.nameserver !== null) saved.nameserver = ipToString(ipd.nameserver);
+      if (ipd.nameserver !== null && (includeRuntime || ipd.nameserver !== ipd.dhcpBinding?.dns)) {
+        saved.nameserver = ipToString(ipd.nameserver);
+      }
       if (ipd.dhcpServer) {
         saved.dhcpServer = {
           enabled: ipd.dhcpServer.enabled,
@@ -203,7 +211,7 @@ export function serializeNetwork(
           enabled: ps.enabled,
           maxMacs: ps.maxMacs,
           violation: ps.violation,
-          ...(ps.errDisabled ? { errDisabled: true } : {}),
+          ...(includeRuntime && ps.errDisabled ? { errDisabled: true } : {}),
         };
       }
       if (Object.keys(psec).length) saved.portSecurity = psec;
@@ -315,6 +323,12 @@ export function restoreNetwork(data: SaveFile): {
         throw new Error(`Unknown interface ${si.name} on ${sd.id}`);
       }
       iface.up = si.up;
+      if (si.dhcp !== undefined) {
+        if (si.dhcp !== true || !(d instanceof IpDevice) || iface.parent || si.ip !== null || d.dhcpClientPort) {
+          throw new Error(`Invalid DHCP client interface on ${sd.id}:${si.name}`);
+        }
+        d.dhcpClientPort = iface.name;
+      }
       if (si.ip !== null) {
         if (typeof si.ip !== 'string') throw new Error(`Invalid IP string on ${sd.id}:${si.name}`);
         const cidr = parseCidr(si.ip);
@@ -587,6 +601,7 @@ export function restoreNetwork(data: SaveFile): {
     if (sd.ripEnabled) d.enableRip(true);
     if (sd.ospf?.enabled) d.enableOspf(true, sd.ospf.area ?? 0);
   }
+  net.reacquireDhcp();
 
   return { network: net, positions };
 }

@@ -13,6 +13,7 @@ export function LabOverlay({ lab, report, stale = false, onCheck, onReset }: Lab
   const [hintsShown, setHintsShown] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
   const lesson = getLessonForLab(lab.id);
+  const passed = Boolean(report?.allPassed && !stale);
 
   return (
     <>
@@ -23,6 +24,9 @@ export function LabOverlay({ lab, report, stale = false, onCheck, onReset }: Lab
           </strong>
           <span className="pill">{lab.mode}</span>
         </div>
+        {lesson && <p style={{ margin: '4px 0' }}>{lesson.summary}</p>}
+        {lesson?.observe && <p style={{ margin: '4px 0' }}><strong>Start here</strong><br />{lesson.observe}</p>}
+        <strong>{lab.mode === 'troubleshooting' ? 'Investigate and test' : 'Configure and test'}</strong>
         <ol style={{ margin: '4px 0', paddingLeft: 18 }}>
           {lab.objectives.map((obj, idx) => (
             <li key={idx} style={{ marginBottom: 4 }}>
@@ -31,32 +35,32 @@ export function LabOverlay({ lab, report, stale = false, onCheck, onReset }: Lab
           ))}
         </ol>
         <div className="row">
-          <button className="primary" onClick={onCheck}>
-            Check lab
-          </button>
-          {hintsShown < lab.hints.length && (
+          <button className={passed ? undefined : 'primary'} onClick={onCheck}>{passed ? 'Check again' : 'Check lab'}</button>
+          {!passed && hintsShown < lab.hints.length && (
             <button onClick={() => setHintsShown((h) => h + 1)}>
-              Hint ({hintsShown}/{lab.hints.length})
+              {hintsShown ? 'Next hint' : 'Show a hint'}
             </button>
           )}
           {lesson && (
             <button
               className={notesOpen ? 'active' : ''}
+              aria-expanded={notesOpen}
               onClick={() => setNotesOpen((v) => !v)}
             >
-              {notesOpen ? 'Hide notes' : 'Lesson notes'}
+              {notesOpen ? 'Hide notes' : passed ? 'Review lesson' : 'Lesson notes'}
             </button>
           )}
           <button
             className="danger"
             onClick={() => {
-              if (window.confirm(`Reset ${lab.id} back to its initial state?`)) {
+              if (window.confirm('Start this lab again? This clears your current configuration and keeps recorded completion.')) {
                 setHintsShown(0);
+                setNotesOpen(false);
                 onReset();
               }
             }}
           >
-            Reset lab
+            {passed ? 'Retry lab' : 'Reset lab'}
           </button>
         </div>
       </div>
@@ -64,8 +68,9 @@ export function LabOverlay({ lab, report, stale = false, onCheck, onReset }: Lab
       {notesOpen && lesson && (
         <div className="card">
           <strong>
-            Lesson {lesson.code}: {lesson.title}
+            Lesson {lesson.code} · {lesson.title}
           </strong>
+          {lesson.analogy && <p style={{ margin: '4px 0' }}>{lesson.analogy}</p>}
           <ul style={{ margin: '2px 0', paddingLeft: 18 }}>
             {lesson.keyPoints.map((pt, i) => (
               <li key={i} className="muted" style={{ marginBottom: 4 }}>
@@ -73,15 +78,27 @@ export function LabOverlay({ lab, report, stale = false, onCheck, onReset }: Lab
               </li>
             ))}
           </ul>
+          {lesson.tryItSteps?.length ? (
+            <details>
+              <summary>Guided walkthrough</summary>
+              <ol style={{ margin: '4px 0', paddingLeft: 18 }}>
+                {lesson.tryItSteps.map((step) => <li key={step}>{step}</li>)}
+              </ol>
+            </details>
+          ) : null}
+          {lesson.checkpoint && <p><strong>Explain your result</strong><br />{lesson.checkpoint}</p>}
           {lesson.commands.length > 0 && (
-            <div className="cmd-table">
-              {lesson.commands.map((c, i) => (
-                <div key={i} className="cmd-row">
-                  <code className="mono">{c.cmd}</code>
-                  <span className="muted">{c.note}</span>
-                </div>
-              ))}
-            </div>
+            <details>
+              <summary>KONEK command reference</summary>
+              <div className="cmd-table">
+                {lesson.commands.map((c, i) => (
+                  <div key={i} className="cmd-row">
+                    <code className="mono">{c.cmd}</code>
+                    <span className="muted">{c.note}</span>
+                  </div>
+                ))}
+              </div>
+            </details>
           )}
         </div>
       )}
@@ -103,7 +120,7 @@ export function LabOverlay({ lab, report, stale = false, onCheck, onReset }: Lab
             <strong>
               Checks ({report.passedCount}/{report.totalCount})
             </strong>
-            <span className={`pill ${stale ? 'warn' : report.allPassed ? 'ok' : 'fail'}`}>
+            <span role="status" className={`pill ${stale ? 'warn' : report.allPassed ? 'ok' : 'fail'}`}>
               {stale
                 ? `Last check · ${report.allPassed ? 'Passed' : 'Incomplete'}`
                 : report.allPassed
@@ -127,9 +144,9 @@ export function LabOverlay({ lab, report, stale = false, onCheck, onReset }: Lab
               </span>
             </div>
           ))}
-          {report.allPassed && (
+          {passed && (
             <div className="status-banner" style={{ borderRadius: 6 }}>
-              <strong>Why it works:</strong> {lab.explanation}
+              <strong>Why it works</strong><br />{lab.explanation}
             </div>
           )}
         </div>

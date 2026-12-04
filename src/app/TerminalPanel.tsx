@@ -95,7 +95,7 @@ const COMPLETIONS_BY_MODE: Record<string, string[]> = {
     'router rip',
     'no router rip',
     'router ospf 1',
-    'no router ospf',
+    'no router ospf 1',
     'ospf router-id ',
     'access-list ',
     'no access-list ',
@@ -106,6 +106,7 @@ const COMPLETIONS_BY_MODE: Record<string, string[]> = {
     'exit',
     'end',
   ],
+  'config-router': ['do show ', 'exit', 'end', 'help'],
   'config-if': [
     'ip address ',
     'no ip address',

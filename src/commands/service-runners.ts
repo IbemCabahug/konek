@@ -1,9 +1,8 @@
-import type { DhcpApp } from '../engine/types';
+export { runDhcpRenew } from '../engine/dhcp';
 import type { IpDevice } from '../engine/ipdevice';
 import { ipToString, parseIp } from '../engine/ip';
 import type { Running } from './types';
 
-const DHCP_TIMEOUT_MS = 2500;
 const HTTP_TIMEOUT_MS = 3000;
 
 export function parseHttpTarget(raw: string): { host: string; port: number; path: string } | null {
@@ -25,98 +24,6 @@ export function parseHttpTarget(raw: string): { host: string; port: number; path
     port = parsedPort;
   }
   return { host, port, path };
-}
-
-export function runDhcpRenew(
-  device: IpDevice,
-  write: (s: string) => void,
-  done: () => void,
-): Running | null {
-  const iface = device.interfaces.find((i) => !i.parent && i.operationalUp) ?? null;
-  if (!iface) {
-    write('DHCP failed: no operational physical interface connected.\n');
-    done();
-    return null;
-  }
-
-  const sched = device.network.scheduler;
-  const xid = device.nextDhcpXid();
-  let stage: 'discover' | 'request' | 'done' = 'discover';
-  let timer: ReturnType<typeof sched.schedule> | null = null;
-
-  const cleanup = () => {
-    device.dhcpListeners.delete(listener);
-    if (timer) {
-      sched.cancel(timer);
-      timer = null;
-    }
-  };
-
-  const finish = (msg?: string) => {
-    if (stage === 'done') return;
-    stage = 'done';
-    cleanup();
-    if (msg) write(msg);
-    done();
-  };
-
-  const listener = (app: DhcpApp) => {
-    if (stage === 'done' || app.xid !== xid || app.clientMac !== iface.mac) return;
-    if (app.op === 'offer' && stage === 'discover' && app.yourIp !== undefined) {
-      stage = 'request';
-      const prefix = app.prefix ?? 24;
-      write(
-        `DHCPOFFER: ${ipToString(app.yourIp)}/${prefix} from ${app.serverIp !== undefined ? ipToString(app.serverIp) : 'server'}\n`,
-      );
-      device.sendDhcpClient(iface, {
-        kind: 'dhcp',
-        op: 'request',
-        xid,
-        clientMac: iface.mac,
-        yourIp: app.yourIp,
-        prefix,
-        serverIp: app.serverIp,
-      });
-      return;
-    }
-    if (app.op === 'ack' && stage === 'request' && app.yourIp !== undefined) {
-      const prefix = app.prefix ?? 24;
-      device.setIp(iface.name, app.yourIp, prefix);
-      device.delRoute(0, 0);
-      if (app.router !== undefined && app.router !== null) {
-        device.addRoute(0, 0, app.router, iface.name);
-      }
-      if (app.dns !== undefined) {
-        device.nameserver = app.dns;
-      }
-      write(
-        `DHCPACK: bound ${ipToString(app.yourIp)}/${prefix}` +
-          (app.router != null ? ` gw=${ipToString(app.router)}` : '') +
-          (app.dns != null ? ` dns=${ipToString(app.dns)}` : '') +
-          '\n',
-      );
-      finish();
-    }
-  };
-
-  device.dhcpListeners.add(listener);
-  write(`DHCPDISCOVER on ${iface.name} (${iface.mac})...\n`);
-  const sent = device.sendDhcpClient(iface, {
-    kind: 'dhcp',
-    op: 'discover',
-    xid,
-    clientMac: iface.mac,
-  });
-  if (!sent) {
-    finish('DHCP failed: unable to transmit broadcast frame.\n');
-    return null;
-  }
-
-  timer = sched.schedule(DHCP_TIMEOUT_MS, () => {
-    finish('DHCP timed out: no DHCP server responded on this LAN.\n');
-  });
-
-  return { cancel: () => finish('^C\n') };
 }
 
 export function runNslookup(

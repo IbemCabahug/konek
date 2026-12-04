@@ -40,19 +40,16 @@ export function App() {
   const [homeTrackFilter, setHomeTrackFilter] = useState<TrackFilter>('all');
 
   const refreshHome = useCallback(async () => {
-    try {
-      const [projs, prog, custom] = await Promise.all([
-        listProjects(),
-        listLabProgress(),
-        listCustomLabs(),
-      ]);
-      setProjects(projs);
-      setProgress(prog);
-      setCustomLabs(custom);
-      setStorageNotice(null);
-    } catch (err) {
-      setStorageNotice(err instanceof Error ? err.message : 'Offline storage unavailable');
-    }
+    const [projs, prog, custom] = await Promise.allSettled([listProjects(), listLabProgress(), listCustomLabs()]);
+    if (projs.status === 'fulfilled') setProjects(projs.value);
+    if (prog.status === 'fulfilled') setProgress(prog.value);
+    if (custom.status === 'fulfilled') setCustomLabs(custom.value);
+    const failed = [
+      projs.status === 'rejected' ? 'saved projects' : '',
+      prog.status === 'rejected' ? 'lesson progress' : '',
+      custom.status === 'rejected' ? 'custom labs' : '',
+    ].filter(Boolean);
+    setStorageNotice(failed.length ? `Could not load ${failed.join(', ')} from offline storage.` : null);
   }, []);
 
   useEffect(() => {
@@ -131,8 +128,9 @@ export function App() {
       }
       setSession({
         projectId: proj.id,
+        isStored: true,
         name: proj.name,
-        mode: resolved.lab ? resolved.lab.mode : proj.mode === 'sandbox' ? 'sandbox' : 'sandbox',
+        mode: resolved.lab?.mode ?? 'sandbox',
         lab: resolved.lab,
         network: resolved.network,
         positions: resolved.positions,
@@ -150,7 +148,7 @@ export function App() {
     save: SaveFile,
     exercise?: LabDefinition,
   ) => {
-    await putProject({
+    const project: StoredProject = {
       id: projectId,
       name,
       mode,
@@ -158,8 +156,9 @@ export function App() {
       ...(exercise ? { exercise } : {}),
       updatedAt: Date.now(),
       save,
-    });
-    await refreshHome();
+    };
+    await putProject(project);
+    setProjects((list) => [project, ...list.filter((p) => p.id !== project.id)]);
   };
 
   const handleLabPassed = async (labId: string, passed: number, total: number) => {
@@ -211,13 +210,21 @@ export function App() {
         onStartRandomOutage={openRandomOutage}
         onOpenCustomLab={openCustomLab}
         onDeleteCustomLab={async (id) => {
-          await deleteCustomLab(id);
-          await refreshHome();
+          try {
+            await deleteCustomLab(id);
+            await refreshHome();
+          } catch (error) {
+            setStorageNotice(error instanceof Error ? error.message : 'Could not delete the custom lab.');
+          }
         }}
         onOpenProject={openStoredProject}
         onDeleteProject={async (id) => {
-          await deleteProject(id);
-          await refreshHome();
+          try {
+            await deleteProject(id);
+            await refreshHome();
+          } catch (error) {
+            setStorageNotice(error instanceof Error ? error.message : 'Could not delete the project.');
+          }
         }}
         onImportJsonText={async (raw) => {
           try {
@@ -271,8 +278,8 @@ export function App() {
                   const m = missingExercise;
                   setMissingExercise(null);
                   setSession({
-                    projectId: m.project.id,
-                    name: m.project.name,
+                    projectId: `recovered-${Date.now()}`,
+                    name: `${m.project.name} (sandbox copy)`,
                     mode: 'sandbox',
                     lab: null,
                     network: m.network,
@@ -280,7 +287,7 @@ export function App() {
                   });
                 }}
               >
-                Open in Sandbox
+                Open sandbox copy
               </button>
             </div>
           </div>

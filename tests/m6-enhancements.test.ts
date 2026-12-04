@@ -91,7 +91,8 @@ describe('M6 Enhancements: Port Security, L18–L20 & Custom Lab Checks', () => 
     ]);
     expect(pingOnce(net, h2, ip('192.168.10.50'))).toBe(false);
     expect(s1.getPortSecurity('p1').errDisabled).toBe(true);
-    expect(s1.getInterface('p1')!.up).toBe(false);
+    expect(s1.getInterface('p1')!.up).toBe(true);
+    expect(s1.getInterface('p1')!.operationalUp).toBe(false);
 
     const showOut = runCli(cli, net, ['show port-security']);
     expect(showOut).toContain('p1');

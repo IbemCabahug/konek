@@ -6,7 +6,9 @@ export interface WbNodeData extends Record<string, unknown> {
   kind: DeviceKind;
   label: string;
   ipLabel: string;
-  allUp: boolean;
+  operational: number;
+  available: number;
+  status: string;
   connectSrc: boolean;
   hopActive?: boolean;
   pduSrc?: boolean;
@@ -164,7 +166,7 @@ function WbDeviceNodeInner({ data, selected }: NodeProps<WbNode>) {
       className={`wb-node${selected ? ' selected' : ''}${data.connectSrc ? ' connect-src' : ''}${
         data.hopActive ? ' hop-active' : ''
       }${data.pduSrc ? ' pdu-src' : ''}${data.dropActive ? ' drop-active' : ''}`}
-      aria-label={`${data.label} (${data.kind}) ${data.allUp ? 'UP' : 'DOWN'}`}
+      aria-label={`${data.label} (${data.kind}), ${data.status}, ${data.available} available ports`}
     >
       <Handle
         type="source"
@@ -176,12 +178,13 @@ function WbDeviceNodeInner({ data, selected }: NodeProps<WbNode>) {
         position={Position.Top}
         style={{ top: '50%', left: '50%', transform: 'translate(-50%, -50%)', opacity: 0, pointerEvents: 'none' }}
       />
-      <DeviceGlyph kind={data.kind} up={data.allUp} />
+      <DeviceGlyph kind={data.kind} up={data.operational > 0} />
       <div className="wb-node-title">{data.label}</div>
       <div className="wb-node-ip">{data.ipLabel || 'unconfigured'}</div>
-      <span className={`wb-node-badge ${data.allUp ? 'up' : 'down'}`}>
-        {data.allUp ? 'UP' : 'DOWN'}
+      <span className={`wb-node-badge ${data.operational ? 'up' : 'idle'}`}>
+        {data.status}
       </span>
+      {data.connectSrc && <div className="wb-node-port-count">{data.available} available</div>}
     </div>
   );
 }

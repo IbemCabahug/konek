@@ -81,6 +81,8 @@ export function HomeView({
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importErr, setImportErr] = useState<string | null>(null);
+  const importPending = useRef(false);
+  const [importing, setImporting] = useState(false);
   const [customExportModal, setCustomExportModal] = useState<{
     id: string;
     title: string;
@@ -93,12 +95,62 @@ export function HomeView({
   const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const openDialog = activeLesson ? 'lesson' : importOpen ? 'import' : customExportModal ? 'export'
+    : noticesOpen ? 'notices' : subnetModalOpen ? 'subnet' : careerGuideOpen ? 'career' : null;
 
   useLayoutEffect(() => {
     if (scrollRef.current && initialScrollTop > 0) {
       scrollRef.current.scrollTop = initialScrollTop;
     }
   }, [initialScrollTop]);
+
+  useLayoutEffect(() => {
+    if (!openDialog) return;
+    const dialog = scrollRef.current?.querySelector<HTMLElement>('[role="dialog"]');
+    if (!dialog) return;
+    const previouslyFocused = document.activeElement;
+    const controls = () => [...dialog.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, a[href]',
+    )].filter((control) => control.getClientRects().length > 0);
+    dialog.tabIndex = -1;
+    dialog.focus({ preventScroll: true });
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        switch (openDialog) {
+          case 'lesson': setActiveLesson(null); break;
+          case 'import':
+            if (!importPending.current) {
+              setImportOpen(false);
+              setImportErr(null);
+            }
+            break;
+          case 'export': setCustomExportModal(null); break;
+          case 'notices': setNoticesOpen(false); break;
+          case 'subnet': setSubnetModalOpen(false); break;
+          case 'career': setCareerGuideOpen(false); break;
+        }
+      }
+      if (event.key !== 'Tab') return;
+      const tabbable = controls();
+      const first = tabbable[0];
+      const last = tabbable[tabbable.length - 1];
+      const focused = document.activeElement;
+      if (focused === dialog || !dialog?.contains(focused) || focused === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
+  }, [openDialog]);
 
   const completedCount = ALL_LABS.filter((l) => progress[l.id]?.completed).length;
   const totalLabs = ALL_LABS.length;
@@ -227,7 +279,7 @@ export function HomeView({
                 </strong>
                 <div className="muted">
                   {isFreshStarter
-                    ? 'Follow the Cisco-style beginner path from Module 0 (first cable & IPv4) to Module 8 (packet troubleshooting).'
+                    ? 'Connect two computers, give each an address, and send a ping to see if they can reach each other.'
                     : nextLesson.summary}
                 </div>
               </div>
@@ -341,12 +393,12 @@ export function HomeView({
 
                           {isAvailable && lesson.labId && (
                             <div className="lesson-actions">
-                              <button onClick={() => setActiveLesson(lesson)}>Lesson</button>
+                              <button onClick={() => setActiveLesson(lesson)}>{done ? 'Review lesson' : 'Lesson'}</button>
                               <button
                                 className="primary"
                                 onClick={() => onOpenLab(lesson.labId!)}
                               >
-                                {isTrouble ? 'Investigate' : 'Start lab'}
+                                {done ? 'Retry lab' : isTrouble ? 'Investigate' : 'Start lab'}
                               </button>
                             </div>
                           )}
@@ -397,7 +449,7 @@ export function HomeView({
                     </div>
                     <div className="saved-actions">
                       <button className="primary" onClick={() => onOpenCustomLab(cl)}>
-                        Start lab
+                        {p?.completed ? 'Retry lab' : 'Start lab'}
                       </button>
                       <button
                         onClick={() =>
@@ -509,6 +561,7 @@ export function HomeView({
             {activeLesson.tryItSteps && activeLesson.tryItSteps.length > 0 && (
               <div>
                 <strong style={{ fontSize: 13 }}>Step-by-step lab guide</strong>
+                {activeLesson.observe && <p style={{ margin: '4px 0 0' }}>{activeLesson.observe}</p>}
                 <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
                   {activeLesson.tryItSteps.map((step, idx) => (
                     <li key={idx} style={{ marginBottom: 4, fontSize: 13 }}>
@@ -517,6 +570,10 @@ export function HomeView({
                   ))}
                 </ol>
               </div>
+            )}
+
+            {activeLesson.checkpoint && (
+              <p style={{ margin: 0 }}><strong>Explain your result</strong><br />{activeLesson.checkpoint}</p>
             )}
 
             {activeLesson.commands.length > 0 && (
@@ -544,7 +601,8 @@ export function HomeView({
                     onOpenLab(id);
                   }}
                 >
-                  {activeLesson.mode === 'troubleshooting' ? 'Open lab to investigate' : 'Launch lab'}
+                  {progress[activeLesson.labId]?.completed ? 'Retry lab'
+                    : activeLesson.mode === 'troubleshooting' ? 'Open lab to investigate' : 'Launch lab'}
                 </button>
               )}
             </div>
@@ -557,6 +615,7 @@ export function HomeView({
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
+          aria-busy={importing}
           aria-label="Import Project or Teacher Lab JSON"
         >
           <div className="modal-box">
@@ -626,7 +685,9 @@ export function HomeView({
               }}
             />
             <textarea
+              aria-label="Project or Teacher Lab JSON"
               value={importText}
+              readOnly={importing}
               onChange={(e) => {
                 setImportText(e.target.value);
                 setImportErr(null);
@@ -634,23 +695,34 @@ export function HomeView({
               placeholder="Paste exported KONEK Project or Teacher Lab JSON here..."
               spellCheck={false}
             />
-            {importErr && <div className="status-banner error">{importErr}</div>}
+            {importErr && <div className="status-banner error" role="alert">{importErr}</div>}
             <div className="row">
-              <button onClick={() => fileInputRef.current?.click()}>Pick .json file</button>
+              <button disabled={importing} onClick={() => fileInputRef.current?.click()}>Pick .json file</button>
               <button
                 className="primary"
+                disabled={importing || !importText.trim()}
                 onClick={async () => {
-                  const err = await onImportJsonText(importText);
-                  if (err) setImportErr(err);
-                  else {
-                    setImportOpen(false);
-                    setImportText('');
+                  if (importPending.current) return;
+                  importPending.current = true;
+                  setImporting(true);
+                  setImportErr(null);
+                  try {
+                    const err = await onImportJsonText(importText);
+                    if (err) setImportErr(err);
+                    else {
+                      setImportOpen(false);
+                      setImportText('');
+                    }
+                  } finally {
+                    importPending.current = false;
+                    setImporting(false);
                   }
                 }}
               >
-                Import
+                {importing ? 'Importing…' : 'Import'}
               </button>
               <button
+                disabled={importing}
                 onClick={() => {
                   setImportOpen(false);
                   setImportErr(null);
@@ -676,7 +748,7 @@ export function HomeView({
               Note: exported JSON may include Wi-Fi passphrases or hostnames configured in this lab.
             </div>
             {customExportModal.note && <div className="status-banner ok">{customExportModal.note}</div>}
-            <textarea value={customExportModal.json} readOnly spellCheck={false} />
+            <textarea aria-label="Exported Teacher Lab JSON" value={customExportModal.json} readOnly spellCheck={false} />
             <div className="row" style={{ justifyContent: 'flex-end' }}>
               <button
                 onClick={async () => {

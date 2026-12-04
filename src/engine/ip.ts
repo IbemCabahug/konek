@@ -18,22 +18,19 @@ export function ipToString(ip: U32): string {
 }
 
 export function parseCidr(s: string): { addr: U32; prefix: number } | null {
+  s = s.trim();
   const i = s.indexOf('/');
   if (i < 0) return null;
   const addr = parseIp(s.slice(0, i));
-  const prefixStr = s.slice(i + 1);
-  const prefix = Number(prefixStr);
-  if (
-    addr === null ||
-    prefixStr === '' ||
-    !/^\d+$/.test(prefixStr) ||
-    !Number.isInteger(prefix) ||
-    prefix < 0 ||
-    prefix > 32
-  ) {
-    return null;
-  }
+  const prefix = parsePrefixLength(s.slice(i + 1), 32);
+  if (addr === null || prefix === null) return null;
   return { addr, prefix };
+}
+
+export function parsePrefixLength(raw: string, max: 32 | 128): number | null {
+  if (!/^[0-9]+$/.test(raw)) return null;
+  const prefix = Number(raw);
+  return prefix <= max ? prefix : null;
 }
 
 export function maskOf(prefix: number): U32 {

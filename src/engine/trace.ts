@@ -32,6 +32,11 @@ export interface TraceEvent {
   srcMac?: string;
   dstMac?: string;
   ttl?: number;
+  hopLimit?: number;
+  ipProtocol?: number;
+  icmpv6Type?: number;
+  srcPort?: number;
+  dstPort?: number;
   vlan?: number;
   medium?: 'ethernet' | 'wifi';
   ssid?: string;

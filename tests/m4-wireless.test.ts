@@ -115,6 +115,10 @@ describe('M4 Slice 4A: Wireless Access Point, Host wlan0 & Wi-Fi links', () => {
     expect(rAp.wifiSecurity).toBe('wpa2');
     expect(rAp.wifiChannel).toBe(11);
     expect(rH1.getInterface('wlan0')!.operationalUp).toBe(true);
+    expect(rH1.getInterface('wlan0')!.ip).toBeNull();
+    expect(rH1.dhcpClientPort).toBe('wlan0');
+    restored.network.scheduler.advanceTo(3000);
+    expect(rH1.dhcpBinding?.address).toBe(srv.dhcpServer.leases.get(h1.getInterface('wlan0')!.mac));
     expect(pingOnce(restored.network, rH1, ip('192.168.50.20'))).toBe(true);
   });
 

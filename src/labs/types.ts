@@ -113,18 +113,21 @@ export type LabCheck =
       start: string;
       end: string;
       prefix: number;
+      leaseFrom?: string;
     }
   | {
       check: 'dnsResolve';
       source: string;
       hostname: string;
       expectedIp: string;
+      fallbackHostname?: string;
     }
   | {
       check: 'httpGetCheck';
       source: string;
       url: string;
       expectedStatus: number;
+      fallbackHostname?: string;
     }
   | {
       check: 'wifiAssociated';
@@ -143,6 +146,12 @@ export type LabCheck =
       check: 'ospfNeighbors';
       device: string;
       minCount: number;
+    }
+  | {
+      check: 'ospfFailover';
+      router: string;
+      source: string;
+      destination: string;
     }
   | {
       check: 'aclRulePresent';
@@ -176,6 +185,8 @@ export type LabCheck =
       port: string;
       maxMacs?: number;
       violation?: 'restrict' | 'shutdown';
+      requireViolation?: boolean;
+      authorized?: string;
     }
   | {
       check: 'l3RoutingEnabled';

@@ -1,5 +1,6 @@
 import {
   ApDevice,
+  BROADCAST_MAC,
   IpDevice,
   L3SwitchDevice,
   Network,
@@ -40,10 +41,23 @@ function runIsolatedPing(
   srcIdOrName: string,
   dstIdOrName: string,
 ): { ok: boolean; arpCount: number; reason: string } {
-  const clone = restoreNetwork(serializeNetwork(sourceNet, {})).network;
+  return runPing(isolatedNetwork(sourceNet), srcIdOrName, dstIdOrName);
+}
+
+function isolatedNetwork(net: Network): Network {
+  // Use current interface values for the probe. The clone gets no live
+  // tables or DHCP lease provenance.
+  const clone = restoreNetwork(serializeNetwork(net, {}, { includeRuntime: true })).network;
   clone.resetDynamicState();
   convergeIfStp(clone);
+  return clone;
+}
 
+function runPing(
+  clone: Network,
+  srcIdOrName: string,
+  dstIdOrName: string,
+): { ok: boolean; arpCount: number; reason: string } {
   const src = findByIdOrName(clone, srcIdOrName);
   const dst = findByIdOrName(clone, dstIdOrName);
   if (!(src instanceof IpDevice) || !(dst instanceof IpDevice)) {
@@ -87,9 +101,7 @@ function runIsolatedPing6(
   srcIdOrName: string,
   dstIdOrName: string,
 ): { ok: boolean; ndpCount: number; reason: string } {
-  const clone = restoreNetwork(serializeNetwork(sourceNet, {})).network;
-  clone.resetDynamicState();
-  convergeIfStp(clone);
+  const clone = isolatedNetwork(sourceNet);
 
   const src = findByIdOrName(clone, srcIdOrName);
   const dst = findByIdOrName(clone, dstIdOrName);
@@ -140,8 +152,7 @@ function runIsolatedTraceroute(
   dstIdOrName: string,
   maxHops = 10,
 ): { hops: string[]; reached: boolean; reason: string } {
-  const clone = restoreNetwork(serializeNetwork(sourceNet, {})).network;
-  clone.resetDynamicState();
+  const clone = isolatedNetwork(sourceNet);
 
   const src = findByIdOrName(clone, srcIdOrName);
   const dst = findByIdOrName(clone, dstIdOrName);
@@ -187,6 +198,98 @@ function runIsolatedTraceroute(
   return { hops, reached: false, reason: 'max hops reached' };
 }
 
+function checkOspfFailover(net: Network, check: Extract<LabCheck, { check: 'ospfFailover' }>) {
+  const clone = isolatedNetwork(net);
+  const router = findByIdOrName(clone, check.router);
+  const dest = findByIdOrName(clone, check.destination);
+  const target = dest?.interfaces.find((iface) => iface.ip)?.ip?.addr;
+  if (!(router instanceof IpDevice) || target === undefined) {
+    return { pass: false, detail: 'Set up the router and a destination IPv4 address first.' };
+  }
+  const primary = router.lookupRoute(target);
+  const port = primary && router.getInterface(primary.ifaceName);
+  const link = port?.link ?? port?.parent?.link;
+  if (primary?.kind !== 'ospf' || !link) {
+    return { pass: false, detail: 'The router needs an active OSPF route to the destination.' };
+  }
+  clone.disconnect(link.id);
+  convergeIfStp(clone);
+  const alternate = router.lookupRoute(target);
+  if (alternate?.kind !== 'ospf' || alternate.ifaceName === primary.ifaceName) {
+    return { pass: false, detail: `No backup OSPF route after a simulated failure on ${router.name} ${primary.ifaceName}.` };
+  }
+  const forward = runPing(clone, check.source, check.destination);
+  const reverse = runPing(clone, check.destination, check.source);
+  return {
+    pass: forward.ok && reverse.ok,
+    detail: forward.ok && reverse.ok
+      ? `Simulated link failure: traffic moved from ${primary.ifaceName} to ${alternate.ifaceName}. Both pings replied.`
+      : `The backup route uses ${alternate.ifaceName}, but a ping failed: ${forward.ok ? reverse.reason : forward.reason}.`,
+  };
+}
+
+function checkSecurityViolation(
+  net: Network,
+  lab: LabDefinition,
+  check: Extract<LabCheck, { check: 'portSecurity' }>,
+) {
+  const clone = isolatedNetwork(net);
+  const sw = findByIdOrName(clone, check.device);
+  const client = findByIdOrName(clone, check.authorized ?? '');
+  const port = sw?.getInterface(check.port);
+  if (!(sw instanceof SwitchDevice) || !client || !port?.link || !port.operationalUp) {
+    return { pass: false, detail: 'Connect and enable the secured port and the authorized device.' };
+  }
+  const ping = lab.checks.find((c) => c.check === 'ping' && c.success && c.source === check.authorized);
+  if (ping?.check !== 'ping') {
+    return { pass: false, detail: 'The exercise needs a passing ping check from the authorized device.' };
+  }
+  if (!runPing(clone, ping.source, ping.destination).ok) {
+    return { pass: false, detail: 'The authorized device could not reach its target.' };
+  }
+  const security = sw.getPortSecurity(port.name);
+  if (!client.interfaces.some((i) => security.learnedMacs.includes(i.mac))) {
+    return { pass: false, detail: `Traffic from ${client.name} did not enter ${sw.name}:${port.name}.` };
+  }
+  const extraMac = clone.nextMac();
+  const before = security.violationCount;
+  const peer = port.link.other(port);
+  peer.send({
+    srcMac: extraMac,
+    dstMac: BROADCAST_MAC,
+    payload: { kind: 'arp', op: 'request', senderMac: extraMac, senderIp: 0, targetIp: 0, targetMac: null },
+  });
+  clone.scheduler.advanceTo(clone.now + port.link.latency);
+  const dropped = security.violationCount > before && !security.learnedMacs.includes(extraMac);
+  const correctState = security.violation === 'shutdown'
+    ? port.up && port.errDisabled && !port.operationalUp
+    : port.operationalUp && !port.errDisabled;
+  return {
+    pass: dropped && correctState,
+    detail: dropped && correctState
+      ? `Test frame dropped. ${security.violation === 'shutdown' ? 'The port became error-disabled.' : 'The port stayed operational.'}`
+      : 'The secured port did not enforce the selected violation mode during the test.',
+  };
+}
+
+function resolveForCheck(net: Network, src: IpDevice, hostname: string, fallbackHostname?: string) {
+  const server = src.nameserver;
+  let answer: DnsResult = 'timeout';
+  let name = hostname;
+  if (server !== null) {
+    const query = (host: string) => {
+      src.resolveDns(host, server, (result) => { answer = result; });
+      net.scheduler.advanceTo(net.now + 5000);
+    };
+    query(name);
+    if (answer === null && fallbackHostname) {
+      name = fallbackHostname;
+      query(name);
+    }
+  }
+  return { answer: answer as DnsResult, name };
+}
+
 function checkLabel(c: LabCheck): string {
   switch (c.check) {
     case 'interfaceIPv4':
@@ -218,7 +321,7 @@ function checkLabel(c: LabCheck): string {
     case 'dhcpEnabled':
       return `${c.device} DHCP server enabled`;
     case 'ipInRange':
-      return `${c.device} ${c.port} leased in ${c.start}–${c.end}/${c.prefix}`;
+      return `${c.device} ${c.port} ${c.leaseFrom ? `leases from ${c.leaseFrom}` : 'address'} in ${c.start}–${c.end}/${c.prefix}`;
     case 'dnsResolve':
       return `${c.source} resolves ${c.hostname} -> ${c.expectedIp}`;
     case 'httpGetCheck':
@@ -229,6 +332,8 @@ function checkLabel(c: LabCheck): string {
       return `${c.device} learns ${c.network}/${c.prefix} via ${c.protocol.toUpperCase()}`;
     case 'ospfNeighbors':
       return `${c.device} has >= ${c.minCount} FULL OSPF neighbor(s)`;
+    case 'ospfFailover':
+      return `OSPF restores connectivity through another link on ${c.router}`;
     case 'aclRulePresent':
       return `${c.device} ACL ${c.verdict === 'drop' ? 'deny' : 'permit'}${c.proto ? ` ${c.proto}` : ''}`;
     case 'natEnabled':
@@ -240,7 +345,7 @@ function checkLabel(c: LabCheck): string {
     case 'ndpExchange':
       return `NDP Neighbor Discovery ${c.source} → ${c.destination}`;
     case 'portSecurity':
-      return `${c.device}:${c.port} port security enabled${c.maxMacs ? ` (max ${c.maxMacs})` : ''}`;
+      return `${c.device}:${c.port} port security ${c.requireViolation ? 'blocks an extra source MAC' : 'enabled'}${c.maxMacs ? ` (max ${c.maxMacs})` : ''}`;
     case 'l3RoutingEnabled':
       return `${c.device} Layer 3 IP routing enabled`;
     case 'sviIPv4':
@@ -426,6 +531,18 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
         const hi = parseIp(c.end);
         if (lo === null || hi === null) return { index, label, pass: false, detail: 'invalid range' };
         const addr = iface.ip.addr >>> 0;
+        if (c.leaseFrom) {
+          const server = findByIdOrName(net, c.leaseFrom);
+          const binding = dev instanceof IpDevice ? dev.dhcpBinding : null;
+          const hasLease = binding?.port === iface.name && binding.address === addr &&
+            binding.prefix === iface.ip.prefix && server instanceof IpDevice &&
+            server.hasIp(binding.serverIp) && server.dhcpServer?.enabled &&
+            server.dhcpServer.leases.get(iface.mac) === addr && iface.operationalUp;
+          if (!hasLease) return {
+            index, label, pass: false,
+            detail: `Request a DHCP lease on ${iface.name} and check for DHCPACK from ${c.leaseFrom}.`,
+          };
+        }
         const pass = iface.ip.prefix === c.prefix && addr >= (lo >>> 0) && addr <= (hi >>> 0);
         return {
           index,
@@ -435,44 +552,34 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
         };
       }
       case 'dnsResolve': {
-        const clone = restoreNetwork(serializeNetwork(net, {})).network;
-        clone.resetDynamicState();
-        convergeIfStp(clone);
+        const clone = isolatedNetwork(net);
         const src = findByIdOrName(clone, c.source);
         if (!(src instanceof IpDevice)) return { index, label, pass: false, detail: 'missing source' };
         if (src.nameserver === null) return { index, label, pass: false, detail: 'no DNS server set' };
-        let res: DnsResult | undefined;
-        src.resolveDns(c.hostname, src.nameserver, (r) => {
-          res = r;
-        });
-        clone.scheduler.advanceTo(clone.scheduler.now + 5_000);
-        const got = typeof res === 'number' ? ipToString(res) : String(res ?? 'timeout');
+        const { answer } = resolveForCheck(clone, src, c.hostname, c.fallbackHostname);
+        const got = typeof answer === 'number' ? ipToString(answer) : answer ?? 'name not found';
         return { index, label, pass: got === c.expectedIp, detail: `resolved: ${got}` };
       }
       case 'httpGetCheck': {
         const target = parseHttpTarget(c.url);
         if (!target) return { index, label, pass: false, detail: 'invalid URL' };
-        const clone = restoreNetwork(serializeNetwork(net, {})).network;
-        clone.resetDynamicState();
-        convergeIfStp(clone);
+        const clone = isolatedNetwork(net);
         const src = findByIdOrName(clone, c.source);
         if (!(src instanceof IpDevice)) return { index, label, pass: false, detail: 'missing source' };
         let dstIp = parseIp(target.host);
+        let host = target.host;
         if (dstIp === null) {
           if (src.nameserver === null) return { index, label, pass: false, detail: 'no DNS server set' };
-          let dnsRes: DnsResult | undefined;
-          src.resolveDns(target.host, src.nameserver, (r) => {
-            dnsRes = r;
-          });
-          clone.scheduler.advanceTo(clone.scheduler.now + 5_000);
+          const { answer: dnsRes, name } = resolveForCheck(clone, src, host, c.fallbackHostname);
           if (typeof dnsRes !== 'number') {
-            return { index, label, pass: false, detail: `DNS failed (${dnsRes ?? 'timeout'})` };
+            return { index, label, pass: false, detail: `DNS failed (${dnsRes ?? 'name not found'})` };
           }
           dstIp = dnsRes;
+          host = name;
         }
         let status: number | null = null;
         let errDetail = 'timeout';
-        const callErr = src.httpGet(dstIp, target.port, target.path, target.host, 4_000, (r) => {
+        const callErr = src.httpGet(dstIp, target.port, target.path, host, 4_000, (r) => {
           if (r.ok) status = r.status;
           else errDetail = r.error;
         });
@@ -540,6 +647,8 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           detail: `${fullCount} FULL neighbor(s)`,
         };
       }
+      case 'ospfFailover':
+        return { index, label, ...checkOspfFailover(net, c) };
       case 'aclRulePresent': {
         const dev = findByIdOrName(net, c.device);
         if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
@@ -603,6 +712,7 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
         if (c.violation !== undefined && st.violation !== c.violation) {
           return { index, label, pass: false, detail: `violation=${st.violation} (expected ${c.violation})` };
         }
+        if (c.requireViolation) return { index, label, ...checkSecurityViolation(net, lab, c) };
         return {
           index,
           label,

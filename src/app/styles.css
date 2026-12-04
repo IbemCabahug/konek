@@ -846,9 +846,69 @@ textarea {
   color: var(--ok);
 }
 
-.wb-node-badge.down {
-  background: #fee2e2;
-  color: var(--fail);
+.wb-node-badge.idle {
+  background: var(--border);
+  color: var(--text);
+}
+
+.wb-node-port-count {
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.port-picker-select {
+  width: 100%;
+  min-height: 48px;
+}
+
+.port-picker-status {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.port-picker-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.selected-link-status {
+  position: absolute;
+  z-index: 4;
+  bottom: 12px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.canvas-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  width: min(75%, 260px);
+  margin: 0;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.edge-label-pill.selected {
+  font-weight: 700;
+  outline: 1px solid var(--primary);
 }
 
 /* Cards & Rows */
@@ -1222,8 +1282,8 @@ textarea {
 }
 
 .canvas-controls button {
-  min-height: 36px;
-  min-width: 36px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 4px 9px;
   font-size: 12px;
 }

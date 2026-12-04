@@ -5,13 +5,14 @@ import type { EthernetFrame } from './types';
 import type { TraceEvent } from './trace';
 import { ApDevice, SwitchDevice } from './switch';
 import { IpDevice } from './ipdevice';
+import { runDhcpRenew } from './dhcp';
 
 export interface WireTransfer {
   id: number;
   linkId: string;
   fromDeviceId: string;
   toDeviceId: string;
-  kind: 'arp' | 'icmp' | 'tcp' | 'udp' | 'stp';
+  kind: 'arp' | 'icmp' | 'tcp' | 'udp' | 'stp' | 'ndp' | 'ospf';
   start: number;
   end: number;
 }
@@ -97,6 +98,12 @@ export class Network {
       }
     }
     this.devices.delete(id);
+    if (d instanceof SwitchDevice && d.stpEnabled) d.enableStp(false);
+    if (d instanceof IpDevice) {
+      if (d.ripEnabled) d.enableRip(false);
+      if (d.ospfEnabled) d.enableOspf(false);
+      d.dhcpRequest?.cancel();
+    }
     return removedLinks;
   }
 
@@ -146,6 +153,26 @@ export class Network {
     return false;
   }
 
+  connectionError(a: NetInterface, b: NetInterface): string | null {
+    if (this.devices.get(a.device.id) !== a.device || this.devices.get(b.device.id) !== b.device ||
+      a.device.getInterface(a.name) !== a || b.device.getInterface(b.name) !== b) {
+      return 'Both ports must belong to devices on this canvas.';
+    }
+    if (a.device === b.device) return 'Pick ports on two different devices.';
+    if (a.parent || b.parent) return 'Connect the cable to the physical port shared by the subinterface.';
+    if (a.link || b.link) return 'A selected port already has a connection. Disconnect it first.';
+    if (a.medium !== b.medium) return 'Ethernet cables join Ethernet ports. For Wi-Fi, choose two wireless interfaces.';
+    if (a.medium === 'wifi' &&
+      (a.device instanceof ApDevice ? b.device.kind !== 'host' : b.device instanceof ApDevice ? a.device.kind !== 'host' : true)) {
+      return 'A Wi-Fi connection needs one PC and one access point.';
+    }
+    if (a.device instanceof SwitchDevice && b.device instanceof SwitchDevice && this.hasSwitchPath(a.device, b.device) &&
+      this.switchComponent(a.device).some((sw) => !sw.stpEnabled)) {
+      return 'L2 loop rejected: enable Spanning Tree (STP) on all connected switches before adding this redundant link.';
+    }
+    return null;
+  }
+
   connect(
     aId: string,
     bId: string,
@@ -154,13 +181,6 @@ export class Network {
     const a = this.devices.get(aId);
     const b = this.devices.get(bId);
     if (!a || !b) throw new Error('unknown device');
-    if (aId === bId) throw new Error('cannot connect a device to itself');
-    if (a instanceof SwitchDevice && b instanceof SwitchDevice && this.hasSwitchPath(a, b)) {
-      const comp = this.switchComponent(a);
-      if (comp.some((sw) => !sw.stpEnabled)) {
-        throw new Error('L2 loop rejected: enable STP on all switches before creating a switch cycle');
-      }
-    }
     const preferWifi =
       !opts.aIface &&
       !opts.bIface &&
@@ -174,9 +194,10 @@ export class Network {
       : b.freeInterface(preferWifi ? 'wifi' : 'ethernet');
     if (!ia) throw new Error(`${a.name}: no free interface`);
     if (!ib) throw new Error(`${b.name}: no free interface`);
-    if (ia.link || ib.link) throw new Error('interface already connected');
-    if (ia.medium !== ib.medium) {
-      throw new Error('Cannot connect Ethernet port to Wi-Fi interface');
+    const error = this.connectionError(ia, ib);
+    if (error) throw new Error(error);
+    if (opts.id && (this.links.has(opts.id) || this.devices.has(opts.id))) {
+      throw new Error(`Link ID "${opts.id}" is already in use.`);
     }
     const link = new Link(this, opts.id ?? this.allocId('link-'), ia, ib, 80, ia.medium);
     if (link.medium === 'wifi') {
@@ -267,6 +288,22 @@ export class Network {
       if (dev instanceof SwitchDevice) dev.clearDynamicState();
       if (dev instanceof IpDevice) dev.clearDynamicState();
     }
+    this.reacquireDhcp();
+  }
+
+  reacquireDhcp(): void {
+    const clients = [...this.devices.values()].filter(
+      (device): device is IpDevice => device instanceof IpDevice && device.dhcpClientPort !== null,
+    );
+    if (!clients.length) return;
+    const delay = [...this.devices.values()].some((d) => d instanceof SwitchDevice && d.stpEnabled) ? 4000 : 0;
+    this.scheduler.schedule(delay, () => {
+      for (const device of clients) {
+        if (this.devices.get(device.id) === device && device.dhcpClientPort && !device.dhcpBinding && !device.dhcpRequest) {
+          runDhcpRenew(device, () => {}, () => {});
+        }
+      }
+    });
   }
 
   emitWire(link: Link, from: Device, to: Device, frame: EthernetFrame): void {
@@ -283,9 +320,11 @@ export class Network {
             ? 'stp'
             : frame.payload.kind === 'ipv6'
               ? frame.payload.icmpv6.type === 'ndp-ns' || frame.payload.icmpv6.type === 'ndp-na'
-                ? 'arp'
+                ? 'ndp'
                 : 'icmp'
-              : frame.payload.l4.kind,
+              : 'ospf' in frame.payload
+                ? 'ospf'
+                : frame.payload.l4.kind,
       start: this.scheduler.now,
       end: this.scheduler.now + link.latency,
     });

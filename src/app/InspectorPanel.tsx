@@ -39,12 +39,15 @@ function parseAllowedInput(raw: string): number[] | 'all' | null {
     const token = part.trim();
     if (!token) return null;
     if (token.includes('-')) {
-      const [aStr, bStr] = token.split('-');
+      const match = token.match(/^([0-9]+)\s*-\s*([0-9]+)$/);
+      if (!match) return null;
+      const [, aStr, bStr] = match;
       const a = Number(aStr);
       const b = Number(bStr);
       if (!isValidVlanId(a) || !isValidVlanId(b) || b < a || b - a > 128) return null;
       for (let v = a; v <= b; v++) if (!ids.includes(v)) ids.push(v);
     } else {
+      if (!/^[0-9]+$/.test(token)) return null;
       const v = Number(token);
       if (!isValidVlanId(v)) return null;
       if (!ids.includes(v)) ids.push(v);
@@ -427,7 +430,7 @@ export function InspectorPanel({
     const host = dnsRecHost.trim().toLowerCase().replace(/\.$/, '');
     const addr = parseIp(dnsRecIp.trim());
     if (!host || !/^[a-z0-9.-]+$/.test(host)) {
-      setErr('Enter a valid hostname (e.g. web.konek.local).');
+      setErr('Enter a hostname such as web.konek.test.');
       return;
     }
     if (addr === null) {
@@ -485,11 +488,8 @@ export function InspectorPanel({
           </strong>
           <button
             className="danger"
-            onClick={() => {
-              if (window.confirm(`Delete ${device.name} and its links?`)) {
-                onDeleteDevice(device.id);
-              }
-            }}
+            title="Delete this device and its links. Undo restores them."
+            onClick={() => onDeleteDevice(device.id)}
           >
             Delete
           </button>
@@ -516,18 +516,26 @@ export function InspectorPanel({
 
       <div className="card">
         <strong>Interfaces</strong>
+        <details className="help-details">
+          <summary>Help with ports and IP addresses</summary>
+          <p>A port is where a device joins the network. Its MAC address identifies it on the local link. An IP address lets devices send packets across one or more networks.</p>
+          <p>Use <code>192.168.10.10/24</code> for IPv4 or <code>2001:db8:1::10/64</code> for IPv6. The number after the slash gives the number of network bits. Give each device a distinct address and use the same prefix for devices intended to share a subnet.</p>
+        </details>
         {device.interfaces.map((iface) => {
           const peer = iface.link ? iface.link.other(iface) : null;
           const isSub = iface.parent !== null;
           const swCfg = swDev ? swDev.getPortConfig(iface.name) : null;
-          const statusLabel =
-            iface.medium === 'wifi' && iface.link && !iface.link.associationStatus.ok
-              ? iface.link.associationStatus.reason
-              : !iface.up
-                ? 'Admin DOWN'
-                : iface.operationalUp
-                  ? 'UP'
-                  : 'No link';
+          const attached = isSub ? iface.parent?.link : iface.link;
+          const statusLabel = iface.errDisabled ? 'Error-disabled by port security'
+            : !iface.up ? 'Administratively disabled'
+              : iface.medium === 'wifi' && attached && !attached.associationStatus.ok
+                ? attached.associationStatus.reason
+                : !attached ? 'Disconnected'
+                  : iface.operationalUp
+                    ? swDev?.stpEnabled && swDev.getStpPort(iface.name).state === 'blocking'
+                      ? 'Link up · Spanning Tree blocking'
+                      : 'Link up'
+                    : 'Connected · link down';
 
           return (
             <div
@@ -548,14 +556,14 @@ export function InspectorPanel({
                     </span>
                   )}
                 </div>
-                <span className={`pill ${iface.operationalUp ? 'ok' : !iface.up ? 'fail' : ''}`}>
+                <span className={`pill ${iface.operationalUp ? 'ok' : !iface.up || iface.errDisabled ? 'fail' : ''}`}>
                   {statusLabel}
                 </span>
                 <div className="row">
                   <button
-                    className={confirmBtnClass(`shut:${iface.name}`, iface.up ? '' : 'ok')}
+                    className={confirmBtnClass(`shut:${iface.name}`, iface.up && !iface.errDisabled ? '' : 'ok')}
                     onClick={() => {
-                      iface.up = !iface.up;
+                      iface.up = !iface.up || iface.errDisabled;
                       if (iface.up && swDev) swDev.clearPortSecurityError(iface.name);
                       device.network.notifyTopologyChange();
                       flashConfirm(
@@ -565,7 +573,11 @@ export function InspectorPanel({
                       onStateChanged();
                     }}
                   >
-                    {confirmLabel(`shut:${iface.name}`, iface.up ? 'Shutdown' : 'No shutdown', '✓ Updated')}
+                    {confirmLabel(
+                      `shut:${iface.name}`,
+                      iface.errDisabled ? 'Recover port' : iface.up ? 'Disable port' : 'Enable port',
+                      '✓ Updated',
+                    )}
                   </button>
                   {isSub && ipDev && (
                     <button
@@ -593,10 +605,10 @@ export function InspectorPanel({
                   <>
                     {' '}
                     <button
-                      style={{ minHeight: 32, padding: '2px 8px', fontSize: 12 }}
+                      style={{ minHeight: 48, padding: '2px 8px', fontSize: 12 }}
                       onClick={() => onDisconnectLink(iface.link!.id)}
                     >
-                      {iface.medium === 'wifi' ? 'Disconnect' : 'Unplug'}
+                      Disconnect
                     </button>
                   </>
                 )}
@@ -886,13 +898,14 @@ export function InspectorPanel({
         <div className="card">
           <strong>Gateway &amp; DNS client</strong>
           <div className="muted">
-            Default gateway is the local router or L3 SVI IPv4 used to reach other subnets; DNS resolves hostnames to IPv4.
+            The default gateway is the nearby router a device uses when it has no more specific route. The Domain Name System (DNS) lets it look up names such as web.konek.test.
           </div>
           <details className="help-details">
-            <summary>Example</summary>
+            <summary>Example and common mistakes</summary>
             <div className="muted">
               For a PC on <code>192.168.10.10/24</code>, set Default gateway to <code>192.168.10.1</code> and
               DNS Server to <code>192.168.10.50</code>.
+              The gateway must be reachable on a local subnet. The DNS server may be across a router, provided a route to it exists.
             </div>
           </details>
           <div className="row">
@@ -962,6 +975,7 @@ export function InspectorPanel({
             <div className="row">
               <button
                 className={confirmBtnClass('dhcp-renew')}
+                disabled={ipDev.dhcpRequest !== null || !ipDev.interfaces.some((iface) => !iface.parent && iface.operationalUp)}
                 onClick={() => {
                   setDhcpMsg('Requesting DHCP lease…');
                   let out = '';
@@ -982,31 +996,44 @@ export function InspectorPanel({
                       const def = ipDev.staticRoutes.find((r) => r.prefix === 0);
                       setGwDraft(def && def.via !== null ? ipToString(def.via) : '');
                       setDnsClientDraft(ipDev.nameserver !== null ? ipToString(ipDev.nameserver) : '');
-                      flashConfirm('dhcp-renew', summary);
+                      if (summary.startsWith('DHCPACK:')) flashConfirm('dhcp-renew', summary);
                       onStateChanged();
                     },
                   );
                 }}
               >
-                {confirmLabel('dhcp-renew', 'Renew DHCP', '✓ Renewed')}
+                {ipDev.dhcpRequest ? 'Requesting address…' : ipDev.dhcpBinding ? 'Renew DHCP' : 'Get DHCP address'}
               </button>
               <button
                 className={confirmBtnClass('dhcp-release')}
+                disabled={!ipDev.dhcpClientPort && !ipDev.dhcpRequest}
                 onClick={() => {
+                  if (ipDev.dhcpRequest) {
+                    ipDev.dhcpRequest.cancel();
+                    setDhcpMsg('DHCP request cancelled.');
+                    return;
+                  }
                   ipDev.releaseDhcp();
                   const clearedDrafts: Record<string, string> = {};
-                  for (const iface of ipDev.interfaces) clearedDrafts[iface.name] = '';
+                  for (const iface of ipDev.interfaces) {
+                    clearedDrafts[iface.name] = iface.ip ? cidrToString(iface.ip.addr, iface.ip.prefix) : '';
+                  }
                   setIpDrafts((p) => ({ ...p, ...clearedDrafts }));
-                  setGwDraft('');
-                  setDnsClientDraft('');
+                  const gateway = ipDev.staticRoutes.find((r) => r.prefix === 0)?.via;
+                  setGwDraft(gateway == null ? '' : ipToString(gateway));
+                  setDnsClientDraft(ipDev.nameserver === null ? '' : ipToString(ipDev.nameserver));
                   setDhcpMsg('DHCP lease released');
                   flashConfirm('dhcp-release', `${device.name} DHCP lease released`);
                   onStateChanged();
                 }}
               >
-                {confirmLabel('dhcp-release', 'Release DHCP', '✓ Released')}
+                {ipDev.dhcpRequest ? 'Cancel request' : 'Release DHCP'}
               </button>
-              {dhcpMsg && <span className="muted">{dhcpMsg}</span>}
+              <span className="muted" role="status">
+                {ipDev.dhcpRequest ? 'Waiting for the DHCP server.' : dhcpMsg ??
+                  (ipDev.dhcpBinding ? `Lease active on ${ipDev.dhcpBinding.port}.`
+                    : 'Dynamic Host Configuration Protocol (DHCP) can supply your network settings automatically.')}
+              </span>
             </div>
           )}
         </div>
@@ -1170,7 +1197,7 @@ export function InspectorPanel({
                 className={confirmBtnClass('dhcp-toggle', ipDev.dhcpServer?.enabled ? 'active' : '')}
                 onClick={() => applyDhcpServer(!(ipDev.dhcpServer?.enabled ?? false))}
               >
-                {ipDev.dhcpServer?.enabled ? 'Enabled' : 'Disabled'}
+                {ipDev.dhcpServer?.enabled ? 'Disable DHCP server' : 'Enable DHCP server'}
               </button>
             </div>
             <div className="muted">
@@ -1257,7 +1284,7 @@ export function InspectorPanel({
             <details className="help-details">
               <summary>Example</summary>
               <div className="muted">
-                Add A record <code>web.konek.local</code> → <code>192.168.10.50</code>.
+                Add A record <code>web.konek.test</code> → <code>192.168.10.50</code>. The A record stores an IPv4 address. Use the same spelling on the client.
               </div>
             </details>
             <div className="row">
@@ -1267,7 +1294,7 @@ export function InspectorPanel({
                 value={dnsRecHost}
                 onChange={(e) => setDnsRecHost(e.target.value)}
                 aria-label="DNS record hostname"
-                placeholder="web.konek.local"
+                placeholder="web.konek.test"
               />
               <input
                 type="text"

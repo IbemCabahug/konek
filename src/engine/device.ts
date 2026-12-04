@@ -25,7 +25,12 @@ export class NetInterface {
     if (this.parent) {
       return this.up && this.parent.operationalUp && this.vlanId !== null;
     }
-    return this.up && this.link !== null && this.link.other(this).up && this.link.associationStatus.ok;
+    return this.up && !this.errDisabled && this.link !== null && this.link.other(this).up &&
+      !this.link.other(this).errDisabled && this.link.associationStatus.ok;
+  }
+
+  get errDisabled(): boolean {
+    return this.device.isInterfaceErrDisabled(this.name);
   }
 
   send(frame: EthernetFrame): void {
@@ -82,6 +87,10 @@ export abstract class Device {
   }
 
   abstract receiveFrame(iface: NetInterface, frame: EthernetFrame): void;
+
+  isInterfaceErrDisabled(_name: string): boolean {
+    return false;
+  }
 }
 
 export class Link {
@@ -116,6 +125,8 @@ export class Link {
       if (
         from.up &&
         to.up &&
+        !from.errDisabled &&
+        !to.errDisabled &&
         from.link === this &&
         to.link === this &&
         this.associationStatus.ok

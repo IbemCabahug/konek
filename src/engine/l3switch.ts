@@ -364,7 +364,7 @@ export class L3SwitchDevice extends SwitchDevice {
       return false;
     }
 
-    if (frame.dstMac !== this.bridgeMac || payload.kind !== 'ipv4') {
+    if (frame.dstMac !== this.bridgeMac || payload.kind !== 'ipv4' || !('l4' in payload)) {
       return false;
     }
 

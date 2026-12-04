@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   ReactFlow,
@@ -19,6 +19,7 @@ import {
   serializeNetwork,
   type Device,
   type DeviceKind,
+  type Link,
   type SaveFile,
   type TraceEvent,
   type WireTransfer,
@@ -51,7 +52,7 @@ import { PacketPanel } from './PacketPanel';
 import { LabOverlay } from './LabOverlay';
 import { LabBuilderModal } from './LabBuilderModal';
 import { networkConfigFingerprint } from './labState';
-import { selectDefaultPortPair, validatePortPair } from './portPicker';
+import { describePort, resolvePortPairAction, selectDefaultPortPair } from './portPicker';
 
 const ADD_DEVICE_CHOICES: Array<{
   kind: DeviceKind;
@@ -61,37 +62,37 @@ const ADD_DEVICE_CHOICES: Array<{
   {
     kind: 'host',
     label: 'PC / Host',
-    description: 'End-user workstation with IPv4/IPv6, DHCP client, Wi-Fi, ping & curl.',
+    description: 'A computer you can give an IP address, join to Wi-Fi, and use to test the network.',
   },
   {
     kind: 'switch',
     label: 'L2 Switch',
-    description: 'Forwards Ethernet frames within VLANs with 802.1Q trunks, STP & port security.',
+    description: 'Connects devices on a local network. Supports virtual LANs (VLANs) and Spanning Tree.',
   },
   {
     kind: 'l3switch',
     label: 'L3 Switch',
-    description: 'Multilayer switch supporting SVI gateways (Vlan<id>) and inter-VLAN routing.',
+    description: 'Connects local devices and can route IP traffic between virtual LANs.',
   },
   {
     kind: 'router',
     label: 'Router',
-    description: 'Connects different IP subnets using static routes, RIPv2, OSPF & NAT.',
+    description: 'Moves IP packets between networks using routes you configure or learn automatically.',
   },
   {
     kind: 'firewall',
     label: 'Firewall',
-    description: 'Filters transit IPv4/TCP/UDP/ICMP traffic with permit/deny ACL rules.',
+    description: 'Uses access control rules to allow or block traffic passing through it.',
   },
   {
     kind: 'server',
     label: 'Server',
-    description: 'Provides DHCP IP pools, DNS A records, and HTTP web content.',
+    description: 'Can assign IP settings (DHCP), look up names (DNS), or serve a test web page (HTTP).',
   },
   {
     kind: 'ap',
-    label: 'Wi-Fi AP',
-    description: 'Connects 802.11 Open or WPA2 wireless clients onto wired Ethernet.',
+    label: 'Wi-Fi access point',
+    description: 'Connects nearby wireless devices to your wired network.',
   },
 ];
 
@@ -136,6 +137,7 @@ export interface WorkspaceSession {
   lab: LabDefinition | null;
   network: Network;
   positions: Record<string, { x: number; y: number }>;
+  isStored?: boolean;
 }
 
 interface WorkspaceViewProps {
@@ -160,22 +162,26 @@ function projectNodes(
   hopDeviceId: string | null = null,
   pduFrom: string | null = null,
   dropDevId: string | null = null,
+  selectedId: string | null = null,
 ): WbNode[] {
   return [...net.devices.values()].map((d) => {
-    const allUp =
-      d instanceof ApDevice
-        ? d.wifiEnabled && d.interfaces.every((i) => i.up)
-        : d.interfaces.every((i) => i.up);
+    const physical = d.interfaces.filter((i) => !i.parent);
+    const operational = physical.filter((i) => i.operationalUp).length;
+    const available = physical.filter((i) => !i.link).length;
     const ipLabel = formatDevicePrimaryLabel(d);
     return {
       id: d.id,
       type: 'wb',
       position: posMap[d.id] ?? { x: 80, y: 80 },
+      selected: d.id === selectedId,
+      ariaLabel: `${d.name}, ${d.kind}, ${operational} active links, ${available} available ports`,
       data: {
         kind: d.kind,
         label: d.name,
         ipLabel,
-        allUp,
+        operational,
+        available,
+        status: operational ? `${operational} active ${operational === 1 ? 'link' : 'links'}` : 'No active link',
         connectSrc: d.id === connectFrom,
         hopActive: d.id === hopDeviceId,
         pduSrc: d.id === pduFrom,
@@ -185,6 +191,25 @@ function projectNodes(
   });
 }
 
+function linkStatus(l: Link): string {
+  for (const end of [l.a, l.b]) {
+    if (end.errDisabled) {
+      return `Security shut down ${end.device.name}:${end.name}`;
+    }
+    if (!end.up) return `Port disabled on ${end.device.name}:${end.name}`;
+  }
+  if (l.medium === 'wifi') {
+    const assoc = l.associationStatus;
+    return assoc.ok ? 'Wi-Fi associated' : assoc.reason;
+  }
+  for (const end of [l.a, l.b]) {
+    if (end.device instanceof SwitchDevice && end.device.getStpPort(end.name).state === 'blocking') {
+      return `Spanning Tree blocks ${end.device.name}:${end.name}`;
+    }
+  }
+  return 'Ethernet link up';
+}
+
 function projectEdges(
   net: Network,
   selectedEdgeId: string | null,
@@ -192,8 +217,25 @@ function projectEdges(
   hopTrace?: TraceEvent | null,
   showPortLabels = false,
 ): WbEdge[] {
-  return [...net.links.values()].map((l) => {
-    const up = l.a.up && l.b.up;
+  const links = [...net.links.values()];
+  const groups = new Map<string, Link[]>();
+  for (const link of links) {
+    const key = JSON.stringify([link.a.device.id, link.b.device.id].sort());
+    const group = groups.get(key);
+    if (group) group.push(link);
+    else groups.set(key, [link]);
+  }
+  const offsets = new Map<string, number>();
+  for (const group of groups.values()) {
+    group.forEach((link, index) => {
+      const direction = link.a.device.id < link.b.device.id ? 1 : -1;
+      offsets.set(link.id, direction * (index - (group.length - 1) / 2) * 34);
+    });
+  }
+  return links.map((l) => {
+    const status = linkStatus(l);
+    const blocked = status.startsWith('Spanning Tree blocks');
+    const up = status === 'Ethernet link up' || status === 'Wi-Fi associated' || blocked;
     const isSel = l.id === selectedEdgeId;
     const showPorts = isSel || showPortLabels;
     const activePulse = pulses?.get(l.id) ?? null;
@@ -203,57 +245,24 @@ function projectEdges(
           (l.b.device.id === hopTrace.deviceId && l.b.name === hopTrace.iface)),
     );
 
-    if (l.medium === 'wifi') {
-      const assoc = l.associationStatus;
-      const ap =
-        l.a.device instanceof ApDevice
-          ? l.a.device
-          : l.b.device instanceof ApDevice
-            ? l.b.device
-            : null;
-      const ok = up && assoc.ok;
-      const baseLabel = ok ? `Wi-Fi · ${ap?.ssid ?? '802.11'}` : `Wi-Fi · ${!up ? 'Off' : assoc.reason}`;
-      return {
-        id: l.id,
-        type: 'packet',
-        source: l.a.device.id,
-        target: l.b.device.id,
-        label: showPorts ? `${baseLabel} (${l.a.name} ↔ ${l.b.name})` : baseLabel,
-        data: { activePulse, hopHighlighted },
-        style: {
-          stroke: isSel ? '#2563eb' : ok ? '#0284c7' : '#b91c1c',
-          strokeWidth: isSel ? 3 : 2.5,
-          strokeDasharray: '2 5',
-          strokeLinecap: 'round',
-        },
-      };
-    }
-
-    const blocked =
-      up &&
-      ((l.a.device instanceof SwitchDevice &&
-        l.a.device.stpEnabled &&
-        l.a.device.getStpPort(l.a.name).state === 'blocking') ||
-        (l.b.device instanceof SwitchDevice &&
-          l.b.device.stpEnabled &&
-          l.b.device.getStpPort(l.b.name).state === 'blocking'));
+    const wifi = l.medium === 'wifi';
+    const summary = blocked ? 'STP blocked' : !up ? (wifi ? 'Wi-Fi down' : 'Link down') : wifi ? 'Wi-Fi' : '';
+    const endpoints = `${l.a.device.name}:${l.a.name} to ${l.b.device.name}:${l.b.name}`;
     return {
       id: l.id,
       type: 'packet',
       source: l.a.device.id,
       target: l.b.device.id,
-      label: blocked
-        ? showPorts
-          ? `BLK · ${l.a.name} ↔ ${l.b.name}`
-          : 'BLK'
-        : showPorts
-          ? `${l.a.name} ↔ ${l.b.name}`
-          : undefined,
-      data: { activePulse, hopHighlighted },
+      ariaLabel: `${endpoints}, ${status}`,
+      label: showPorts
+        ? [summary, `${l.a.name} ↔ ${l.b.name}`].filter(Boolean).join(' · ')
+        : summary || undefined,
+      data: { activePulse, hopHighlighted, selected: isSel, offset: offsets.get(l.id) },
       style: {
-        stroke: isSel ? '#2563eb' : !up ? '#b91c1c' : blocked ? '#d97706' : '#0f766e',
-        strokeWidth: isSel ? 3 : 2,
-        strokeDasharray: !up ? '5 4' : blocked ? '6 4' : undefined,
+        stroke: isSel ? '#2563eb' : !up ? '#b91c1c' : blocked ? '#d97706' : wifi ? '#0284c7' : '#0f766e',
+        strokeWidth: isSel ? 4 : 2,
+        strokeDasharray: wifi ? '2 5' : !up ? '5 4' : blocked ? '6 4' : undefined,
+        strokeLinecap: 'round',
       },
     };
   });
@@ -303,8 +312,10 @@ function WorkspaceInner({
     open: false,
     text: '',
   });
+  const [importError, setImportError] = useState<string | null>(null);
 
   const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
   const [speed, setSpeed] = useState(1);
   const [showPortLabels, setShowPortLabels] = useState(false);
   const [clock, setClock] = useState(0);
@@ -318,11 +329,12 @@ function WorkspaceInner({
 
   const [cliTranscripts, setCliTranscripts] = useState<Record<string, string>>({});
   const [cliHistories, setCliHistories] = useState<Record<string, string[]>>({});
-  const [, setPulse] = useState(0);
 
   const activePulsesRef = useRef<Map<string, ActiveEdgePulse>>(new Map());
   const wireQueueRef = useRef(new WirePlaybackQueue());
   const probingRef = useRef(false);
+  const traceChangedRef = useRef(false);
+  const topologyChangedRef = useRef(false);
   const wirePlayingRef = useRef(false);
   const wireStepTimerRef = useRef<number | null>(null);
   const toastClearTimerRef = useRef<number | null>(null);
@@ -332,11 +344,15 @@ function WorkspaceInner({
   const speedRef = useRef(speed);
   const showPortLabelsRef = useRef(showPortLabels);
   const selectedEdgeRef = useRef(selectedEdgeId);
+  const selectedDeviceRef = useRef(selectedId);
+  const connectFromRef = useRef(connectFrom);
   const sendFromRef = useRef(sendFrom);
   const dropDeviceRef = useRef(dropDeviceId);
   speedRef.current = speed;
   showPortLabelsRef.current = showPortLabels;
   selectedEdgeRef.current = selectedEdgeId;
+  selectedDeviceRef.current = selectedId;
+  connectFromRef.current = connectFrom;
   sendFromRef.current = sendFrom;
   dropDeviceRef.current = dropDeviceId;
   const wsFileInputRef = useRef<HTMLInputElement>(null);
@@ -362,13 +378,37 @@ function WorkspaceInner({
     return () => window.removeEventListener('keydown', onEsc);
   }, [deviceMenuOpen, closeDeviceModal]);
 
+  const closePortPicker = useCallback(() => {
+    setPortPicker(null);
+    connectFromRef.current = null;
+    setConnectFrom(null);
+    setConnectMode(false);
+    setNodes((current) => current.map((node) => node.data.connectSrc
+      ? { ...node, data: { ...node.data, connectSrc: false } }
+      : node));
+  }, []);
+
+  const pickerOpen = portPicker !== null;
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePortPicker();
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, [closePortPicker, pickerOpen]);
+
+  const [initialSnapshot] = useState(() =>
+    serializeNetwork(initial.network, initial.positions, { includeRuntime: false }),
+  );
   const historyRef = useRef<{ stack: SaveFile[]; index: number }>({
-    stack: [serializeNetwork(initial.network, initial.positions)],
+    stack: [initialSnapshot],
     index: 0,
   });
   const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
 
-  const { fitView } = useReactFlow();
+  const { fitView, screenToFlowPosition } = useReactFlow();
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   const clearWirePlayback = useCallback(() => {
     wireQueueRef.current = new WirePlaybackQueue();
@@ -401,11 +441,16 @@ function WorkspaceInner({
     };
   }, [clearWirePlayback]);
 
-  const drainWireQueue = useCallback(() => {
-    if (wirePlayingRef.current || wireQueueRef.current.length === 0) return;
+  const drainWireQueue = useCallback((allowWhilePaused = false) => {
+    if ((pausedRef.current && !allowWhilePaused) || wirePlayingRef.current) return;
 
     const net = netRef.current;
-    const batch = wireQueueRef.current.nextBatch();
+    // A queued trace can refer to a link removed since the frame was sent.
+    const batch = wireQueueRef.current.nextBatch().filter((t) => net.links.has(t.linkId));
+    if (batch.length === 0) {
+      if (wireQueueRef.current.length) drainWireQueue(allowWhilePaused);
+      return;
+    }
 
     if (toastClearTimerRef.current !== null) {
       window.clearTimeout(toastClearTimerRef.current);
@@ -478,8 +523,9 @@ function WorkspaceInner({
 
   const attachNetworkHooks = useCallback(
     (net: Network) => {
-      net.onTrace = () => {
-        setTraces([...net.traceLog]);
+      net.onTrace = (event) => {
+        traceChangedRef.current = true;
+        if (event.protocol === 'stp' || event.reason.startsWith('port-security')) topologyChangedRef.current = true;
       };
       net.onWireTransfer = (t: WireTransfer) => {
         wireQueueRef.current.enqueue(t, probingRef.current);
@@ -500,7 +546,7 @@ function WorkspaceInner({
   const resetHistory = useCallback(
     (net: Network, pos: Record<string, { x: number; y: number }>) => {
       historyRef.current = {
-        stack: [serializeNetwork(net, pos)],
+        stack: [serializeNetwork(net, pos, { includeRuntime: false })],
         index: 0,
       };
       syncHistoryMeta();
@@ -509,7 +555,7 @@ function WorkspaceInner({
   );
 
   const recordHistorySnapshot = useCallback(() => {
-    const snap = serializeNetwork(netRef.current, posRef.current);
+    const snap = serializeNetwork(netRef.current, posRef.current, { includeRuntime: false });
     const h = historyRef.current;
     const current = h.stack[h.index];
     if (current && JSON.stringify(current) === JSON.stringify(snap)) return;
@@ -525,20 +571,28 @@ function WorkspaceInner({
       const h = historyRef.current;
       const nextIdx = h.index + delta;
       if (nextIdx < 0 || nextIdx >= h.stack.length) return;
+      let restored: ReturnType<typeof restoreNetwork>;
+      try {
+        restored = restoreNetwork(h.stack[nextIdx]);
+      } catch (err) {
+        setBanner({ text: err instanceof Error ? err.message : 'Could not restore this edit.', error: true });
+        return;
+      }
       clearWirePlayback();
-      const targetSnap = h.stack[nextIdx];
-      const restored = restoreNetwork(targetSnap);
+      hopTraceRef.current = null;
+      setSelectedTrace(null);
       netRef.current = restored.network;
       posRef.current = restored.positions;
       sessionsRef.current.clear();
+      setCliTranscripts({});
       attachNetworkHooks(restored.network);
       h.index = nextIdx;
       syncHistoryMeta();
-      setSelectedId((prev) =>
-        prev && restored.network.devices.has(prev)
-          ? prev
-          : [...restored.network.devices.values()][0]?.id ?? null,
-      );
+      const selected = selectedDeviceRef.current;
+      const nextSelected = selected && restored.network.devices.has(selected) ? selected : null;
+      selectedDeviceRef.current = nextSelected;
+      selectedEdgeRef.current = null;
+      setSelectedId(nextSelected);
       setSelectedEdgeId(null);
       setConnectMode(false);
       setConnectFrom(null);
@@ -547,14 +601,13 @@ function WorkspaceInner({
       sendFromRef.current = null;
       dropDeviceRef.current = null;
       setPortPicker(null);
-      setNodes(projectNodes(restored.network, restored.positions, null));
+      setNodes(projectNodes(restored.network, restored.positions, null, null, null, null, nextSelected));
       setEdges(projectEdges(restored.network, null));
       setClock(restored.network.now);
       setTraces([...restored.network.traceLog]);
       if (checkedFingerprintRef.current !== null) {
         setReportStale(networkConfigFingerprint(restored.network) !== checkedFingerprintRef.current);
       }
-      setPulse((n) => n + 1);
       setBanner({ text: delta < 0 ? 'Undid last change' : 'Redid change' });
     },
     [attachNetworkHooks, clearWirePlayback, syncHistoryMeta],
@@ -581,48 +634,85 @@ function WorkspaceInner({
 
   const syncAll = useCallback(
     (
-      cf: string | null = connectFrom,
-      selEdge: string | null = selectedEdgeId,
+      cf: string | null = connectFromRef.current,
+      selEdge: string | null = selectedEdgeRef.current,
       hop: TraceEvent | null = hopTraceRef.current,
       pduFrom: string | null = sendFromRef.current,
       dropDev: string | null = dropDeviceRef.current,
       portLabels: boolean = showPortLabelsRef.current,
     ) => {
       const net = netRef.current;
-      setNodes(projectNodes(net, posRef.current, cf, hop?.deviceId ?? null, pduFrom, dropDev));
+      setNodes(projectNodes(net, posRef.current, cf, hop?.deviceId ?? null, pduFrom, dropDev, selectedDeviceRef.current));
       setEdges(projectEdges(net, selEdge, activePulsesRef.current, hop, portLabels));
       setClock(net.now);
       setTraces([...net.traceLog]);
+      traceChangedRef.current = false;
+      topologyChangedRef.current = false;
       if (checkedFingerprintRef.current !== null) {
         setReportStale(networkConfigFingerprint(net) !== checkedFingerprintRef.current);
       }
-      setPulse((n) => n + 1);
     },
-    [connectFrom, selectedEdgeId],
+    [],
   );
 
   useEffect(() => {
     attachNetworkHooks(netRef.current);
     const first = [...netRef.current.devices.values()][0];
+    selectedDeviceRef.current = first?.id ?? null;
     setSelectedId(first?.id ?? null);
     syncAll(null, null);
-    setTimeout(() => fitView({ padding: 0.2 }), 40);
+    const timer = window.setTimeout(() => fitView({ padding: 0.2 }), 40);
+    return () => window.clearTimeout(timer);
   }, [attachNetworkHooks, fitView, syncAll]);
 
   useEffect(() => {
     if (paused) return;
+    drainWireQueue();
     const stepMs = Math.round(50 * speed);
     const timer = window.setInterval(() => {
+      if (pausedRef.current || document.hidden) return;
       const net = netRef.current;
       if (net.scheduler.pending > 0) {
         net.scheduler.advanceTo(net.scheduler.now + stepMs);
         setClock(net.scheduler.now);
-        setTraces([...net.traceLog]);
-        setPulse((n) => n + 1);
+        if (traceChangedRef.current) {
+          setTraces([...net.traceLog]);
+          traceChangedRef.current = false;
+        }
+        if (topologyChangedRef.current) {
+          setNodes(projectNodes(net, posRef.current, connectFromRef.current, hopTraceRef.current?.deviceId,
+            sendFromRef.current, dropDeviceRef.current, selectedDeviceRef.current));
+          setEdges(projectEdges(net, selectedEdgeRef.current, activePulsesRef.current, hopTraceRef.current, showPortLabelsRef.current));
+          topologyChangedRef.current = false;
+        }
       }
     }, 50);
     return () => window.clearInterval(timer);
-  }, [paused, speed]);
+  }, [drainWireQueue, paused, speed]);
+
+  const togglePause = () => {
+    const next = !pausedRef.current;
+    pausedRef.current = next;
+    setPaused(next);
+    if (!next) return;
+    if (wireStepTimerRef.current !== null) {
+      window.clearTimeout(wireStepTimerRef.current);
+      wireStepTimerRef.current = null;
+    }
+    wirePlayingRef.current = false;
+    activePulsesRef.current.clear();
+    setWireToast(null);
+    syncAll();
+  };
+
+  const canStep = paused && (netRef.current.scheduler.pending > 0 || wireQueueRef.current.length > 0);
+
+  const stepNext = () => {
+    if (!pausedRef.current) return;
+    netRef.current.scheduler.stepNext();
+    drainWireQueue(true);
+    syncAll();
+  };
 
   const getOrCreateCli = (dev: Device | null): CliSession | null => {
     if (!dev) return null;
@@ -635,23 +725,35 @@ function WorkspaceInner({
   };
 
   const onNodesChange = useCallback((changes: NodeChange<WbNode>[]) => {
-    setNodes((nds) => {
-      const updated = applyNodeChanges(changes, nds);
-      for (const n of updated) posRef.current[n.id] = n.position;
-      return updated;
-    });
+    for (const change of changes) {
+      if (change.type === 'position' && change.position && netRef.current.devices.has(change.id)) {
+        posRef.current[change.id] = change.position;
+      }
+    }
+    setNodes((nds) => applyNodeChanges(changes.filter((change) => change.type !== 'select'), nds));
   }, []);
 
   const addDevice = (kind: DeviceKind) => {
     const net = netRef.current;
     const d = createDevice(net, kind);
-    const count = net.devices.size;
-    posRef.current[d.id] = { x: 40 + ((count * 40) % 220), y: 50 + ((count * 35) % 160) };
+    const bounds = canvasRef.current?.getBoundingClientRect();
+    const center = bounds ? screenToFlowPosition({
+      x: bounds.left + bounds.width / 2,
+      y: bounds.top + bounds.height / 2,
+    }) : { x: 120, y: 120 };
+    const current = Object.values(posRef.current);
+    const position = { x: center.x - 55, y: center.y - 30 };
+    const slots = [0, -88, 88, -176, 176];
+    const open = slots.map((dy) => ({ ...position, y: position.y + dy }))
+      .find(({ x, y }) => current.every((p) => Math.abs(p.x - x) >= 115 || Math.abs(p.y - y) >= 84));
+    posRef.current[d.id] = open ?? { x: Math.max(...current.map((p) => p.x)) + 130, y: position.y };
+    selectedDeviceRef.current = d.id;
     setSelectedId(d.id);
     closeDeviceModal();
     setBanner({ text: `Added ${d.name} (${kind})` });
     syncAll();
     recordHistorySnapshot();
+    if (!open) window.requestAnimationFrame(() => void fitView({ padding: 0.2 }));
   };
 
   const openPortPickerFor = (aId: string, bId: string) => {
@@ -677,8 +779,9 @@ function WorkspaceInner({
     }
     dropDeviceRef.current = null;
     setDropDeviceId(null);
-    setPaused(false);
-    setBanner({ text: `✉ Sending packet: ${srcName} → ${dstName}...` });
+    setBanner({ text: pausedRef.current
+      ? `ICMP probe queued from ${srcName} to ${dstName}. Resume or step to advance it.`
+      : `Sending ICMP probe from ${srcName} to ${dstName}…` });
 
     probingRef.current = true;
     const handle = sendSimplePdu(net, srcId, dstId, (res) => {
@@ -704,11 +807,13 @@ function WorkspaceInner({
   };
 
   const handleNodeClick = (_: unknown, node: WbNode) => {
+    selectedEdgeRef.current = null;
     setSelectedEdgeId(null);
     if (sendMode) {
       if (!sendFrom) {
         sendFromRef.current = node.id;
         setSendFrom(node.id);
+        selectedDeviceRef.current = node.id;
         setSelectedId(node.id);
         setBanner({ text: `Send from ${node.data.label}: tap destination device` });
         syncAll(null, null, hopTraceRef.current, node.id, dropDeviceRef.current);
@@ -725,17 +830,23 @@ function WorkspaceInner({
       setSendMode(false);
       sendFromRef.current = null;
       setSendFrom(null);
+      selectedDeviceRef.current = node.id;
       setSelectedId(node.id);
       launchSimplePdu(src, node.id);
       return;
     }
     if (!connectMode) {
+      selectedDeviceRef.current = node.id;
       setSelectedId(node.id);
+      setNodes((current) => current.map((item) => item.selected === (item.id === node.id)
+        ? item
+        : { ...item, selected: item.id === node.id }));
+      setEdges(projectEdges(netRef.current, null, activePulsesRef.current, hopTraceRef.current, showPortLabelsRef.current));
       return;
     }
     if (!connectFrom) {
       setConnectFrom(node.id);
-      setBanner({ text: `Select second device to connect with ${node.data.label}` });
+      setBanner({ text: `Choose another device to connect to or disconnect from ${node.data.label}.` });
       syncAll(node.id, null);
       return;
     }
@@ -747,14 +858,30 @@ function WorkspaceInner({
     openPortPickerFor(connectFrom, node.id);
   };
 
-  const confirmPortConnect = () => {
+  const disconnectLink = (linkId: string) => {
+    const link = netRef.current.links.get(linkId);
+    if (!link) return;
+    netRef.current.disconnect(linkId);
+    selectedEdgeRef.current = null;
+    setSelectedEdgeId(null);
+    syncAll();
+    recordHistorySnapshot();
+    setBanner({ text: `Disconnected ${link.a.device.name}:${link.a.name} and ${link.b.device.name}:${link.b.name}. Use Undo to reconnect.` });
+  };
+
+  const confirmPortAction = () => {
     if (!portPicker) return;
     const devA = netRef.current.devices.get(portPicker.aId);
     const devB = netRef.current.devices.get(portPicker.bId);
     if (!devA || !devB) return;
-    const check = validatePortPair(devA, devB, portPicker.aPort, portPicker.bPort);
-    if (!check.ok) {
-      setPortPicker((p) => (p ? { ...p, error: check.error ?? 'Incompatible port selection.' } : null));
+    const check = resolvePortPairAction(devA, devB, portPicker.aPort, portPicker.bPort);
+    if (check.action === 'blocked') {
+      setPortPicker((p) => (p ? { ...p, error: check.message } : null));
+      return;
+    }
+    if (check.action === 'disconnect') {
+      disconnectLink(check.link.id);
+      setPortPicker((p) => (p ? { ...p, error: null } : null));
       return;
     }
     try {
@@ -766,10 +893,7 @@ function WorkspaceInner({
       setBanner({
         text: `Linked ${link.a.device.name}:${link.a.name} ↔ ${link.b.device.name}:${link.b.name}`,
       });
-      setPortPicker(null);
-      setConnectMode(false);
-      setConnectFrom(null);
-      syncAll(null, null);
+      syncAll();
       recordHistorySnapshot();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -778,16 +902,69 @@ function WorkspaceInner({
     }
   };
 
-  const handleSave = async () => {
+  const saveKey = useMemo(
+    () => JSON.stringify([
+      projectName,
+      lab?.base === 'CUSTOM' ? lab : lab?.id,
+      historyRef.current.stack[historyRef.current.index],
+    ]),
+    [historyMeta, lab, projectName],
+  );
+  const [savedKey, setSavedKey] = useState(saveKey);
+  const [hasStored, setHasStored] = useState(Boolean(initial.isStored));
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const failedSaveKeyRef = useRef<string | null>(null);
+  const activeSaveKeyRef = useRef(saveKey);
+  activeSaveKeyRef.current = saveKey;
+  const dirty = saveKey !== savedKey;
+  const canSave = dirty || !hasStored;
+
+  const saveProject = useCallback(async (showNotice: boolean) => {
+    if (savingRef.current) return false;
+    savingRef.current = true;
+    setSaving(true);
+    const title = projectName.trim() || initial.name;
     try {
       const save = serializeNetwork(netRef.current, posRef.current);
       const effectiveMode: AppMode = lab ? lab.mode : 'sandbox';
       const exercise = lab && lab.base === 'CUSTOM' ? lab : undefined;
-      await onSaveProject(projectId, projectName, effectiveMode, lab?.id, save, exercise);
-      setBanner({ text: `Saved "${projectName}" offline` });
+      await onSaveProject(projectId, title, effectiveMode, lab?.id, save, exercise);
+      setSavedKey(saveKey);
+      setHasStored(true);
+      failedSaveKeyRef.current = null;
+      if (showNotice) setBanner({ text: `Saved "${title}" offline` });
+      return true;
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : String(err), error: true });
+      failedSaveKeyRef.current = saveKey;
+      const detail = err instanceof Error ? err.message : String(err);
+      setBanner({ text: `Could not save the project. Your edits are still open. ${detail}`, error: true });
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
+  }, [initial.name, lab, onSaveProject, projectId, projectName, saveKey]);
+
+  useEffect(() => {
+    if (!dirty || saving || failedSaveKeyRef.current === saveKey) return;
+    const timer = window.setTimeout(() => void saveProject(false), 1200);
+    const saveInBackground = () => {
+      if (document.visibilityState === 'hidden') void saveProject(false);
+    };
+    document.addEventListener('visibilitychange', saveInBackground);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', saveInBackground);
+    };
+  }, [dirty, saving, saveKey, saveProject]);
+
+  const goHome = async () => {
+    if (savingRef.current) return;
+    if (dirty && !(await saveProject(false))) {
+      if (!window.confirm('The project could not be saved. Leave the workspace and discard unsaved edits?')) return;
+    }
+    if (activeSaveKeyRef.current === saveKey) onBackHome();
   };
 
   const handleCheckLab = async () => {
@@ -798,8 +975,13 @@ function WorkspaceInner({
     setLabReport(report);
     if (report.allPassed) {
       triggerHaptic([25, 40, 25, 40, 40]);
-      await onLabPassed(lab.id, report.passedCount, report.totalCount);
-      setBanner({ text: `${lab.id} passed (${report.passedCount}/${report.totalCount})` });
+      try {
+        await onLabPassed(lab.id, report.passedCount, report.totalCount);
+        setBanner({ text: `${lab.id} passed (${report.passedCount}/${report.totalCount})` });
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        setBanner({ text: `The lab passed, but its progress could not be saved. Check again to retry. ${detail}`, error: true });
+      }
     } else {
       setBanner({
         text: `${lab.id}: ${report.passedCount}/${report.totalCount} checks passing`,
@@ -811,6 +993,8 @@ function WorkspaceInner({
   const handleResetLab = () => {
     if (!lab) return;
     clearWirePlayback();
+    hopTraceRef.current = null;
+    setSelectedTrace(null);
     const rebuilt = lab.customSave
       ? { lab, ...restoreNetwork(lab.customSave) }
       : buildLabNetwork(lab.id);
@@ -828,7 +1012,10 @@ function WorkspaceInner({
     dropDeviceRef.current = null;
     attachNetworkHooks(rebuilt.network);
     const first = [...rebuilt.network.devices.values()][0];
+    selectedDeviceRef.current = first?.id ?? null;
     setSelectedId(first?.id ?? null);
+    setSelectedEdgeId(null);
+    closePortPicker();
     resetHistory(rebuilt.network, rebuilt.positions);
     syncAll(null, null, null, null, null);
     setBanner({ text: `${lab.id} reset to initial state` });
@@ -846,7 +1033,7 @@ function WorkspaceInner({
     setSendFrom(null);
     sendFromRef.current = null;
     setBanner({
-      text: next ? 'Connect mode: tap source device, then destination' : 'Connect cancelled',
+      text: next ? 'Choose two devices, then select their ports to connect or disconnect them.' : 'Connection selection cancelled.',
     });
     syncAll(null, null, hopTraceRef.current, null, dropDeviceRef.current);
   };
@@ -860,7 +1047,7 @@ function WorkspaceInner({
     setConnectFrom(null);
     setPortPicker(null);
     setBanner({
-      text: next ? 'Send mode: tap source device, then destination' : 'Send cancelled',
+      text: next ? 'Test reachability with an ICMP probe. Choose the sending device, then the destination.' : 'Probe cancelled',
     });
     syncAll(null, null, hopTraceRef.current, null, dropDeviceRef.current);
   };
@@ -870,12 +1057,12 @@ function WorkspaceInner({
       {/* Portrait: two compact bars */}
       <div className="ws-bars-portrait">
         <header className="ws-header">
-          <button onClick={onBackHome}>← Home</button>
+          <button onClick={goHome} disabled={saving}>← Home</button>
           <span className="ws-title" title={projectName}>
             {projectName}
           </span>
-          <button className="primary" onClick={handleSave}>
-            Save
+          <button className="primary" onClick={() => void saveProject(true)} disabled={saving || !canSave}>
+            {saving ? 'Saving…' : canSave ? 'Save' : 'Saved'}
           </button>
           <button onClick={() => setMoreOpen(true)}>More</button>
         </header>
@@ -893,7 +1080,7 @@ function WorkspaceInner({
             {connectMode ? 'Cancel link' : 'Connect'}
           </button>
           <button className={sendMode ? 'active' : ''} onClick={toggleSend}>
-            {sendMode ? 'Cancel send' : '✉ Send'}
+            {sendMode ? 'Cancel ping' : 'Ping'}
           </button>
           <button
             onClick={() => applyHistoryStep(-1)}
@@ -914,19 +1101,13 @@ function WorkspaceInner({
           <button onClick={() => setDevicesModalOpen(true)}>
             Devices ({netRef.current.devices.size})
           </button>
-          <button onClick={() => fitView({ padding: 0.2 })}>Fit</button>
+          <button onClick={() => fitView({ padding: 0.2 })} disabled={!nodes.length} aria-label="Fit topology to screen">Fit</button>
           {selectedEdgeId && (
             <button
               className="danger"
-              onClick={() => {
-                netRef.current.disconnect(selectedEdgeId);
-                setSelectedEdgeId(null);
-                syncAll(null, null);
-                recordHistorySnapshot();
-                setBanner({ text: 'Link disconnected' });
-              }}
+              onClick={() => disconnectLink(selectedEdgeId)}
             >
-              Unlink
+              Disconnect
             </button>
           )}
         </div>
@@ -934,7 +1115,7 @@ function WorkspaceInner({
 
       {/* Landscape: single merged 44px bar for maximum canvas height */}
       <div className="ws-bar-landscape">
-        <button onClick={onBackHome} aria-label="Back to Home">
+        <button onClick={goHome} disabled={saving} aria-label="Back to Home">
           ←
         </button>
         <span className="ws-title" title={projectName}>
@@ -953,7 +1134,7 @@ function WorkspaceInner({
           {connectMode ? 'Cancel' : 'Connect'}
         </button>
         <button className={sendMode ? 'active' : ''} onClick={toggleSend}>
-          {sendMode ? 'Cancel ✉' : '✉ Send'}
+          {sendMode ? 'Cancel ping' : 'Ping'}
         </button>
         <button
           onClick={() => applyHistoryStep(-1)}
@@ -971,22 +1152,17 @@ function WorkspaceInner({
         >
           ↷
         </button>
-        <button onClick={() => fitView({ padding: 0.2 })}>Fit</button>
+        <button onClick={() => fitView({ padding: 0.2 })} disabled={!nodes.length} aria-label="Fit topology to screen">Fit</button>
         {selectedEdgeId && (
           <button
             className="danger"
-            onClick={() => {
-              netRef.current.disconnect(selectedEdgeId);
-              setSelectedEdgeId(null);
-              syncAll(null, null);
-              recordHistorySnapshot();
-            }}
+            onClick={() => disconnectLink(selectedEdgeId)}
           >
-            Unlink
+            Disconnect
           </button>
         )}
-        <button className="primary" onClick={handleSave}>
-          Save
+        <button className="primary" onClick={() => void saveProject(true)} disabled={saving || !canSave}>
+          {saving ? 'Saving…' : canSave ? 'Save' : 'Saved'}
         </button>
         <button onClick={() => setMoreOpen(true)}>More</button>
         <button
@@ -1051,21 +1227,24 @@ function WorkspaceInner({
       )}
 
       <div className="ws-main">
-        <div className="canvas-pane">
+        <div className="canvas-pane" ref={canvasRef}>
+          {!nodes.length && <p className="canvas-empty">Add two devices, then choose Connect to link their ports.</p>}
           {wireToast && <div className="packet-toast">{wireToast}</div>}
+          {selectedEdgeId && netRef.current.links.has(selectedEdgeId) && (
+            <div className="selected-link-status" role="status">
+              {linkStatus(netRef.current.links.get(selectedEdgeId)!)}
+            </div>
+          )}
           <div className="canvas-controls" role="toolbar" aria-label="Simulation controls">
             <button
               className={paused ? 'primary' : ''}
-              onClick={() => setPaused((p) => !p)}
-              aria-label="Play or pause simulation"
+              onClick={togglePause}
             >
-              {paused ? '▶ Play' : '⏸ Pause'}
+              {paused ? '▶ Resume' : '⏸ Pause'}
             </button>
             <button
-              onClick={() => {
-                netRef.current.scheduler.stepNext();
-                syncAll();
-              }}
+              onClick={stepNext}
+              disabled={!canStep}
             >
               Step
             </button>
@@ -1101,20 +1280,31 @@ function WorkspaceInner({
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
-            onNodeDragStop={() => recordHistorySnapshot()}
+            onNodeDragStop={(_, node) => {
+              posRef.current[node.id] = node.position;
+              recordHistorySnapshot();
+            }}
             onNodeClick={handleNodeClick}
             onEdgeClick={(_, edge) => {
+              selectedEdgeRef.current = edge.id;
               setSelectedEdgeId(edge.id);
               syncAll(connectFrom, edge.id);
             }}
             onPaneClick={() => {
+              selectedEdgeRef.current = null;
               setSelectedEdgeId(null);
-              setDeviceMenuOpen(false);
-              if (!connectMode) syncAll(null, null);
+              if (!connectMode && !sendMode) {
+                selectedDeviceRef.current = null;
+                setSelectedId(null);
+              }
+              syncAll();
             }}
             zoomOnPinch
             panOnDrag
             nodesConnectable={false}
+            nodesDraggable={!connectMode && !sendMode}
+            nodeDragThreshold={6}
+            deleteKeyCode={null}
             minZoom={0.25}
             maxZoom={2.5}
             fitView
@@ -1186,16 +1376,20 @@ function WorkspaceInner({
                   netRef.current.removeDevice(id);
                   delete posRef.current[id];
                   sessionsRef.current.delete(id);
+                  selectedDeviceRef.current = null;
+                  selectedEdgeRef.current = null;
                   setSelectedId(null);
+                  setSelectedEdgeId(null);
+                  if (connectFrom === id) closePortPicker();
+                  if (sendFrom === id) {
+                    setSendMode(false);
+                    sendFromRef.current = null;
+                    setSendFrom(null);
+                  }
                   syncAll();
                   recordHistorySnapshot();
                 }}
-                onDisconnectLink={(linkId) => {
-                  netRef.current.disconnect(linkId);
-                  setSelectedEdgeId(null);
-                  syncAll(null, null);
-                  recordHistorySnapshot();
-                }}
+                onDisconnectLink={disconnectLink}
                 onStateChanged={() => {
                   syncAll();
                   recordHistorySnapshot();
@@ -1245,11 +1439,9 @@ function WorkspaceInner({
                   setSelectedTrace(ev);
                   syncAll(connectFrom, selectedEdgeId, ev);
                 }}
-                onTogglePause={() => setPaused((p) => !p)}
-                onStepNext={() => {
-                  netRef.current.scheduler.stepNext();
-                  syncAll();
-                }}
+                onTogglePause={togglePause}
+                onStepNext={stepNext}
+                canStep={canStep}
                 onChangeSpeed={(s) => setSpeed(s)}
                 onResetDynamic={() => {
                   clearWirePlayback();
@@ -1274,28 +1466,29 @@ function WorkspaceInner({
 
       {/* Explicit Port Picker Modal for Tap-to-Connect */}
       {portPicker && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Connect ports">
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Manage connection">
           <div className="modal-box">
-            <strong>Connect ports</strong>
+            <strong>Manage connection</strong>
             {(() => {
               const devA = netRef.current.devices.get(portPicker.aId);
               const devB = netRef.current.devices.get(portPicker.bId);
               if (!devA || !devB) return null;
-              const check = validatePortPair(devA, devB, portPicker.aPort, portPicker.bPort);
-              const inlineErr = portPicker.error ?? (check.ok ? null : check.error ?? null);
+              const check = resolvePortPairAction(devA, devB, portPicker.aPort, portPicker.bPort);
+              const message = portPicker.error ?? (check.action === 'blocked'
+                ? check.message
+                : check.action === 'disconnect'
+                  ? linkStatus(check.link)
+                  : 'These ports are available.');
               return (
                 <>
-                  {inlineErr && (
-                    <div className="status-banner error" role="alert">
-                      {inlineErr}
-                    </div>
-                  )}
                   <label>
                     <div className="muted" style={{ marginBottom: 4 }}>
                       {devA.name} port
                     </div>
                     <select
-                      style={{ width: '100%' }}
+                      className="port-picker-select"
+                      autoFocus
+                      aria-describedby="port-picker-status"
                       value={portPicker.aPort}
                       onChange={(e) =>
                         setPortPicker((p) => (p ? { ...p, aPort: e.target.value, error: null } : null))
@@ -1304,8 +1497,8 @@ function WorkspaceInner({
                       {devA.interfaces
                         .filter((i) => !i.parent)
                         .map((i) => (
-                          <option key={i.name} value={i.name} disabled={Boolean(i.link)}>
-                            {i.name} [{i.medium === 'wifi' ? 'Wi-Fi' : 'Eth'}] {i.link ? '(in use)' : '(free)'}
+                          <option key={i.name} value={i.name}>
+                            {describePort(i)}
                           </option>
                         ))}
                     </select>
@@ -1315,7 +1508,8 @@ function WorkspaceInner({
                       {devB.name} port
                     </div>
                     <select
-                      style={{ width: '100%' }}
+                      className="port-picker-select"
+                      aria-describedby="port-picker-status"
                       value={portPicker.bPort}
                       onChange={(e) =>
                         setPortPicker((p) => (p ? { ...p, bPort: e.target.value, error: null } : null))
@@ -1324,30 +1518,33 @@ function WorkspaceInner({
                       {devB.interfaces
                         .filter((i) => !i.parent)
                         .map((i) => (
-                          <option key={i.name} value={i.name} disabled={Boolean(i.link)}>
-                            {i.name} [{i.medium === 'wifi' ? 'Wi-Fi' : 'Eth'}] {i.link ? '(in use)' : '(free)'}
+                          <option key={i.name} value={i.name}>
+                            {describePort(i)}
                           </option>
                         ))}
                     </select>
                   </label>
+                  <div id="port-picker-status" className="port-picker-status" role="status">
+                    {message}
+                  </div>
+                  {check.occupied.map((link) => (
+                    <div key={link.id} className="port-picker-link">
+                      <div>
+                        <strong>{link.a.device.name}:{link.a.name} ↔ {link.b.device.name}:{link.b.name}</strong>
+                        <div className="muted">{linkStatus(link)}</div>
+                      </div>
+                      <button onClick={() => disconnectLink(link.id)}>Disconnect link</button>
+                    </div>
+                  ))}
                   <div className="row">
                     <button
-                      className="primary"
-                      disabled={!check.ok}
-                      onClick={confirmPortConnect}
+                      className={check.action === 'disconnect' ? 'danger' : 'primary'}
+                      disabled={check.action === 'blocked'}
+                      onClick={confirmPortAction}
                     >
-                      Link ports
+                      {check.action === 'disconnect' ? 'Disconnect' : 'Connect'}
                     </button>
-                    <button
-                      onClick={() => {
-                        setPortPicker(null);
-                        setConnectFrom(null);
-                        setConnectMode(false);
-                        syncAll(null, null);
-                      }}
-                    >
-                      Cancel
-                    </button>
+                    <button onClick={closePortPicker}>Done</button>
                   </div>
                 </>
               );
@@ -1388,6 +1585,7 @@ function WorkspaceInner({
             <button
               onClick={() => {
                 setMoreOpen(false);
+                setImportError(null);
                 setJsonModal({
                   open: true,
                   text: exportProjectJson(serializeNetwork(netRef.current, posRef.current)),
@@ -1407,21 +1605,19 @@ function WorkspaceInner({
           <div className="modal-box">
             <strong>Devices on canvas ({netRef.current.devices.size})</strong>
             {[...netRef.current.devices.values()].map((d) => {
-              const allUp =
-                d instanceof ApDevice
-                  ? d.wifiEnabled && d.interfaces.every((i) => i.up)
-                  : d.interfaces.every((i) => i.up);
+              const activeLinks = d.interfaces.filter((iface) => !iface.parent && iface.operationalUp).length;
+              const freePorts = d.interfaces.filter((iface) => !iface.parent && !iface.link).length;
               const primaryLabel = formatDevicePrimaryLabel(d);
               const connectLabel =
-                connectMode && connectFrom && connectFrom !== d.id ? 'Link here' : 'Connect';
+                connectMode && connectFrom && connectFrom !== d.id ? 'Choose ports' : 'Choose for connection';
               return (
                 <div key={d.id} className="saved-row">
                   <div className="saved-info">
                     <div className="row" style={{ gap: 6 }}>
                       <strong>{d.name}</strong>
                       <span className="muted">({d.kind})</span>
-                      <span className={`pill ${allUp ? 'ok' : 'fail'}`}>
-                        {allUp ? 'UP' : 'DOWN'}
+                      <span className={`pill ${activeLinks ? 'ok' : ''}`}>
+                        {activeLinks} active · {freePorts} available
                       </span>
                     </div>
                     {primaryLabel && <div className="muted mono">{primaryLabel}</div>}
@@ -1471,18 +1667,22 @@ function WorkspaceInner({
                     </button>
                     <button
                       onClick={() => {
+                        selectedDeviceRef.current = d.id;
                         setSelectedId(d.id);
                         setTab('config');
                         setDevicesModalOpen(false);
+                        syncAll();
                       }}
                     >
                       Configure
                     </button>
                     <button
                       onClick={() => {
+                        selectedDeviceRef.current = d.id;
                         setSelectedId(d.id);
                         setTab('cli');
                         setDevicesModalOpen(false);
+                        syncAll();
                       }}
                     >
                       Terminal
@@ -1527,9 +1727,14 @@ function WorkspaceInner({
             />
             <textarea
               value={jsonModal.text}
-              onChange={(e) => setJsonModal({ open: true, text: e.target.value })}
+              onChange={(e) => {
+                setImportError(null);
+                setJsonModal({ open: true, text: e.target.value });
+              }}
               spellCheck={false}
+              aria-label="Workspace project or lab JSON"
             />
+            {importError && <div className="status-banner error" role="alert">{importError}</div>}
             <div className="row">
               <button onClick={() => wsFileInputRef.current?.click()}>Load .json file</button>
               <button
@@ -1575,9 +1780,16 @@ function WorkspaceInner({
                 onClick={() => {
                   try {
                     const parsedObj = JSON.parse(jsonModal.text) as { schema?: unknown };
-                    if (parsedObj?.schema === 'konek-lab') {
-                      clearWirePlayback();
-                      const imported = parseCustomLabJson(jsonModal.text);
+                    const importingLab = parsedObj?.schema === 'konek-lab';
+                    const imported = importingLab ? parseCustomLabJson(jsonModal.text) : importProjectJson(jsonModal.text);
+                    if ((netRef.current.devices.size > 0 || lab) &&
+                        !window.confirm('Replace the current project with this import?')) return;
+                    clearWirePlayback();
+                    hopTraceRef.current = null;
+                    setSelectedTrace(null);
+                    setSelectedEdgeId(null);
+                    closePortPicker();
+                    if ('lab' in imported) {
                       netRef.current = imported.network;
                       posRef.current = imported.positions;
                       sessionsRef.current.clear();
@@ -1593,6 +1805,7 @@ function WorkspaceInner({
                       setTab('lab');
                       attachNetworkHooks(imported.network);
                       const first = [...imported.network.devices.values()][0];
+                      selectedDeviceRef.current = first?.id ?? null;
                       setSelectedId(first?.id ?? null);
                       resetHistory(imported.network, imported.positions);
                       syncAll(null, null, null, null, null);
@@ -1601,8 +1814,6 @@ function WorkspaceInner({
                       setTimeout(() => fitView({ padding: 0.2 }), 40);
                       return;
                     }
-                    clearWirePlayback();
-                    const imported = importProjectJson(jsonModal.text);
                     netRef.current = imported.network;
                     posRef.current = imported.positions;
                     sessionsRef.current.clear();
@@ -1616,6 +1827,7 @@ function WorkspaceInner({
                     sendFromRef.current = null;
                     attachNetworkHooks(imported.network);
                     const first = [...imported.network.devices.values()][0];
+                    selectedDeviceRef.current = first?.id ?? null;
                     setSelectedId(first?.id ?? null);
                     resetHistory(imported.network, imported.positions);
                     syncAll(null, null, null, null, null);
@@ -1623,13 +1835,7 @@ function WorkspaceInner({
                     setBanner({ text: 'Imported valid KONEK JSON project' });
                     setTimeout(() => fitView({ padding: 0.2 }), 40);
                   } catch (err) {
-                    setJsonModal({ open: false, text: '' });
-                    setBanner({
-                      text: `Invalid JSON rejected (live project preserved): ${
-                        err instanceof Error ? err.message : String(err)
-                      }`,
-                      error: true,
-                    });
+                    setImportError(`Could not import this file. ${err instanceof Error ? err.message : String(err)}`);
                   }
                 }}
               >

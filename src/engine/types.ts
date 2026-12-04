@@ -65,7 +65,7 @@ export interface IcmpL4 {
 // Application payloads carried inside TCP/UDP. These ride real simulated
 // packets, so DHCP/DNS/HTTP traffic animates on the wire and can be
 // firewalled like anything else.
-export type DhcpOp = 'discover' | 'offer' | 'request' | 'ack';
+export type DhcpOp = 'discover' | 'offer' | 'request' | 'ack' | 'release';
 
 export interface DhcpApp {
   kind: 'dhcp';
@@ -139,9 +139,7 @@ export type AppData =
   | DnsAnswerApp
   | HttpRequestApp
   | HttpResponseApp
-  | RipApp
-  | OspfHelloApp
-  | OspfLsaApp;
+  | RipApp;
 
 export interface TcpSegment {
   kind: 'tcp';
@@ -171,13 +169,22 @@ export interface Ipv4Packet {
   l4: L4;
 }
 
+export interface OspfIpv4Packet {
+  kind: 'ipv4';
+  src: U32;
+  dst: U32;
+  ttl: number;
+  protocol: 89;
+  ospf: OspfHelloApp | OspfLsaApp;
+}
+
 export type Icmpv6Message =
   | { type: 'echo-request'; id: number; seq: number }
   | { type: 'echo-reply'; id: number; seq: number }
   | { type: 'time-exceeded'; origDst: U128; id: number; seq: number }
   | { type: 'dest-unreachable'; code: 'net' | 'host'; origDst: U128; id: number; seq: number }
-  | { type: 'ndp-ns'; target: U128; senderMac: string }
-  | { type: 'ndp-na'; target: U128; targetMac: string };
+  | { type: 'ndp-ns'; code: 0; target: U128; senderMac: string }
+  | { type: 'ndp-na'; code: 0; target: U128; targetMac: string; solicited: true; router: boolean; override: true };
 
 export interface Ipv6Packet {
   kind: 'ipv6';
@@ -187,7 +194,7 @@ export interface Ipv6Packet {
   icmpv6: Icmpv6Message;
 }
 
-export type FramePayload = ArpPayload | Ipv4Packet | Ipv6Packet | BpduPayload;
+export type FramePayload = ArpPayload | Ipv4Packet | OspfIpv4Packet | Ipv6Packet | BpduPayload;
 
 export interface EthernetFrame {
   srcMac: string;

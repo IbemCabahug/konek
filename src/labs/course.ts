@@ -16,6 +16,8 @@ export interface CourseLesson {
   analogy?: string;
   keyPoints: string[];
   tryItSteps?: string[];
+  observe?: string;
+  checkpoint?: string;
   commands: CourseCommandNote[];
   labId?: string;
 }
@@ -46,18 +48,22 @@ export const COURSE_MODULES: CourseModule[] = [
         durationMin: 3,
         level: 'Beginner',
         mode: 'learning',
-        summary: 'Connect two PCs directly with an Ethernet link, assign same-subnet IPs, and watch an animated envelope deliver.',
+        summary: 'Connect two computers with a cable and check that each can reach the other. This check is called a ping.',
+        observe: 'Two computers at a workbench need to share a connection. Find PC1 and PC2 on the canvas. Each has one Ethernet port named eth0, and there is no cable yet.',
         analogy: 'Think of a cable as the road, an IP address as the street address, and `ping` as mailing a postcard that asks "Are you home?" so the other PC mails back "Yes!"',
         keyPoints: [
-          'Devices need two things before they can talk: a physical or Wi-Fi connection (`UP`) and addresses on the same IPv4 network.',
+          'The cable carries signals. An Internet Protocol (IP) address identifies a device for delivery. A local connection can use either Ethernet (a cable) or Wi-Fi (radio).',
+          'These two computers need addresses in the same IPv4 subnet, a group of IP addresses that can communicate locally. To reach a different subnet, they need a route.',
           'An IPv4 address with `/24` (`255.255.255.0`) means the first three numbers (like `192.168.1.x`) identify the street, and the last number identifies the house.',
-          'Before sending an ICMP echo packet, a host checks ARP ("who owns that IP address?") and gets the destination MAC address.',
+          'A ping sends an Internet Control Message Protocol (ICMP) echo request and waits for a reply. On this cable, Address Resolution Protocol (ARP) finds the destination’s Media Access Control (MAC) address.',
+          'Latency is travel time for data. Ping can measure the time for a request and reply. Packet loss means some probes did not return. Bandwidth is the link’s capacity, while throughput is the amount of useful data it actually carries over time.',
         ],
         tryItSteps: [
           'Tap `Connect`, then tap `PC1` and `PC2` to link `eth0 ↔ eth0`.',
           'Tap `PC1` → `Configure` tab and apply `192.168.1.1/24`; repeat on `PC2` with `192.168.1.2/24`.',
           'Tap `✉ Send` on the top bar, then tap `PC1` and `PC2` to watch the animated letter travel across the wire!',
         ],
+        checkpoint: 'After the ping succeeds, explain what the cable, IPv4 addresses, and ping reply each tell you.',
         commands: [
           { cmd: 'Connect -> PC1 -> PC2', note: 'Attach Ethernet cable between eth0 ports' },
           { cmd: 'Configure -> eth0 IP = 192.168.1.1/24', note: 'Assign IPv4 address & /24 mask on PC1' },
@@ -74,17 +80,20 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'learning',
         summary: 'See how Switches (Layer 2 MACs) and Routers (Layer 3 IP gateways) work together end-to-end.',
+        observe: 'The office server is on another local network. Find H1 and H2 and follow their links to R1. Try a ping from H1 before adding its gateway.',
         analogy: 'A Switch works like a mailroom inside one building (reading apartment numbers/MACs), while a Router is the post office connecting two different cities (reading ZIP codes/IPs).',
         keyPoints: [
-          'OSI Layer 1 carries signals on cables/Wi-Fi; Layer 2 (`MAC`) moves frames inside one LAN; Layer 3 (`IP`) routes packets across LANs.',
+          'The Open Systems Interconnection (OSI) model groups network jobs into layers. Layer 1 carries signals. Layer 2 moves Ethernet frames inside a local area network (LAN). Layer 3 routes IP packets between networks.',
+          'An Ethernet frame can carry an IP packet. That packet can carry a TCP segment, a UDP datagram, or a message such as an ICMP echo request. In the simulator, the envelope follows a connectivity test.',
           'Whenever `H1` (`192.168.10.10`) sends to `H2` (`192.168.20.20`) in a different subnet, `H1` sends the frame to its Default Gateway (`R1`).',
-          'At each router hop, Ethernet L2 headers are rewritten for the next link while source/destination L3 IP addresses stay end-to-end.',
+          'Each router builds a new Ethernet frame for the next link. The source and destination IP addresses usually stay the same. Network Address Translation (NAT) can change them.',
         ],
         tryItSteps: [
           'Try `✉ Send` from `H1` to `H2` before configuring anything to see why an unrouted off-subnet packet fails immediately.',
           'Select `H1` → `Configure` and set Default Gateway to `192.168.10.1` (R1).',
           'Tap `✉ Send` (`H1` → `H2`) and open the `Packets` tab to match L2 MAC vs L3 IP fields.',
         ],
+        checkpoint: 'Compare two hops in Packets. Which addresses identify the next device on this link, and which identify the endpoints?',
         commands: [
           { cmd: 'Configure H1 -> Gateway 192.168.10.1', note: 'Point H1 to its local router interface R1:g0/0' },
           { cmd: '✉ Send -> H1 -> H2', note: 'Watch the letter hop H1 -> S1 -> R1 -> H2 and back' },
@@ -100,10 +109,11 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'learning',
         summary: 'Split a `/24` network into `/26` blocks (`255.255.255.192`) so two LANs route cleanly.',
+        observe: 'Two departments share one block of addresses, but each needs its own local network. Select R1 and compare the prefixes on its two ports.',
         analogy: 'Subnetting is like dividing one big office floor (256 desks in `/24`) into four smaller rooms of 64 desks each (`/26`) with doors (router interfaces) between rooms.',
         keyPoints: [
           'A `/24` prefix has 24 network bits and 8 host bits. Borrowing 2 bits makes `/26` (`255.255.255.192`), creating block sizes of `64`.',
-          'The four `/26` blocks inside `192.168.50.0/24` are `.0–.63` (first block), `.64–.127` (second block), `.128–.191`, and `.192–.255`.',
+          'The four `/26` blocks inside `192.168.50.0/24` are `.0–.63`, `.64–.127`, `.128–.191`, and `.192–.255`. In each block the first address names the network and the last is for broadcast, leaving 62 device addresses.',
           'Using `/24` instead of `/26` on a host causes subnet overlap and makes the host wrongly think remote peers are local.',
         ],
         tryItSteps: [
@@ -111,6 +121,7 @@ export const COURSE_MODULES: CourseModule[] = [
           'Set `H1` `eth0` = `192.168.50.10/26` (Gateway `192.168.50.1`).',
           'Set `H2` `eth0` = `192.168.50.70/26` (Gateway `192.168.50.65`) and test with `✉ Send`!',
         ],
+        checkpoint: 'With `/26`, are `.10` and `.70` on the same subnet? Predict what H1 would try if you accidentally set `/24`.',
         commands: [
           { cmd: 'H1 eth0: 192.168.50.10 /26', note: 'Block 1 usable range .1–.62, mask 255.255.255.192' },
           { cmd: 'H2 eth0: 192.168.50.70 /26', note: 'Block 2 usable range .65–.126, mask 255.255.255.192' },
@@ -126,17 +137,20 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'learning',
         summary: 'Master Cisco IOS prompt hierarchy (`User`, `Privileged`, `Global Config`, `Interface`) to bring up a router port.',
-        analogy: 'IOS CLI modes work like security clearance doors: `>` lets you peek, `#` gives full read-only diagnostics, `(config)#` lets you edit device settings, and `(config-if)#` edits one specific cable port.',
+        observe: 'A router port was left disabled during setup. Open R1’s Terminal and read the prompt before typing. `show ip interface brief` lets you see which port needs attention.',
+        analogy: 'The command-line interface (CLI) is a place to type commands. Think of the letters and symbols before your cursor as a sign that tells you which room you are in. Different rooms have different commands.',
         keyPoints: [
           'User EXEC (`R1>`) only runs safe checks; type `enable` to enter Privileged EXEC (`R1#`).',
           'Type `configure terminal` (or `conf t`) to reach Global Config (`R1(config)#`), then `interface g0/1` for Port Config (`R1(config-if)#`).',
-          'Cisco router ports start administratively `shutdown` by default — always run `no shutdown` after setting an IP address.',
+          'The router port in this exercise starts administratively down, meaning it is disabled in the configuration. Defaults depend on the device, interface type and saved settings. Check `show ip interface brief` and use `no shutdown` if the port should be enabled.',
+          'KONEK implements a subset of Cisco IOS. Its short port labels, such as `p1` and `g0/1`, identify ports in the simulator. On real equipment, inspect the actual interface names first.',
         ],
         tryItSteps: [
           'Tap `R1` → `Terminal` and run `show ip interface brief` (`?` shows valid commands at every prompt).',
           'Enter `enable` → `configure terminal` → `interface g0/1`.',
           'Run `ip address 10.1.2.1 255.255.255.0`, then `no shutdown`, then `end`, and test `✉ Send` from `PC1` to `SRV1`!',
         ],
+        checkpoint: 'How can you tell from the prompt whether you are about to edit one interface or the whole router?',
         commands: [
           { cmd: 'enable', note: 'Move from R1> (User) to R1# (Privileged EXEC)' },
           { cmd: 'configure terminal', note: 'Enter R1(config)# global configuration mode' },
@@ -164,17 +178,19 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'learning',
         summary: 'Wire two PCs to a switch, assign same-subnet IPv4 addresses, and observe ARP + MAC learning.',
+        observe: 'Two desks need to share a local network. Look for the missing link between H2 and S1. Then look at the address on each computer.',
         analogy: 'Imagine shouting a classmate\'s name across a quiet room ("Who has IP 192.168.10.20?") so they raise their hand (MAC address), while the switch writes down which desk each person sits at.',
         keyPoints: [
           'An Ethernet switch learns source MAC addresses on ingress ports and forwards unicast frames out only the learned port.',
           'Before sending an ICMP echo on the same subnet, a host checks its ARP cache and broadcasts an ARP request if unknown.',
-          'Same-subnet hosts exchange frames directly at Layer 2 without needing a router or default gateway.',
+          'When the hosts share a local network and agree the destination is on-link, they exchange frames through the switch. The switch forwards those frames without using a default gateway.',
         ],
         tryItSteps: [
           'Tap `Connect`, then tap `S1` and `H2` to link `S1:p2 ↔ H2:eth0`.',
           'Open `Configure` on `H1` (`192.168.10.10/24`) and `H2` (`192.168.10.20/24`).',
           'Tap `✉ Send` (`H1 → H2`) to watch the ARP broadcast followed by ICMP frames, then tap `Check Lab`.',
         ],
+        checkpoint: 'In the first exchange, which address did H1 already know, and which address did ARP have to find?',
         commands: [
           { cmd: 'Configure tab → eth0 IP', note: 'Assign 192.168.10.10/24 on H1 and .20/24 on H2' },
           { cmd: 'ipconfig', note: 'Show PC IPv4, mask, MAC, and link state' },
@@ -192,17 +208,19 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'troubleshooting',
         summary: 'Diagnose why two hosts connected to the same switch cannot reach each other across mismatched subnets.',
+        observe: 'Both computers are plugged into S1. Try a ping before changing anything. Compare their addresses to explain why a good cable can still lead to a failed ping.',
         analogy: 'Two neighbors plugged into the same building hallway still will not knock directly if one thinks they live on 10th Street while the other is labeled 20th Street.',
         keyPoints: [
           'A host compares network bits (IP & mask) to decide whether a destination is on-link or needs a gateway.',
           'If a host believes the peer is off-subnet and has no default gateway configured, it reports "Network is unreachable" immediately.',
-          'Fixing either the IPv4 address or subnet mask restores same-LAN Layer 2 reachability.',
+          'Restore the intended address and mask. In this lab, change the address. Widening a subnet mask can make unrelated destinations appear local and cause new failures.',
         ],
         tryItSteps: [
           'Try `✉ Send` (`H1 → H2`) or `ipconfig` on both hosts to see the subnet mismatch (`192.168.10.10/24` vs `192.168.20.20/24`).',
           'Select `H2` → `Configure` tab and change `eth0` IP to `192.168.10.20/24`.',
           'Re-run `✉ Send` (`H1 → H2`) and verify `✓ Delivered`.',
         ],
+        checkpoint: 'Why did both switch links work even while the first ping failed?',
         commands: [
           { cmd: 'ipconfig', note: 'Check host IPv4 address, mask, and gateway' },
           { cmd: 'Configure tab → H2 eth0', note: 'Restore H2 to 192.168.10.20/24' },
@@ -218,17 +236,19 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'learning',
         summary: 'Connect two separate IPv4 LANs through one router and configure host default gateways.',
+        observe: 'Two office networks need access to each other. Trace H1 and H2’s links to the two ports on R1 before entering any addresses.',
         analogy: 'A router sits between two neighborhoods with a front door in each (`g0/0` in LAN 10, `g0/1` in LAN 20) — houses in each neighborhood just need to know which door leads out.',
         keyPoints: [
           'Routers separate broadcast domains: ARP stays local to each LAN while routers forward IP packets across interfaces.',
-          'Each host needs a default gateway pointing to its local router interface address on the same subnet.',
-          'Across a router hop, Layer 2 source/destination MAC headers are rewritten at each link while Layer 3 IPv4 addresses stay end-to-end (TTL decrements by 1).',
+          'A default gateway is the next router a host uses when no more specific route applies. In this lab, use the router interface on each host’s local subnet.',
+          'A router replaces the Ethernet header and reduces IPv4 Time to Live (TTL) by one. The endpoint IP addresses stay the same here. Network Address Translation (NAT) can rewrite them elsewhere.',
         ],
         tryItSteps: [
           'Open `R1` Terminal (or Configure): set `g0/0` = `192.168.10.1/24` (`no shutdown`) and `g0/1` = `192.168.20.1/24` (`no shutdown`).',
           'Set Default Gateway on `H1` (`192.168.10.1`) and `H2` (`192.168.20.1`).',
           'Tap `✉ Send` (`H1 → H2`) to watch packets cross `S1` and `R1` to `H2`.',
         ],
+        checkpoint: 'When H1 pings H2, why is the first frame addressed to R1’s MAC while the IP packet names H2?',
         commands: [
           { cmd: 'enable -> configure terminal', note: 'Enter privileged & global config mode on R1' },
           { cmd: 'interface g0/0', note: 'Select router LAN interface' },
@@ -246,9 +266,10 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'learning',
         summary: 'Configure symmetric static routes between two routers so both requests and replies cross transit links.',
+        observe: 'Two sites are joined by a link between R1 and R2. Inspect both routing tables and look for the remote site before adding directions.',
         analogy: 'Giving a driver directions to another town is only half the trip — the destination town also needs highway signs pointing back home for the return drive.',
         keyPoints: [
-          'Routers only know directly connected subnets automatically; remote subnets require static or dynamic routes.',
+          'Routers derive connected routes from usable interfaces. For a remote subnet they need a matching static, dynamic or default route.',
           'Connectivity is two-way: a request reaching H2 still times out if R2 lacks a return route back to H1.',
           'Routers select the winning route by longest-prefix match (most specific subnet mask wins).',
         ],
@@ -257,6 +278,7 @@ export const COURSE_MODULES: CourseModule[] = [
           'On `R2` add the symmetric return route `192.168.10.0/24` via `10.0.0.1`.',
           'Inspect `show ip route` on both routers and verify `✉ Send` (`H1 → H2`).',
         ],
+        checkpoint: 'If R2 loses its route back to H1, what happens to the request and reply?',
         commands: [
           { cmd: 'show ip route', note: 'Inspect connected (C) and static (S) routes' },
           { cmd: 'ip route 192.168.20.0 255.255.255.0 10.0.0.2', note: 'Add static route on R1' },
@@ -272,17 +294,19 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'troubleshooting',
         summary: 'Trace a silent cross-LAN failure using interface status and causal packet drops.',
+        observe: 'A formerly working connection is down. Check where the failed ping stops, then compare R1’s two port states before touching the IP settings.',
         analogy: 'A closed tollbooth gate (`shutdown`) blocks cars completely AND removes that highway exit from the router\'s GPS map until reopened (`no shutdown`).',
         keyPoints: [
           'Physical link attachment alone is not enough: an interface with admin state DOWN drops frames and withdraws its connected route.',
           'Inspect both administrative state (up/down) and operational state (link + peer present) with CLI or Inspector.',
-          'Bringing an interface up (`no shutdown`) restores both Layer 2 link forwarding and its connected subnet route.',
+          '`no shutdown` enables the interface in the configuration. In this lab the attached link and peer already work, so the connected route returns as well.',
         ],
         tryItSteps: [
           'Tap `✉ Send` (`H1 → H2`) to see the packet drop at `R1` (`no usable route to 192.168.20.20`).',
           'Open `R1` Terminal and run `show ip interface brief` — spot `g0/1` marked `down`.',
           'Run `enable` → `conf t` → `interface g0/1` → `no shutdown`, then re-test `✉ Send`.',
         ],
+        checkpoint: 'What evidence showed a disabled port, and what changed after you enabled it?',
         commands: [
           { cmd: 'show ip interface brief', note: 'Compare IP, Admin state, and Protocol/Link state' },
           { cmd: 'show ip route', note: 'Confirm connected routes disappear when down' },
@@ -310,7 +334,7 @@ export const COURSE_MODULES: CourseModule[] = [
         summary: 'Assign switch access ports to separate VLANs so hosts on the same subnet are isolated at Layer 2.',
         analogy: 'VLANs are color-coded ID badges inside one switch chassis: even if two people stand in the same room, only ports with matching VLAN colors can hear each other.',
         keyPoints: [
-          'A switch maintains one MAC forwarding table per VLAN (`vlan|mac`), keeping broadcasts and unknown unicast within the port VLAN.',
+          'A virtual local area network (VLAN) creates a separate local network on shared switches. The switch learns MAC addresses per VLAN and keeps broadcast and unknown unicast frames inside that VLAN.',
           'Hosts on different access VLANs cannot resolve each other via ARP even when they share the same IPv4 subnet.',
           'Move ports cleanly using `switchport access vlan <id>` or the Switch port controls in Configure.',
         ],
@@ -337,7 +361,7 @@ export const COURSE_MODULES: CourseModule[] = [
         summary: 'Carry multiple tagged VLANs across an 802.1Q trunk to a router configured with dot1Q subinterfaces.',
         analogy: 'An 802.1Q trunk works like a shared highway lane carrying packages with colored VLAN stickers so one single router port can serve multiple departments.',
         keyPoints: [
-          'An 802.1Q trunk tags frames with their VLAN ID (leaving only the native VLAN untagged) and enforces its allowed VLAN list.',
+          'An 802.1Q trunk carries several VLANs on one link. By default, the native VLAN goes untagged and incoming untagged frames are assigned to it. Some equipment can tag the native VLAN too. Match both ends and check the allowed VLAN list.',
           'Router-on-a-Stick uses virtual subinterfaces (e.g. `g0/0.10`, `g0/0.20`) with `encapsulation dot1q <id>` on one physical link.',
           'Both switch trunk allowed VLANs and router subinterface tags must match for inter-VLAN traffic to route.',
         ],
@@ -366,8 +390,8 @@ export const COURSE_MODULES: CourseModule[] = [
         analogy: 'When three switches form a triangle ring, STP elects one boss (Root Bridge) and locks one redundant bridge door (`BLK`) so traffic never loops in circles forever.',
         keyPoints: [
           'Without loop protection, redundant Ethernet switch links flood broadcasts endlessly.',
-          'STP exchanges BPDUs (`01:80:c2:00:00:00`) to elect one Root Bridge (lowest priority, tie-broken by lowest MAC).',
-          'Each switch picks its lowest-cost path toward the Root Bridge (`Root Port`) and places redundant ports into `BLK` (`Alternate`). If an active link fails, alternate ports recover forwarding.',
+          'Spanning Tree Protocol (STP) switches exchange Bridge Protocol Data Units (BPDUs) to elect the root bridge. The lowest bridge ID wins, with the MAC address breaking ties between equal priorities in this lab.',
+          'Each non-root switch chooses a root port toward the root bridge using path cost and tie-break rules. The root bridge has no root port. After a path failure, an alternate port can start forwarding when the switches converge.',
         ],
         tryItSteps: [
           'Run `show spanning-tree` on `S1`, `S2`, and `S3` to see `S3` currently winning with priority `16384`.',
@@ -376,9 +400,9 @@ export const COURSE_MODULES: CourseModule[] = [
         ],
         commands: [
           { cmd: 'show spanning-tree', note: 'Inspect Root ID, Bridge ID, and port FWD/BLK roles' },
-          { cmd: 'S1(config)# spanning-tree mode stp', note: 'Enable STP on a switch' },
-          { cmd: 'S1(config)# spanning-tree priority 4096', note: 'Lower priority to win Root Bridge election' },
-          { cmd: 'S1(config)# no spanning-tree', note: 'Disable STP (blocked while an L2 loop exists)' },
+          { cmd: 'S1(config)# spanning-tree mode stp', note: 'KONEK shortcut for its single-tree STP model' },
+          { cmd: 'S1(config)# spanning-tree priority 4096', note: 'KONEK shortcut to lower the bridge priority' },
+          { cmd: 'S1(config)# no spanning-tree', note: 'KONEK shortcut. An existing Layer 2 loop prevents disabling STP.' },
         ],
         labId: 'L09',
       },
@@ -392,9 +416,9 @@ export const COURSE_MODULES: CourseModule[] = [
         summary: 'Enable `ip routing` and configure Switch Virtual Interfaces (SVIs) to route between VLANs directly inside a multilayer switch.',
         analogy: 'Instead of sending traffic upstairs to an external router over a single trunk cable (Router-on-a-Stick), a Layer 3 switch puts virtual routing doors (`Vlan10`, `Vlan20`) right inside the building.',
         keyPoints: [
-          'By default, a Layer 3 switch forwards Layer 2 frames only until `ip routing` is enabled globally.',
-          'Each Switch Virtual Interface (`interface vlan <id>`) holds the default gateway IPv4 for that VLAN subnet and comes up when at least one port in that VLAN is operational.',
-          'Directly routed SVI-to-SVI forwarding avoids the single-link bottleneck of Router-on-a-Stick.',
+          'IPv4 routing starts disabled on the KONEK Layer 3 switch. On real switches, check the platform and its running configuration before assuming a default.',
+          'A Switch Virtual Interface (SVI) gives a VLAN a routed interface. In this lab its address is the hosts’ default gateway. Enable the SVI and make sure the VLAN has an active forwarding member port.',
+          'A Layer 3 switch can route between VLANs internally. Router-on-a-Stick sends traffic to an external router over a shared trunk.',
         ],
         tryItSteps: [
           'Open `L3SW1` Configure → Layer 3 Routing & SVIs (or Terminal) and turn `ip routing` ON.',
@@ -430,7 +454,7 @@ export const COURSE_MODULES: CourseModule[] = [
         analogy: 'Traceroute sends messengers with short timers (TTL 1, 2, 3...) — wherever the timer runs out, that router mails back a postcard saying "Stopped at my desk!"',
         keyPoints: [
           'Traceroute sends probes starting at TTL=1 so each router decrements TTL to 0 and returns an ICMP Time Exceeded message.',
-          'Every hop reply also needs a valid return path back to the source IP; a missing return route causes `* Request timed out`.',
+          'A timeout (`*`) means no expected reply arrived. Filtering, rate limiting, packet loss or a missing return route can all cause this. Later hops may still reply.',
           'Use `tracert <IP>` on PCs (`traceroute <IP>` on routers) to isolate which hop stopped replying.',
         ],
         tryItSteps: [
@@ -452,17 +476,17 @@ export const COURSE_MODULES: CourseModule[] = [
         durationMin: 4,
         level: 'Intermediate',
         mode: 'learning',
-        summary: 'Configure a DHCP server pool and trace Discover/Offer/Request/Ack leases.',
+        summary: 'Have a server give computers their network settings automatically using Dynamic Host Configuration Protocol (DHCP).',
         analogy: 'Instead of hand-writing name tags for 100 guests, a DHCP server acts like a hotel front desk handing out available room numbers automatically on arrival.',
         keyPoints: [
           'A host without an IP broadcasts DHCPDISCOVER on UDP 68 -> 67 inside its local Layer 2 broadcast domain.',
-          'The DHCP server picks an unused pool IP (DHCPOFFER), confirms ownership (DHCPREQUEST), and binds the lease (DHCPACK).',
+          'The server offers an available address (DHCPOFFER), the client requests the chosen offer (DHCPREQUEST), and the server confirms the lease (DHCPACK).',
           'DHCP leases can supply IPv4 address, mask, default gateway, and DNS server together.',
         ],
         tryItSteps: [
-          'Select `SRV1` → `Configure` tab and enable DHCP Server with range `192.168.10.100` to `192.168.10.120`.',
-          'Open `H1` Terminal and run `ipconfig /renew` to watch Discover/Offer/Request/Ack.',
-          'Run `ipconfig` on `H1` to confirm it received a valid `.100–.120` lease.',
+          'Select `SRV1` → `Configure` and enable the DHCP server with range `192.168.10.50` to `192.168.10.60`.',
+          'On `H1` and `H2`, use the DHCP control in Configure or run `ipconfig /renew` in Terminal to request addresses.',
+          'Run `ipconfig` on each host or open Leases on `SRV1`. Each host should receive a different address from `.50–.60`. Ping H2 from H1.',
         ],
         commands: [
           { cmd: 'Configure SRV1 → DHCP Server', note: 'Set pool range and enable DHCP service' },
@@ -479,21 +503,22 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Intermediate',
         mode: 'learning',
         summary: 'Resolve hostnames via local DNS records and verify end-to-end TCP/HTTP responses.',
-        analogy: 'DNS is your phone\'s contacts list (turning `web.konek.local` into an IP number), while HTTP is the actual phone call made after looking up the number.',
+        analogy: 'The Domain Name System (DNS) is like a contacts list. Look up a name to get an address, then contact the server to request a web page.',
         keyPoints: [
-          'DNS translates readable hostnames into IPv4 addresses via UDP port 53 before TCP connections begin.',
-          'HTTP opens a 3-way TCP handshake (SYN -> SYN/ACK -> ACK) to server port 80 and sends GET requests.',
-          'Valid paths return 200 OK; missing paths return 404 Not Found; disabled TCP ports refuse connections cleanly.',
+          'DNS returns records such as A for IPv4, AAAA for IPv6 and MX for mail servers. It supports both User Datagram Protocol (UDP) and TCP on port 53. KONEK models A lookups over UDP.',
+          'The client first establishes a Transmission Control Protocol (TCP) connection on port 80 with SYN, SYN-ACK and ACK. Then it sends the Hypertext Transfer Protocol (HTTP) request.',
+          'A `200 OK` means the page request worked. A `404 Not Found` means the server replied but could not find the page. Refusal or timeout can occur before any HTTP response.',
+          'The `.test` suffix is reserved for testing. `.local` is reserved for link-local Multicast DNS use.',
         ],
         tryItSteps: [
-          'Ensure `SRV1` has DNS (`web.konek.local -> 192.168.10.50`) and HTTP enabled in Configure.',
+          'Ensure `SRV1` has DNS (`web.konek.test` → `192.168.10.50`) and HTTP enabled in Configure.',
           'Select `H1` → `Configure` and set DNS Server to `192.168.10.50`.',
-          'Run `nslookup web.konek.local` and `curl http://web.konek.local/` in `H1` Terminal.',
+          'Run `nslookup web.konek.test` and `curl http://web.konek.test/` in `H1` Terminal.',
         ],
         commands: [
           { cmd: 'Configure H1 → DNS Server', note: 'Point H1 at SRV1 (192.168.10.50)' },
-          { cmd: 'nslookup web.konek.local', note: 'Test virtual DNS A-record lookup' },
-          { cmd: 'curl http://web.konek.local/', note: 'Fetch root page (200) or unknown path (404)' },
+          { cmd: 'nslookup web.konek.test', note: 'Test virtual DNS A-record lookup' },
+          { cmd: 'curl http://web.konek.test/', note: 'Fetch the root page (200). Try `/missing` to see a 404 response.' },
         ],
         labId: 'L11',
       },
@@ -515,7 +540,7 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Intermediate',
         mode: 'learning',
         summary: 'Associate a host wlan0 interface to a WPA2 Access Point and lease DHCP from the wired LAN.',
-        analogy: 'A Wi-Fi Access Point turns invisible radio waves into the exact same Ethernet switch network — once you type the matching Wi-Fi name (SSID) and password, your laptop shares the wired LAN.',
+        analogy: 'A Wi-Fi access point (AP) is a doorway into a wired local network for nearby wireless devices. Internet access also needs a working connection beyond that network.',
         keyPoints: [
           'Wireless links require matching SSID and WPA2 passphrase (plus enabled AP radio) before Layer 2 frames pass.',
           'An Access Point bridges associated 802.11 clients seamlessly onto its wired Ethernet uplink broadcast domain.',
@@ -544,17 +569,18 @@ export const COURSE_MODULES: CourseModule[] = [
         summary: 'Replace manual static routes by enabling RIPv2 so routers advertise and learn subnets automatically.',
         analogy: 'Instead of hand-carving highway signs on every corner, RIPv2 routers gossip every few seconds ("I can reach LAN 20 in 1 hop!") so neighbors learn paths automatically.',
         keyPoints: [
-          'RIPv2 uses hop count (Administrative Distance 120) and advertises directly connected plus learned remote subnets.',
-          'Connected and static routes take precedence over RIPv2 for the same prefix length.',
+          'Routing Information Protocol version 2 (RIPv2) measures a path by router hops. Cisco’s default administrative distance for RIP is 120. Administrative distance compares route sources, while the hop count compares routes learned by RIP.',
+          'The KONEK shortcut `router rip` enables RIPv2 on configured links. Cisco IOS also uses `version 2` and `network` statements to choose participating networks.',
           'Split horizon omits routes back out the interface they were learned from to prevent distance-vector loops.',
         ],
         tryItSteps: [
-          'Enable RIPv2 on `R1` (`enable` → `conf t` → `router rip`) and repeat on `R2`.',
+          'Enable RIPv2 on `R1` with `enable` → `configure terminal` → `router rip` → `version 2` → `end`, then repeat on `R2`.',
           'Wait a few seconds for simulation ticks, then run `show ip route` to verify `[R]` routes appear.',
           'Run `✉ Send` (`H1 → H2`) and confirm delivery.',
         ],
         commands: [
           { cmd: 'R1(config)# router rip', note: 'Enable RIPv2 on R1' },
+          { cmd: 'R1(config-router)# version 2', note: 'Confirm version 2, the only version KONEK models' },
           { cmd: 'R1# show ip protocols', note: 'Confirm RIPv2 active state and route count' },
           { cmd: 'R1# show ip route', note: 'Verify learned [R] routes with metric [120/2]' },
         ],
@@ -568,16 +594,16 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Intermediate',
         mode: 'learning',
         summary: 'Form OSPF Area 0 adjacencies across a redundant triangle and watch SPF reconverge on link failure.',
-        analogy: 'If RIP is neighbors sharing gossip, OSPF is giving every router the complete street map (LSDB) so each computes the fastest route itself — and detours instantly if one road closes.',
+        analogy: 'Each router builds a map of open roads. When a road closes and the routers learn about it, they can work out a detour.',
         keyPoints: [
-          'OSPF routers exchange Hellos and Link-State Advertisements (LSAs) within Area 0 to build a shared topology map.',
-          'Dijkstra Shortest Path First (SPF) selects the lowest total link-cost path (AD 110, beats RIP AD 120).',
-          'When a transit link fails, updated LSAs flood across surviving links and SPF automatically reroutes traffic.',
+          'Open Shortest Path First (OSPF) routers exchange Hellos and Link-State Advertisements (LSAs) within Area 0 to build a shared topology map.',
+          'Shortest Path First (SPF) chooses the path with the lowest total link cost. OSPFv2 runs directly over IPv4 using protocol number 89.',
+          'KONEK models basic single-area adjacency, link-state updates and failover. On Cisco IOS a router process also needs participating interfaces configured for an area.',
         ],
         tryItSteps: [
-          'Run `enable` → `conf t` → `router ospf 1` on `R1`, `R2`, and `R3`.',
+          'Run `enable` → `configure terminal` → `router ospf 1` → `end` on `R1`. In this lab `R2` and `R3` already run OSPF.',
           'Check `show ip ospf neighbor` (`FULL` state) and `show ip route` (`[O]` routes).',
-          'Test `✉ Send` (`H1 → H2`), then `shutdown` one transit link to verify OSPF failover.',
+          'Test `✉ Send` (`H1 → H2`). Disable R1’s current transit interface to H2 and test the alternate path after routes settle. Re-enable it before Check lab, which runs its own isolated failover test.',
         ],
         commands: [
           { cmd: 'R1(config)# router ospf 1', note: 'Enable Single-Area OSPF on R1' },
@@ -616,7 +642,7 @@ export const COURSE_MODULES: CourseModule[] = [
           'Open `H1` Terminal and run `curl http://192.168.20.50/` to confirm HTTP `200 OK` still passes.',
         ],
         commands: [
-          { cmd: 'FW1(config)# access-list deny icmp any any', note: 'Block forwarded ICMP pings on FW1' },
+          { cmd: 'FW1(config)# access-list deny icmp any any', note: 'KONEK shortcut to block forwarded ICMP' },
           { cmd: 'FW1# show access-lists', note: 'Inspect active forward ACL rules and policy' },
           { cmd: 'H1> curl http://192.168.20.50/', note: 'Confirm HTTP still returns 200 OK' },
         ],
@@ -632,8 +658,8 @@ export const COURSE_MODULES: CourseModule[] = [
         summary: 'Translate private RFC 1918 LAN addresses onto a public router WAN interface using stateful NAT/PAT.',
         analogy: 'Overload NAT acts like one company receptionist handling calls for 50 staff: outbound calls show the company\'s public phone number plus a tracking extension so replies return to the right desk.',
         keyPoints: [
-          'Without NAT, upstream routers drop replies to private addresses (e.g. 192.168.10.0/24) that lack return routes.',
-          'Overload NAT (masquerade) rewrites source IP to the egress interface IP and remaps colliding TCP/UDP source ports.',
+          'In this lab the upstream router lacks a return route to the private subnet. Network Address Translation (NAT) changes the source IP so replies can reach the edge router.',
+          'Port Address Translation (PAT), also called NAT overload, lets multiple connections share one IP by tracking ports or other protocol identifiers. The lab’s `198.51.100.0/24` range represents an outside network and is reserved for documentation.',
           'Connection tracking (conntrack) reverses the translation automatically for returning reply packets.',
         ],
         tryItSteps: [
@@ -642,7 +668,7 @@ export const COURSE_MODULES: CourseModule[] = [
           'Check `show ip nat translations` on `R1` to view active local-to-global port mappings.',
         ],
         commands: [
-          { cmd: 'R1(config)# ip nat inside source overload g0/1 192.168.10.0/24', note: 'Enable PAT on WAN port g0/1' },
+          { cmd: 'R1(config)# ip nat inside source overload g0/1 192.168.10.0/24', note: 'KONEK shortcut to enable PAT on the outside port g0/1' },
           { cmd: 'R1# show ip nat translations', note: 'Inspect active Inside Local/Global mappings' },
         ],
         labId: 'L16',
@@ -655,11 +681,12 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Advanced',
         mode: 'learning',
         summary: 'Configure 128-bit IPv6 addresses, enable router unicast routing, and trace Neighbor Discovery (NS/NA).',
-        analogy: 'Running IPv4 and IPv6 together (dual-stack) is like speaking two languages cleanly — `ipv6 unicast-routing` switches on the router\'s IPv6 translator so 128-bit packets flow.',
+        analogy: 'A dual-stack device handles both IPv4 and IPv6. Think of two delivery services sharing the same roads while following different addressing rules.',
         keyPoints: [
-          'IPv6 replaces IPv4 ARP with ICMPv6 Neighbor Solicitation (ndp-ns) and Neighbor Advertisement (ndp-na).',
-          'Routers require `ipv6 unicast-routing` enabled before forwarding IPv6 packets across prefixes.',
+          'IPv4 uses an ARP broadcast to find a local MAC address. For ordinary IPv6 address resolution, ICMPv6 Neighbor Solicitation goes to the target’s solicited-node multicast group. The neighbor sends back a Neighbor Advertisement.',
+          '`ipv6 unicast-routing` enables IPv6 forwarding on this router. It forwards IPv6 packets between subnets without translating them to or from IPv4.',
           'Hosts and routers can run IPv4 and IPv6 simultaneously on the same Ethernet/Wi-Fi interfaces (dual-stack).',
+          'The addresses starting with `2001:db8:` in this lab use an IPv6 prefix reserved for documentation and examples.',
         ],
         tryItSteps: [
           'On `R1`, run `enable` → `conf t` → `ipv6 unicast-routing`.',
@@ -696,12 +723,12 @@ export const COURSE_MODULES: CourseModule[] = [
         keyPoints: [
           'Port security tracks source MAC addresses seen on an access port up to a configured maximum (1..16).',
           'Restrict mode drops unauthorized MAC frames and increments violation counters while keeping permitted hosts online.',
-          'Shutdown mode err-disables the port until an administrator clears the fault with `no shutdown`.',
+          'Shutdown mode puts the port in the error-disabled state. Remove the cause first. On Cisco IOS, use `shutdown` followed by `no shutdown` to recover manually, or use configured recovery where supported. KONEK also accepts `no shutdown` alone here.',
         ],
         tryItSteps: [
           'Open `S1` Terminal and enter `enable` → `conf t` → `interface p1`.',
           'Run `switchport port-security`, `switchport port-security maximum 1`, and `switchport port-security violation restrict`.',
-          'Verify `show port-security` and test `✉ Send` (`H1 → SRV1`) cleanly.',
+          'Verify `show port-security` and send a ping from H1 to SRV1. Check lab generates a second source MAC on a copy of this network to verify the violation without disabling your live port.',
         ],
         commands: [
           { cmd: 'S1(config-if)# switchport port-security', note: 'Enable port security on interface' },
@@ -724,7 +751,7 @@ export const COURSE_MODULES: CourseModule[] = [
           'Once L3 reachability succeeds, inspect forward ACL chains (`show access-lists`) for service-specific drops.',
         ],
         tryItSteps: [
-          'Inspect `R1` (`show ip route` / `show ip ospf neighbor`) and enable OSPF (`conf t` → `router ospf 1`).',
+          'Inspect `R1` (`show ip route` / `show ip ospf neighbor`) and enable OSPF (`enable` → `conf t` → `router ospf 1` → `end`).',
           'Wait for `H1 → SRV1` ping to succeed, then check why `curl http://192.168.20.50/` fails.',
           'On `FW1` inspect `show access-lists` and run `no access-list 1` to permit TCP port 80.',
         ],
@@ -745,7 +772,7 @@ export const COURSE_MODULES: CourseModule[] = [
         summary: 'Restore both private-to-public IPv4 Overload NAT and native IPv6 forwarding on an ISP edge router.',
         analogy: 'An edge router runs two lanes side-by-side: IPv4 traffic uses a NAT badge (`overload g0/1`) to reach the public ISP, while IPv6 uses public addresses directly once routing is turned on.',
         keyPoints: [
-          'IPv4 private subnets need WAN Overload NAT/PAT when upstream routers lack private return routes.',
+          'In this lab PAT gives IPv4 replies a reachable address because the simulated outside network has no route to the private subnet.',
           'IPv6 requires explicit `ipv6 unicast-routing` enabled on every forwarding router even when link addresses are configured.',
         ],
         tryItSteps: [
@@ -786,13 +813,13 @@ export const COURSE_MODULES: CourseModule[] = [
         tryItSteps: [
           'On `LAPTOP1` Terminal run `wifi connect OFFICE-WiFi office2026` (or Configure → Wireless Client).',
           'On `R1` bring up `g0/1` (`interface g0/1` → `no shutdown`).',
-          'Set `PC1` Default Gateway = `192.168.10.1`, then verify `LAPTOP1` `✉ Send` to `SRV1` and `curl http://intranet.office.local/` on `PC1`.',
+          'Set `PC1` Default Gateway = `192.168.10.1`, then verify `LAPTOP1` can reach `SRV1` and run `curl http://intranet.office.test/` on `PC1` (use `.local` in an older saved lab).',
         ],
         commands: [
           { cmd: 'LAPTOP1> wifi connect OFFICE-WiFi office2026', note: 'Associate wlan0 to AP1 WPA2 network' },
           { cmd: 'R1(config-if)# interface g0/1 -> no shutdown', note: 'Enable LAN-to-Server router port' },
           { cmd: 'PC1> route add default gw 192.168.10.1', note: 'Configure PC1 gateway to R1' },
-          { cmd: 'PC1> curl http://intranet.office.local/', note: 'Verify DNS resolution + HTTP 200 OK' },
+          { cmd: 'PC1> curl http://intranet.office.test/', note: 'Verify DNS name resolution and HTTP 200 OK' },
         ],
         labId: 'L21',
       },
@@ -803,11 +830,11 @@ export const COURSE_MODULES: CourseModule[] = [
         durationMin: 6,
         level: 'Advanced',
         mode: 'troubleshooting',
-        summary: 'Use the Cisco top-to-bottom / bottom-up OSI method to fix VLAN isolation (L2), NAT/PAT (L3), and HTTP ACL blocking (L4).',
+        summary: 'Restore web access by checking VLAN isolation, address translation and firewall rules.',
         analogy: 'Like diagnosing why a branch PC cannot open a website: first check if the office wall jack is plugged into the right floor VLAN, next check the edge NAT translator, and finally check the security firewall.',
         keyPoints: [
-          'Always troubleshoot Layer 2 (`show vlan brief`) before Layer 3 routing/NAT, because wrong access VLANs block even local gateway ARP.',
-          'Upstream `ISP` routers do not have return routes for private RFC 1918 subnets (`192.168.10.0/24`), so edge `FW1` needs Overload NAT on `g0/1`.',
+          'Start with evidence. You can work from the cable up, from the application down, compare with a working connection, or test a point in the middle. Here, a failed gateway ARP makes the local VLAN a useful place to start.',
+          'This simulated ISP has no return route for `192.168.10.0/24`, so enable PAT on `FW1:g0/1`. The lab web server sits in `203.0.113.0/24`, a range reserved for documentation.',
           'Even after ICMP pings succeed, an L4 ACL rule (`tcp dport 80 drop`) can still block web browsing (`curl`).',
         ],
         tryItSteps: [

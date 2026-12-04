@@ -108,20 +108,23 @@ function validateLabCheck(raw: unknown): raw is LabCheck {
         isNonEmptyString(c.start, 32) &&
         isNonEmptyString(c.end, 32) &&
         typeof c.prefix === 'number' &&
-        Number.isInteger(c.prefix)
+        Number.isInteger(c.prefix) &&
+        (c.leaseFrom === undefined || isNonEmptyString(c.leaseFrom, 40))
       );
     case 'dnsResolve':
       return (
         isNonEmptyString(c.source, 40) &&
         isNonEmptyString(c.hostname, 120) &&
-        isNonEmptyString(c.expectedIp, 32)
+        isNonEmptyString(c.expectedIp, 32) &&
+        (c.fallbackHostname === undefined || isNonEmptyString(c.fallbackHostname, 120))
       );
     case 'httpGetCheck':
       return (
         isNonEmptyString(c.source, 40) &&
         isNonEmptyString(c.url, 200) &&
         typeof c.expectedStatus === 'number' &&
-        Number.isInteger(c.expectedStatus)
+        Number.isInteger(c.expectedStatus) &&
+        (c.fallbackHostname === undefined || isNonEmptyString(c.fallbackHostname, 120))
       );
     case 'wifiAssociated':
       return (
@@ -139,6 +142,8 @@ function validateLabCheck(raw: unknown): raw is LabCheck {
       );
     case 'ospfNeighbors':
       return isNonEmptyString(c.device, 40) && typeof c.minCount === 'number' && Number.isInteger(c.minCount);
+    case 'ospfFailover':
+      return isNonEmptyString(c.router, 40) && isNonEmptyString(c.source, 40) && isNonEmptyString(c.destination, 40);
     case 'aclRulePresent':
       return (
         isNonEmptyString(c.device, 40) &&
@@ -153,7 +158,10 @@ function validateLabCheck(raw: unknown): raw is LabCheck {
         isNonEmptyString(c.port, 24) &&
         (c.maxMacs === undefined ||
           (typeof c.maxMacs === 'number' && Number.isInteger(c.maxMacs) && c.maxMacs >= 1 && c.maxMacs <= 16)) &&
-        (c.violation === undefined || c.violation === 'restrict' || c.violation === 'shutdown')
+        (c.violation === undefined || c.violation === 'restrict' || c.violation === 'shutdown') &&
+        (c.requireViolation === undefined || typeof c.requireViolation === 'boolean') &&
+        (c.authorized === undefined || isNonEmptyString(c.authorized, 40)) &&
+        (!c.requireViolation || isNonEmptyString(c.authorized, 40))
       );
     case 'l3RoutingEnabled':
       return isNonEmptyString(c.device, 40);

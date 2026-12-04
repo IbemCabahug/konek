@@ -197,10 +197,12 @@ describe('KONEK M1 Acceptance Scenarios S01–S14', () => {
     expect(h1.arpTable.has(ip('192.168.20.20'))).toBe(false);
 
     const atR1 = seen.find(
-      (x) => x.at === 'R1:g0/0' && x.frame.payload.kind === 'ipv4' && x.frame.payload.l4.kind === 'icmp',
+      (x) => x.at === 'R1:g0/0' && x.frame.payload.kind === 'ipv4' &&
+        'l4' in x.frame.payload && x.frame.payload.l4.kind === 'icmp',
     )!;
     const atH2 = seen.find(
-      (x) => x.at === 'H2:eth0' && x.frame.payload.kind === 'ipv4' && x.frame.payload.l4.kind === 'icmp',
+      (x) => x.at === 'H2:eth0' && x.frame.payload.kind === 'ipv4' &&
+        'l4' in x.frame.payload && x.frame.payload.l4.kind === 'icmp',
     )!;
     expect(atR1.frame.srcMac).toBe(h1.getInterface('eth0')!.mac);
     expect(atR1.frame.dstMac).toBe(r1.getInterface('g0/0')!.mac);

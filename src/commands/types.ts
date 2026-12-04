@@ -6,7 +6,7 @@ export interface Running {
   cancel(): void;
 }
 
-export type CliMode = 'pc' | 'user' | 'privileged' | 'config' | 'config-if';
+export type CliMode = 'pc' | 'user' | 'privileged' | 'config' | 'config-if' | 'config-router';
 
 export interface CliSession {
   getMode(): CliMode;

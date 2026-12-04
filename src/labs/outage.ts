@@ -98,7 +98,7 @@ export function generateRandomOutage(indexOverride?: number): GeneratedOutage {
           { check: 'routePresent', device: 'R2', network: '192.168.10.0', prefix: 24, via: '10.0.0.1' },
           { check: 'ping', source: 'H1', destination: 'H2', success: true },
         ],
-        explanation: 'IP forwarding requires symmetric routes along both forward and return paths.',
+        explanation: 'The request and the reply each need a working route. They can take different paths.',
         customSave: serializeNetwork(network, positions),
       };
       return { lab, network, positions, templateIndex: idx };

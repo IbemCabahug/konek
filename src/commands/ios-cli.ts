@@ -26,6 +26,17 @@ import type { CliMode, CliSession, Running, TermIO } from './types';
 
 const HOSTNAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
 
+function decimalInteger(raw: string): number {
+  return /^\d+$/.test(raw) ? Number(raw) : NaN;
+}
+
+function interfaceName(parts: string[]): string | null {
+  if (parts.length < 1 || parts.length > 2) return null;
+  const name = parts.join('').toLowerCase();
+  const gigabit = /^(?:gigabitethernet|gi|g)(\d+\/\d+(?:\.\d+)?)$/.exec(name);
+  return gigabit ? `g${gigabit[1]}` : parts.length === 1 ? name : null;
+}
+
 function parseVlanList(spec: string): number[] | 'all' | null {
   if (spec.toLowerCase() === 'all') return 'all';
   const list: number[] = [];
@@ -35,14 +46,14 @@ function parseVlanList(spec: string): number[] | 'all' | null {
     if (clean.includes('-')) {
       const bounds = clean.split('-');
       if (bounds.length !== 2) return null;
-      const a = Number(bounds[0]);
-      const b = Number(bounds[1]);
+      const a = decimalInteger(bounds[0]);
+      const b = decimalInteger(bounds[1]);
       if (!isValidVlanId(a) || !isValidVlanId(b) || b < a || b - a > 128) return null;
       for (let v = a; v <= b; v++) {
         if (!list.includes(v)) list.push(v);
       }
     } else {
-      const v = Number(clean);
+      const v = decimalInteger(clean);
       if (!isValidVlanId(v)) return null;
       if (!list.includes(v)) list.push(v);
     }
@@ -54,6 +65,7 @@ export class IosCliSession implements CliSession {
   private mode: Exclude<CliMode, 'pc'> = 'user';
   private selectedIface: string | null = null;
   private selectedSvi: number | null = null;
+  private routingProtocol: 'rip' | 'ospf' | null = null;
 
   constructor(private device: Device) {}
 
@@ -71,6 +83,8 @@ export class IosCliSession implements CliSession {
         return `${this.device.name}(config)# `;
       case 'config-if':
         return `${this.device.name}(config-if)# `;
+      case 'config-router':
+        return `${this.device.name}(config-router)# `;
     }
   }
 
@@ -103,6 +117,10 @@ export class IosCliSession implements CliSession {
         return null;
       case 'config-if':
         this.execConfigIf(cmd, args, io);
+        done();
+        return null;
+      case 'config-router':
+        this.execConfigRouter(cmd, args, io);
         done();
         return null;
     }
@@ -225,7 +243,7 @@ export class IosCliSession implements CliSession {
       io.write(this.formatOspfNeighbors(this.device));
       return;
     }
-    if (sub === 'access-lists') {
+    if (sub === 'access-lists' || sub === 'ip access-lists') {
       if (!(this.device instanceof IpDevice)) {
         io.write('% show access-lists is only supported on Layer 3 devices\n');
         return;
@@ -313,12 +331,21 @@ export class IosCliSession implements CliSession {
       io.write(this.formatSpanningTree(this.device));
       return;
     }
-    if (sub === 'port-security') {
+    if (args[0] === 'port-security') {
       if (!(this.device instanceof SwitchDevice)) {
         io.write('% show port-security is only supported on switches\n');
         return;
       }
-      io.write(this.formatPortSecurity(this.device));
+      if (args.length === 1) {
+        io.write(this.formatPortSecurity(this.device));
+        return;
+      }
+      const port = args[1] === 'interface' ? interfaceName(args.slice(2)) : null;
+      if (port === null || !this.device.getInterface(port)) {
+        io.write('% Usage: show port-security [interface <switch-port>]\n');
+        return;
+      }
+      io.write(this.formatPortSecurity(this.device, port));
       return;
     }
     if (sub === 'wireless') {
@@ -363,7 +390,7 @@ export class IosCliSession implements CliSession {
         io.write('% Usage: vlan <1-4094>\n');
         return;
       }
-      const err = this.device.createVlan(Number(args[0]));
+      const err = this.device.createVlan(decimalInteger(args[0]));
       if (err) io.write(`% ${err}\n`);
       return;
     }
@@ -378,11 +405,11 @@ export class IosCliSession implements CliSession {
         return;
       }
       if (args.length === 2 && args[0] === 'priority') {
-        const err = this.device.setStpPriority(Number(args[1]));
+        const err = this.device.setStpPriority(decimalInteger(args[1]));
         if (err) io.write(`% ${err}\n`);
         return;
       }
-      io.write('% Usage: spanning-tree [mode stp | priority <0-61440>]\n');
+      io.write('% KONEK models single-tree STP. Use spanning-tree mode stp or spanning-tree priority <0-61440>.\n');
       return;
     }
     if (cmd === 'no' && args[0] === 'spanning-tree' && args.length === 1) {
@@ -419,7 +446,7 @@ export class IosCliSession implements CliSession {
           io.write('% interface vlan (SVI) is only supported on Layer 3 switches\n');
           return;
         }
-        const vid = Number(args.length === 2 ? args[1] : args[0].slice(4));
+        const vid = decimalInteger(args.length === 2 ? args[1] : args[0].slice(4));
         if (!isValidVlanId(vid)) {
           io.write(`% Invalid VLAN id "${args.length === 2 ? args[1] : args[0].slice(4)}" (expected 1-4094)\n`);
           return;
@@ -432,11 +459,11 @@ export class IosCliSession implements CliSession {
         this.mode = 'config-if';
         return;
       }
-      if (args.length !== 1) {
+      const target = interfaceName(args);
+      if (target === null) {
         io.write('% Usage: interface <port-name | vlan <id>>\n');
         return;
       }
-      const target = args[0];
       let iface = this.device.getInterface(target);
       if (!iface && target.includes('.') && this.device instanceof IpDevice && this.device.forwarding) {
         const res = this.device.ensureSubinterface(target);
@@ -464,7 +491,7 @@ export class IosCliSession implements CliSession {
           io.write('% interface vlan (SVI) is only supported on Layer 3 switches\n');
           return;
         }
-        const vid = Number(args.length === 3 ? args[2] : args[1].slice(4));
+        const vid = decimalInteger(args.length === 3 ? args[2] : args[1].slice(4));
         if (!isValidVlanId(vid) || !this.device.deleteSvi(vid)) {
           io.write(`% SVI Vlan${Number.isFinite(vid) ? vid : args[args.length - 1]} not found\n`);
           return;
@@ -472,7 +499,8 @@ export class IosCliSession implements CliSession {
         if (this.selectedSvi === vid) this.selectedSvi = null;
         return;
       }
-      if (args.length !== 2) {
+      const target = interfaceName(args.slice(1));
+      if (target === null) {
         io.write('% Usage: no interface <port>.<sub-id>\n');
         return;
       }
@@ -480,7 +508,7 @@ export class IosCliSession implements CliSession {
         io.write('% Removing subinterfaces is only supported on routers\n');
         return;
       }
-      const err = this.device.removeSubinterface(args[1]);
+      const err = this.device.removeSubinterface(target);
       if (err) io.write(`% ${err}\n`);
       return;
     }
@@ -500,25 +528,8 @@ export class IosCliSession implements CliSession {
       this.handleIpRoute(args.slice(2), true, io);
       return;
     }
-    if (cmd === 'router' && (args[0] === 'rip' || args[0] === 'ospf')) {
-      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
-        io.write('% Dynamic routing is only supported on routers\n');
-        return;
-      }
-      if (args[0] === 'rip') {
-        this.device.enableRip(true);
-        return;
-      }
-      this.device.enableOspf(true, 0);
-      return;
-    }
-    if (cmd === 'no' && args[0] === 'router' && (args[1] === 'rip' || args[1] === 'ospf')) {
-      if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
-        io.write('% Dynamic routing is only supported on routers\n');
-        return;
-      }
-      if (args[1] === 'rip') this.device.enableRip(false);
-      else this.device.enableOspf(false);
+    if (cmd === 'router' || (cmd === 'no' && args[0] === 'router')) {
+      this.configureRoutingProcess(cmd === 'no' ? args.slice(1) : args, cmd === 'router', io);
       return;
     }
     if (cmd === 'ospf' && args[0] === 'router-id' && args.length === 2) {
@@ -526,13 +537,7 @@ export class IosCliSession implements CliSession {
         io.write('% OSPF is only supported on routers\n');
         return;
       }
-      const rid = parseIp(args[1]);
-      if (rid === null) {
-        io.write(`% Invalid router-id "${args[1]}"\n`);
-        return;
-      }
-      this.device.ospfRouterId = ipToString(rid);
-      if (this.device.ospfEnabled) this.device.enableOspf(true, this.device.ospfArea);
+      this.setOspfRouterId(this.device, args[1], io);
       return;
     }
     if (cmd === 'access-list') {
@@ -541,6 +546,10 @@ export class IosCliSession implements CliSession {
         return;
       }
       this.handleAccessList(args, io);
+      return;
+    }
+    if (cmd === 'ip' && args[0] === 'access-list') {
+      io.write('% KONEK uses a single forwarding ACL. Use access-list permit|deny ... (see "?").\n');
       return;
     }
     if (cmd === 'no' && args[0] === 'access-list') {
@@ -556,7 +565,7 @@ export class IosCliSession implements CliSession {
         this.device.fw.filter.forward.rules = [];
         return;
       }
-      const handle = Number(args[1]);
+      const handle = decimalInteger(args[1]);
       if (!Number.isInteger(handle) || !this.device.fw.deleteHandle(handle)) {
         io.write(`% ACL handle "${args[1]}" not found\n`);
       }
@@ -586,7 +595,7 @@ export class IosCliSession implements CliSession {
         }
         srcNet = parsed;
       }
-      const err = this.device.enableNatOverload(args[4], srcNet);
+      const err = this.device.enableNatOverload(interfaceName([args[4]]) ?? args[4], srcNet);
       if (err) io.write(`% ${err}\n`);
       return;
     }
@@ -606,7 +615,11 @@ export class IosCliSession implements CliSession {
         io.write('% Usage: no ip nat inside source overload <out-iface>\n');
         return;
       }
-      this.device.disableNatOverload(args[5]);
+      this.device.disableNatOverload(interfaceName([args[5]]) ?? args[5]);
+      return;
+    }
+    if (cmd === 'ip' && args[0] === 'nat') {
+      io.write('% KONEK uses ip nat inside source overload <out-iface> [<src-cidr>] (see "?").\n');
       return;
     }
     if (cmd === 'ipv6' && args[0] === 'unicast-routing' && args.length === 1) {
@@ -661,6 +674,77 @@ export class IosCliSession implements CliSession {
     }
 
     io.write(`% Invalid command "${[cmd, ...args].join(' ')}" in global config mode\n`);
+  }
+
+  private configureRoutingProcess(args: string[], enabled: boolean, io: TermIO): void {
+    if (!(this.device instanceof IpDevice) || !this.device.forwarding) {
+      io.write('% Dynamic routing is supported on simulated routers and firewalls.\n');
+      return;
+    }
+    const [protocol, processId] = args;
+    if ((protocol !== 'rip' && protocol !== 'ospf') || args.length > (protocol === 'ospf' ? 2 : 1)) {
+      io.write('% Usage: [no] router rip | [no] router ospf 1\n');
+      return;
+    }
+    if (protocol === 'ospf' && processId !== undefined && decimalInteger(processId) !== 1) {
+      io.write('% KONEK supports one OSPF process, process ID 1, in Area 0.\n');
+      return;
+    }
+    if (protocol === 'rip' && this.device.ripEnabled !== enabled) this.device.enableRip(enabled);
+    if (protocol === 'ospf' && this.device.ospfEnabled !== enabled) this.device.enableOspf(enabled, 0);
+    if (enabled) {
+      this.routingProtocol = protocol;
+      this.mode = 'config-router';
+      const model = protocol === 'rip' ? 'RIPv2 without auto-summary' : 'single-area OSPFv2';
+      io.write(`KONEK enables ${model} on every configured IPv4 interface.\n`);
+    }
+  }
+
+  private setOspfRouterId(device: IpDevice, text: string, io: TermIO): void {
+    const routerId = parseIp(text);
+    if (routerId === null || routerId === 0) {
+      io.write(`% Invalid OSPF router ID "${text}". Use a nonzero IPv4-form identifier.\n`);
+      return;
+    }
+    const value = ipToString(routerId);
+    if (device.ospfRouterId === value) return;
+    device.ospfRouterId = value;
+    if (device.ospfEnabled) device.enableOspf(true, device.ospfArea);
+  }
+
+  private execConfigRouter(cmd: string, args: string[], io: TermIO): void {
+    if ((cmd === 'exit' || cmd === 'end') && args.length === 0) {
+      this.routingProtocol = null;
+      this.mode = cmd === 'exit' ? 'config' : 'privileged';
+      return;
+    }
+    if (cmd === 'do') {
+      this.execConfig(cmd, args, io);
+      return;
+    }
+    if (cmd === 'network' || (cmd === 'no' && args[0] === 'network')) {
+      io.write('% KONEK does not model routing protocol interface selection. All configured IPv4 interfaces participate.\n');
+      return;
+    }
+    if (this.routingProtocol === 'rip') {
+      if (cmd === 'version' && args.length === 1) {
+        io.write(args[0] === '2' ? 'KONEK already uses RIPv2.\n' : '% KONEK supports only RIPv2.\n');
+        return;
+      }
+      if (cmd === 'no' && args.length === 1 && args[0] === 'auto-summary') {
+        io.write('KONEK already advertises individual prefixes without automatic summarization.\n');
+        return;
+      }
+    }
+    if (this.routingProtocol === 'ospf' && this.device instanceof IpDevice) {
+      const id = cmd === 'router-id' && args.length === 1 ? args[0]
+        : cmd === 'ospf' && args.length === 2 && args[0] === 'router-id' ? args[1] : null;
+      if (id !== null) {
+        this.setOspfRouterId(this.device, id, io);
+        return;
+      }
+    }
+    io.write(`% Unsupported router configuration command "${[cmd, ...args].join(' ')}". Try "?".\n`);
   }
 
   private execConfigIf(cmd: string, args: string[], io: TermIO): void {
@@ -747,7 +831,7 @@ export class IosCliSession implements CliSession {
     }
     if (cmd === 'no' && args.length === 1 && args[0] === 'shutdown') {
       iface.up = true;
-      if (this.device instanceof SwitchDevice) {
+      if (this.device instanceof SwitchDevice && iface.errDisabled) {
         this.device.clearPortSecurityError(iface.name);
       }
       this.device.network.notifyTopologyChange();
@@ -762,7 +846,7 @@ export class IosCliSession implements CliSession {
         io.write('% Usage: encapsulation dot1q <1-4094>\n');
         return;
       }
-      const vid = Number(args[1]);
+      const vid = decimalInteger(args[1]);
       const err = this.device.setSubinterfaceVlan(iface.name, vid);
       if (err) io.write(`% ${err}\n`);
       return;
@@ -854,13 +938,13 @@ export class IosCliSession implements CliSession {
       return;
     }
     if (args[0] === 'access' && args[1] === 'vlan' && args.length === 3) {
-      const vid = Number(args[2]);
+      const vid = decimalInteger(args[2]);
       const err = sw.setAccessVlan(portName, vid);
       if (err) io.write(`% ${err}\n`);
       return;
     }
     if (args[0] === 'trunk' && args[1] === 'native' && args[2] === 'vlan' && args.length === 4) {
-      const vid = Number(args[3]);
+      const vid = decimalInteger(args[3]);
       const err = sw.setTrunkNativeVlan(portName, vid);
       if (err) io.write(`% ${err}\n`);
       return;
@@ -882,7 +966,7 @@ export class IosCliSession implements CliSession {
         return;
       }
       if (args[1] === 'maximum' && args.length === 3) {
-        const err = sw.setPortSecurityMax(portName, Number(args[2]));
+        const err = sw.setPortSecurityMax(portName, decimalInteger(args[2]));
         if (err) io.write(`% ${err}\n`);
         return;
       }
@@ -909,9 +993,21 @@ export class IosCliSession implements CliSession {
       }
       const net = parseIp(args[0]);
       const prefix = parseMask(args[1]);
-      if (net === null || prefix === null) {
+      if (net === null || prefix === null || networkOf(net, prefix) !== net) {
         io.write('% Invalid network or subnet mask\n');
         return;
+      }
+      if (args.length === 3) {
+        const via = parseIp(args[2]);
+        if (via === null) {
+          io.write(`% Invalid next-hop address "${args[2]}"\n`);
+          return;
+        }
+        const dev = this.device as IpDevice | L3SwitchDevice;
+        if (!dev.staticRoutes.some((r) => r.dest === net && r.prefix === prefix && r.via === via)) {
+          io.write('% Static route with that next hop not found\n');
+          return;
+        }
       }
       if (this.device instanceof L3SwitchDevice) {
         if (!this.device.delStaticRoute(net, prefix)) {
@@ -1010,7 +1106,7 @@ export class IosCliSession implements CliSession {
         io.write('% Port filter syntax: eq <1-65535> (tcp/udp only)\n');
         return;
       }
-      const p = Number(args[5]);
+      const p = decimalInteger(args[5]);
       if (!Number.isInteger(p) || p < 1 || p > 65535) {
         io.write(`% Invalid TCP/UDP port "${args[5]}"\n`);
         return;
@@ -1021,12 +1117,13 @@ export class IosCliSession implements CliSession {
   }
 
   private formatIpInterfaceBrief(): string {
-    const lines = ['Interface              IP-Address      Status                Protocol'];
+    const lines = ['Interface              IP-Address      Administrative state  Link   Condition'];
     for (const iface of this.device.interfaces) {
       const ipStr = iface.ip ? ipToString(iface.ip.addr) : 'unassigned';
       const status = iface.up ? 'up' : 'administratively down';
       const proto = iface.operationalUp ? 'up' : 'down';
-      lines.push(`${iface.name.padEnd(23)}${ipStr.padEnd(16)}${status.padEnd(22)}${proto}`);
+      const condition = iface.errDisabled ? 'err-disabled' : '';
+      lines.push(`${iface.name.padEnd(23)}${ipStr.padEnd(16)}${status.padEnd(22)}${proto.padEnd(7)}${condition}`.trimEnd());
     }
     if (this.device instanceof L3SwitchDevice) {
       for (const svi of [...this.device.svis.values()].sort((a, b) => a.vlanId - b.vlanId)) {
@@ -1087,10 +1184,12 @@ export class IosCliSession implements CliSession {
     const lines: string[] = [];
     if (dev.ripEnabled) {
       lines.push('Routing Protocol is "rip v2"');
+      lines.push('  KONEK enables it on all configured IPv4 interfaces without auto-summary.');
       lines.push(`  Learned RIP routes: ${dev.routes().filter((r) => r.kind === 'rip').length}`);
     }
     if (dev.ospfEnabled) {
       lines.push(`Routing Protocol is "ospf 1" (Area ${dev.ospfArea})`);
+      lines.push('  KONEK simulates a single area, without a designated router election.');
       lines.push(`  Router ID: ${dev.effectiveOspfRouterId()}`);
       lines.push(`  Neighbors: ${dev.ospfNeighbors.size}`);
       lines.push(`  Learned OSPF routes: ${dev.routes().filter((r) => r.kind === 'ospf').length}`);
@@ -1203,12 +1302,14 @@ export class IosCliSession implements CliSession {
     return lines.join('\n') + '\n';
   }
 
-  private formatPortSecurity(sw: SwitchDevice): string {
-    const rows = sw.getPortSecuritySummary();
+  private formatPortSecurity(sw: SwitchDevice, port?: string): string {
+    const rows = sw.getPortSecuritySummary().filter((row) => port === undefined || row.port === port);
     if (rows.length === 0) return 'No port security configured.\n';
     const lines = ['Port     Enabled  MaxMAC  Learned  Violation  Count  Status'];
     for (const r of rows) {
-      const st = r.errDisabled ? 'err-disabled' : r.enabled ? 'secure-up' : 'disabled';
+      const iface = sw.getInterface(r.port);
+      const st = r.errDisabled ? 'err-disabled'
+        : r.enabled ? (iface?.operationalUp ? 'secure-up' : 'secure-down') : 'disabled';
       lines.push(
         `${r.port.padEnd(9)}${(r.enabled ? 'yes' : 'no').padEnd(9)}${String(r.maxMacs).padEnd(8)}${String(r.learnedCount).padEnd(9)}${r.violation.padEnd(11)}${String(r.violationCount).padEnd(7)}${st}`,
       );
@@ -1292,6 +1393,7 @@ export class IosCliSession implements CliSession {
     }
     if (rows.length === 0) return 'No CDP neighbors discovered.\n';
     return [
+      'KONEK direct-link neighbors (CDP-style view)',
       'Capability Codes: R - Router, S - Switch, F - Firewall, AP - Access Point, H - Host',
       'Device ID       Local Intrfce  Capability   Platform   Port ID',
       ...rows,
@@ -1353,16 +1455,18 @@ export class IosCliSession implements CliSession {
       const trimmed = rawLine.trim();
       if (!trimmed || trimmed === 'end') continue;
       if (trimmed === '!') {
-        if (replay.getMode() === 'config-if') replay.exec('exit', noop, noopDone);
+        if (replay.getMode() === 'config-if' || replay.getMode() === 'config-router') {
+          replay.exec('exit', noop, noopDone);
+        }
         continue;
       }
       replay.exec(trimmed, noop, noopDone);
     }
 
-      this.mode = 'user';
-      this.selectedIface = null;
-      this.selectedSvi = null;
-      io.write(`% Reloading ${this.device.name} from startup-config...\n[OK] Reload complete.\n`);
+    this.mode = 'user';
+    this.selectedIface = null;
+    this.selectedSvi = null;
+    io.write(`% Reloading ${this.device.name} from startup-config...\n[OK] Reload complete.\n`);
   }
 
   private renderRunningConfig(): string {
@@ -1438,12 +1542,15 @@ export class IosCliSession implements CliSession {
       }
       if (this.device.staticRoutes.length) lines.push('!');
       if (this.device.ripEnabled) {
-        lines.push('router rip');
+        lines.push('router rip', ' version 2', ' no auto-summary');
         lines.push('!');
       }
       if (this.device.ospfEnabled) {
         lines.push('router ospf 1');
-        if (this.device.ospfRouterId) lines.push(` ospf router-id ${this.device.ospfRouterId}`);
+        if (this.device.ospfRouterId) lines.push(` router-id ${this.device.ospfRouterId}`);
+        lines.push('!');
+      } else if (this.device.ospfRouterId) {
+        lines.push(`ospf router-id ${this.device.ospfRouterId}`);
         lines.push('!');
       }
       for (const r of this.device.fw.filter.forward.rules) {
@@ -1509,7 +1616,7 @@ export class IosCliSession implements CliSession {
               '  show vlan brief\n' +
               '  show interfaces trunk\n' +
               '  show spanning-tree\n' +
-              '  show port-security\n' +
+              '  show port-security [interface <port>]\n' +
               (this.device instanceof ApDevice ? '  show wireless\n' : '') +
               '  show mac address-table\n' +
               '  show ip interface brief | ' +
@@ -1528,6 +1635,7 @@ export class IosCliSession implements CliSession {
               '  show running-config | show startup-config\n' +
               '  ping [-c N] [-t TTL] <IPv4|IPv6>\n' +
               '  traceroute [-m N] <IPv4|IPv6>\n' +
+              '  Probe flags are KONEK shortcuts.\n' +
               '  copy running-config startup-config | write memory\n' +
               '  reload | disable | exit | ?\n';
       case 'config':
@@ -1535,7 +1643,7 @@ export class IosCliSession implements CliSession {
           ? 'Global config commands:\n' +
               '  hostname <name>\n' +
               '  vlan <1-4094>\n' +
-              '  spanning-tree [mode stp | priority <0-61440>]\n' +
+              '  spanning-tree [mode stp | priority <0-61440>]  (KONEK single-tree STP)\n' +
               '  no spanning-tree\n' +
               (isL3Sw
                 ? '  ip routing | no ip routing\n' +
@@ -1548,18 +1656,24 @@ export class IosCliSession implements CliSession {
               '  exit | end | ?\n'
           : 'Global config commands:\n' +
               '  hostname <name>\n' +
-              '  interface <port | port.vlan>\n' +
+              '  interface <port | port.vlan>  (example: GigabitEthernet0/0 or g0/0)\n' +
               '  no interface <port.vlan>\n' +
               '  ip route <network> <mask> <next-hop>\n' +
               '  no ip route <network> <mask> [<next-hop>]\n' +
               '  router rip | no router rip\n' +
-              '  router ospf [1] | no router ospf\n' +
-              '  ospf router-id <IPv4>\n' +
-              '  access-list <permit|deny> <ip|icmp|tcp|udp> <src|any> <dst|any> [eq <port>]\n' +
-              '  ip nat inside source overload <out-iface> [<src-cidr>]\n' +
+              '  router ospf 1 | no router ospf 1\n' +
+              '  ospf router-id <IPv4>  (KONEK global shortcut)\n' +
+              '  access-list <permit|deny> <ip|icmp|tcp|udp> <src|any> <dst|any> [eq <port>]  (KONEK forwarding ACL)\n' +
+              '  ip nat inside source overload <out-iface> [<src-cidr>]  (KONEK PAT shortcut)\n' +
               '  ipv6 unicast-routing | ipv6 route <cidr> <next-hop>\n' +
               '  do show <command>\n' +
               '  exit | end | ?\n';
+      case 'config-router':
+        return (this.routingProtocol === 'rip'
+          ? 'RIP config commands:\n  version 2\n  no auto-summary\n'
+          : 'OSPF config commands (Area 0):\n  router-id <IPv4>\n') +
+          'KONEK runs this protocol on all configured IPv4 interfaces.\n' +
+          '  do show <command>\n  exit | end | ?\n';
       case 'config-if':
         if (isL3Sw && this.selectedSvi !== null) {
           return (
@@ -1579,6 +1693,7 @@ export class IosCliSession implements CliSession {
               '  switchport port-security [maximum <1-16> | violation <restrict|shutdown>]\n' +
               '  no switchport port-security\n' +
               '  shutdown | no shutdown\n' +
+              '  After fixing a security violation, run shutdown, then no shutdown.\n' +
               '  do show <command>\n' +
               '  exit | end | ?\n'
           : 'Interface config commands:\n' +

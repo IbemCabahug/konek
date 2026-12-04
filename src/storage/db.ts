@@ -79,6 +79,7 @@ export async function putProject(project: StoredProject): Promise<void> {
       tx.objectStore(STORE_PROJECTS).put(project);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to save project (quota or storage error)'));
+      tx.onabort = () => reject(tx.error ?? new Error('Project save was interrupted'));
     });
   } finally {
     db.close();
@@ -93,6 +94,7 @@ export async function deleteProject(id: string): Promise<void> {
       tx.objectStore(STORE_PROJECTS).delete(id);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to delete project'));
+      tx.onabort = () => reject(tx.error ?? new Error('Project deletion was interrupted'));
     });
   } finally {
     db.close();
@@ -127,6 +129,7 @@ export async function saveLabProgress(rec: LabProgressRecord): Promise<void> {
       tx.objectStore(STORE_PROGRESS).put(rec);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to save lab progress'));
+      tx.onabort = () => reject(tx.error ?? new Error('Lab progress save was interrupted'));
     });
   } finally {
     db.close();
@@ -155,6 +158,7 @@ export async function putCustomLab(file: CustomLabFile): Promise<void> {
       tx.objectStore(STORE_CUSTOM_LABS).put(file);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to save custom lab'));
+      tx.onabort = () => reject(tx.error ?? new Error('Custom lab save was interrupted'));
     });
   } finally {
     db.close();
@@ -169,6 +173,7 @@ export async function deleteCustomLab(id: string): Promise<void> {
       tx.objectStore(STORE_CUSTOM_LABS).delete(id);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to delete custom lab'));
+      tx.onabort = () => reject(tx.error ?? new Error('Custom lab deletion was interrupted'));
     });
   } finally {
     db.close();

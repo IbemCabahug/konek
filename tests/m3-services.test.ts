@@ -88,13 +88,16 @@ describe('M3 Slice 3C: Virtual Server, DHCP, DNS, TCP/UDP & HTTP', () => {
 
     // Disconnected H4 fails immediately
     const out4 = runCli(h4Cli, net, ['ipconfig /renew']);
-    expect(out4).toContain('no operational physical interface');
+    expect(out4).toContain('active Ethernet connection or Wi-Fi association');
 
     // Release on H1 clears IP, gateway, and DNS
     runCli(h1Cli, net, ['ipconfig /release']);
     expect(h1.getInterface('eth0')!.ip).toBeNull();
     expect(h1.nameserver).toBeNull();
     expect(h1.staticRoutes.find((r) => r.prefix === 0)).toBeUndefined();
+    net.scheduler.advanceTo(net.now + 1000);
+    expect(srv.dhcpServer.leases.has(h1.getInterface('eth0')!.mac)).toBe(false);
+    expect(runCli(h3Cli, net, ['ipconfig /renew'])).toContain('DHCPACK: bound 192.168.10.50/24');
   });
 
   it('resolves DNS A records, distinguishes NXDOMAIN/refused/timeout, and serves HTTP 200 vs 404', () => {

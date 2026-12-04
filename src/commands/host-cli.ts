@@ -56,8 +56,9 @@ export class HostCliSession implements CliSession {
         } else if (args.length === 1 && args[0].toLowerCase() === '/renew') {
           return runDhcpRenew(this.device, (s) => io.write(s), done);
         } else if (args.length === 1 && args[0].toLowerCase() === '/release') {
-          this.device.releaseDhcp();
-          io.write('Released DHCP configuration.\n');
+          io.write(this.device.releaseDhcp()
+            ? 'Released DHCP configuration.\n'
+            : 'No DHCP configuration to release.\n');
         } else {
           io.write('% Unsupported ipconfig option (use ipconfig, /renew, or /release)\n');
         }

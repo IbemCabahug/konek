@@ -266,6 +266,10 @@ export class SwitchDevice extends Device {
     return state;
   }
 
+  override isInterfaceErrDisabled(name: string): boolean {
+    return this.portSecurity.get(name)?.errDisabled === true;
+  }
+
   enablePortSecurity(portName: string, enabled: boolean): string | null {
     const iface = this.getInterface(portName);
     if (!iface) return `Invalid interface "${portName}"`;
@@ -703,7 +707,6 @@ export class SwitchDevice extends Device {
           ps.violationCount++;
           if (ps.violation === 'shutdown') {
             ps.errDisabled = true;
-            iface.up = false;
             this.network.notifyTopologyChange();
           }
           this.network.emitTrace({
@@ -783,6 +786,11 @@ export class SwitchDevice extends Device {
 
     if (frame.dstMac === BROADCAST_MAC) {
       this.flood(vlan, iface, frame, 'broadcast frame');
+      return;
+    }
+
+    if ((parseInt(frame.dstMac.slice(0, 2), 16) & 1) !== 0) {
+      this.flood(vlan, iface, frame, 'multicast frame');
       return;
     }
 

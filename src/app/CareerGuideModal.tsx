@@ -101,7 +101,7 @@ export const ERROR_DECODER_ITEMS: ErrorDecoderItem[] = [
 
 export const INTERVIEW_QA: InterviewQaItem[] = [
   {
-    q: '1. What happens step-by-step when you type http://web.local/ in a browser?',
+    q: '1. What happens step-by-step when you type http://web.example.test/ in a browser?',
     a: 'If the IP is unknown, the host checks DNS cache and sends a UDP/53 DNS query. With the server IP, it checks its subnet mask: local targets use ARP directly, remote targets ARP for the Default Gateway. Then the host opens a TCP 3-way handshake (SYN, SYN/ACK, ACK) to port 80 and sends an HTTP GET request.',
   },
   {

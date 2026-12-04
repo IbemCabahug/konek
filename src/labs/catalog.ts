@@ -1294,7 +1294,7 @@ export const BASE_TOPOLOGIES: Record<BaseTopologyKey, TopoDef> = {
         ports: [{ id: 'eth0', ipv4: '192.168.20.50', prefix: 24, adminUp: true }],
         gateway: '192.168.20.1',
         routes: [],
-        dnsServer: { enabled: true, records: [['intranet.office.local', '192.168.20.50']] },
+        dnsServer: { enabled: true, records: [['intranet.office.test', '192.168.20.50']] },
         httpServer: { enabled: true, port: 80, body: 'KONEK Small Office Intranet OK' },
       },
     ],
@@ -1439,7 +1439,7 @@ export const BEGINNER_LABS: LabDefinition[] = [
       { check: 'interfaceIPv4', device: 'PC2', port: 'eth0', address: '192.168.1.2', prefix: 24 },
       { check: 'ping', source: 'PC1', destination: 'PC2', success: true },
     ],
-    explanation: 'Two devices on the same IPv4 subnet with a healthy physical link exchange ARP and ICMP directly at Layer 2.',
+    explanation: 'The two computers are on the same subnet and connected by Ethernet. ARP finds the other computer’s MAC address. Then the ICMP echo request and reply travel inside Ethernet frames.',
   },
   {
     id: 'B02',
@@ -1509,7 +1509,7 @@ export const BEGINNER_LABS: LabDefinition[] = [
       { check: 'interfaceUp', device: 'R1', port: 'g0/1' },
       { check: 'ping', source: 'PC1', destination: 'SRV1', success: true },
     ],
-    explanation: 'Cisco IOS separates read-only inspection (`>` / `#`) from configuration changes (`(config)#` / `(config-if)#`) to prevent accidental outages.',
+    explanation: 'The CLI prompt shows your current command mode. Interface configuration gives you settings for one port, and `show ip interface brief` lets you verify the result.',
   },
 ];
 
@@ -1703,7 +1703,7 @@ export const M3_LABS: LabDefinition[] = [
       { check: 'ping', source: 'H1', destination: 'H2', success: true },
       { check: 'ping', source: 'H2', destination: 'H1', success: true },
     ],
-    explanation: 'Traceroute reveals every working router hop before a missing return route causes silent timeouts.',
+    explanation: 'Traceroute shows the hops that sent back replies. In this lab R2 lacked a return route. Elsewhere a timeout can also come from filtering, rate limiting or packet loss.',
   },
   {
     id: 'L09',
@@ -1725,7 +1725,7 @@ export const M3_LABS: LabDefinition[] = [
       { check: 'ping', source: 'H1', destination: 'H2', success: true },
       { check: 'ping', source: 'H2', destination: 'H1', success: true },
     ],
-    explanation: 'STP elects the lowest bridge priority as Root Bridge and blocks one redundant path so Ethernet broadcasts never storm.',
+    explanation: 'STP elects the root bridge by bridge ID. Each non-root switch selects a root port toward it, and redundant paths can stay blocked to prevent Layer 2 loops.',
   },
   {
     id: 'L10',
@@ -1734,7 +1734,7 @@ export const M3_LABS: LabDefinition[] = [
     title: 'Dynamic addressing with virtual DHCP',
     objectives: [
       'Select SRV1 in Configure and enable its DHCP Server (pool 192.168.10.50–192.168.10.60).',
-      'On H1 and H2, run `ipconfig /renew` in Terminal (or tap Renew DHCP in Configure).',
+      'On H1 and H2, use the DHCP control in Configure or run `ipconfig /renew` in Terminal.',
       'Verify H1 can ping H2 using their dynamically leased addresses.',
     ],
     hints: [
@@ -1743,11 +1743,11 @@ export const M3_LABS: LabDefinition[] = [
     ],
     checks: [
       { check: 'dhcpEnabled', device: 'SRV1' },
-      { check: 'ipInRange', device: 'H1', port: 'eth0', start: '192.168.10.50', end: '192.168.10.60', prefix: 24 },
-      { check: 'ipInRange', device: 'H2', port: 'eth0', start: '192.168.10.50', end: '192.168.10.60', prefix: 24 },
+      { check: 'ipInRange', device: 'H1', port: 'eth0', start: '192.168.10.50', end: '192.168.10.60', prefix: 24, leaseFrom: 'SRV1' },
+      { check: 'ipInRange', device: 'H2', port: 'eth0', start: '192.168.10.50', end: '192.168.10.60', prefix: 24, leaseFrom: 'SRV1' },
       { check: 'ping', source: 'H1', destination: 'H2', success: true },
     ],
-    explanation: 'DHCP automates IPv4 configuration via Discover, Offer, Request, and Acknowledge frames on the local broadcast domain.',
+    explanation: 'Each client discovered a DHCP server, accepted an offer with a Request, and received a DHCPACK from the server. Check the lease records on SRV1 to see the assigned addresses.',
   },
   {
     id: 'L11',
@@ -1755,18 +1755,18 @@ export const M3_LABS: LabDefinition[] = [
     base: 'SVC_WEB',
     title: 'DNS name resolution & basic HTTP checks',
     objectives: [
-      'On SRV1 (192.168.10.50), add DNS A record `web.konek.local` -> `192.168.10.50` and enable the HTTP Server on port 80.',
+      'On SRV1 (192.168.10.50), add DNS A record `web.konek.test` → `192.168.10.50` and enable the HTTP server on port 80.',
       'Set H1 DNS Server to 192.168.10.50 in Configure.',
-      'Run `nslookup web.konek.local` and `curl http://web.konek.local/` on H1 to confirm 200 OK (and 404 on unknown paths).',
+      'Run `nslookup web.konek.test` and `curl http://web.konek.test/` on H1. Expect 200 OK for `/` and 404 for `/missing`. If resuming an older lab, the existing `.local` record also works.',
     ],
     hints: [
-      'DNS resolves names on UDP port 53 before HTTP connects on TCP port 80.',
+      'KONEK looks up the A record using UDP port 53. The client then opens a TCP connection on port 80 before sending HTTP.',
       'Unknown URL paths (such as `/missing`) intentionally return 404 Not Found.',
     ],
     checks: [
-      { check: 'dnsResolve', source: 'H1', hostname: 'web.konek.local', expectedIp: '192.168.10.50' },
-      { check: 'httpGetCheck', source: 'H1', url: 'http://web.konek.local/', expectedStatus: 200 },
-      { check: 'httpGetCheck', source: 'H1', url: 'http://web.konek.local/missing', expectedStatus: 404 },
+      { check: 'dnsResolve', source: 'H1', hostname: 'web.konek.test', expectedIp: '192.168.10.50', fallbackHostname: 'web.konek.local' },
+      { check: 'httpGetCheck', source: 'H1', url: 'http://web.konek.test/', expectedStatus: 200, fallbackHostname: 'web.konek.local' },
+      { check: 'httpGetCheck', source: 'H1', url: 'http://web.konek.test/missing', expectedStatus: 404, fallbackHostname: 'web.konek.local' },
     ],
     explanation: 'Client applications resolve human names via DNS first, then open a TCP handshake to exchange HTTP requests.',
   },
@@ -1780,7 +1780,7 @@ export const M4_LABS: LabDefinition[] = [
     title: 'Wireless AP association & Wi-Fi DHCP',
     objectives: [
       'Inspect AP1 Wi-Fi settings (SSID: KONEK-Lab, WPA2 passphrase: konek2026) and configure H1 wlan0 to associate.',
-      'Run `ipconfig /renew` on H1 (or tap Renew DHCP in Configure) so wlan0 leases an IP from wired SRV1.',
+      'Use Configure or run `ipconfig /renew` on H1 so wlan0 leases an IP from wired SRV1.',
       'Verify bidirectional ping between wireless host H1 and wired host H2 (192.168.30.20).',
     ],
     hints: [
@@ -1789,7 +1789,7 @@ export const M4_LABS: LabDefinition[] = [
     ],
     checks: [
       { check: 'wifiAssociated', client: 'H1', ap: 'AP1', ssid: 'KONEK-Lab' },
-      { check: 'ipInRange', device: 'H1', port: 'wlan0', start: '192.168.30.50', end: '192.168.30.60', prefix: 24 },
+      { check: 'ipInRange', device: 'H1', port: 'wlan0', start: '192.168.30.50', end: '192.168.30.60', prefix: 24, leaseFrom: 'SRV1' },
       { check: 'ping', source: 'H1', destination: 'H2', success: true },
       { check: 'ping', source: 'H2', destination: 'H1', success: true },
     ],
@@ -1806,7 +1806,7 @@ export const M4_LABS: LabDefinition[] = [
       'Verify bidirectional ping between H1 (192.168.10.10) and H2 (192.168.20.20).',
     ],
     hints: [
-      'On R1 and R2 CLI: `enable` -> `conf t` -> `router rip`.',
+      'On each router, run `enable` → `conf t` → `router rip` → `version 2` → `end`.',
       'Or use the Dynamic Routing card inside Configure on both routers.',
     ],
     checks: [
@@ -1825,14 +1825,15 @@ export const M4_LABS: LabDefinition[] = [
     objectives: [
       'R2 and R3 already run OSPF Area 0. Enable OSPF on R1 (`router ospf 1` or Configure -> Enable OSPF).',
       'Confirm R1 forms 2 FULL OSPF neighbors (`show ip ospf neighbor`) and learns 192.168.20.0/24 via lowest cost.',
-      'Verify bidirectional ping between H1 and H2 (bonus: unplug R1:g0/2 and watch traffic reroute via R2).',
+      'Ping both ways between H1 and H2. Try disabling the transit port R1 is currently using to reach H2, wait for the route to change and retry the ping. Restore the port before Check lab.',
     ],
     hints: [
-      'On R1 CLI: `enable` -> `conf t` -> `router ospf 1`, then inspect `show ip ospf neighbor` and `show ip route`.',
-      'In a redundant triangle, disconnecting direct link R1:g0/2-R3:g0/2 triggers new LSAs and SPF reroutes via R2 automatically.',
+      'On R1, run `enable` → `conf t` → `router ospf 1` → `end`, then inspect `show ip ospf neighbor` and `show ip route`.',
+      'Check lab tests the active path and an alternate path on a separate copy. If the shortest path uses R1:g0/2, the alternate path should go via R2.',
     ],
     checks: [
       { check: 'ospfNeighbors', device: 'R1', minCount: 2 },
+      { check: 'ospfFailover', router: 'R1', source: 'H1', destination: 'H2' },
       { check: 'dynamicRoute', device: 'R1', protocol: 'ospf', network: '192.168.20.0', prefix: 24 },
       { check: 'dynamicRoute', device: 'R3', protocol: 'ospf', network: '192.168.10.0', prefix: 24 },
       { check: 'ping', source: 'H1', destination: 'H2', success: true },
@@ -1889,7 +1890,7 @@ export const M4_LABS: LabDefinition[] = [
     title: 'Dual-stack IPv6, NDP & ICMPv6 routing',
     objectives: [
       'Enable IPv6 unicast routing on R1 (`ipv6 unicast-routing` or Configure -> Enable IPv6 Routing).',
-      'Assign H2 eth0 global IPv6 address `2001:db8:2::20/64` and IPv6 default gateway `2001:db8:2::1`.',
+      'Assign H2 eth0 IPv6 address `2001:db8:2::20/64` and IPv6 default gateway `2001:db8:2::1`. These example addresses use the documentation prefix.',
       'Verify bidirectional IPv6 ping (`ping 2001:db8:2::20`) and inspect NDP Neighbor Solicitation / Advertisement traces.',
     ],
     hints: [
@@ -1915,14 +1916,14 @@ export const M6_LABS: LabDefinition[] = [
     objectives: [
       'Enable Port Security on S1 port p1 with a maximum of 1 learned MAC address.',
       'Choose Restrict or Shutdown violation handling and verify `show port-security`.',
-      'Verify H1 (192.168.10.10) can reach SRV1 (192.168.10.50) cleanly.',
+      'Verify H1 (192.168.10.10) can ping SRV1 (192.168.10.50). Check lab tries a second source MAC on a copy to verify the chosen violation mode.',
     ],
     hints: [
       'In S1 Terminal: `enable` -> `conf t` -> `interface p1` -> `switchport port-security` -> `switchport port-security maximum 1` -> `switchport port-security violation restrict`.',
       'Or enable Port Security inside S1 Configure -> Interfaces -> p1.',
     ],
     checks: [
-      { check: 'portSecurity', device: 'S1', port: 'p1', maxMacs: 1 },
+      { check: 'portSecurity', device: 'S1', port: 'p1', maxMacs: 1, requireViolation: true, authorized: 'H1' },
       { check: 'ping', source: 'H1', destination: 'SRV1', success: true },
       { check: 'ping', source: 'SRV1', destination: 'H1', success: true },
     ],
@@ -1983,7 +1984,7 @@ export const CAPSTONE_LABS: LabDefinition[] = [
     objectives: [
       'Associate LAPTOP1 (`wlan0`) to AP1 (`OFFICE-WiFi`, WPA2 passphrase `office2026`).',
       'Bring up R1 uplink interface `g0/1` (`no shutdown`) so LAN 10 reaches Server LAN 20.',
-      'Set PC1 default gateway to `192.168.10.1` and verify LAPTOP1 ping + `curl http://intranet.office.local/`.',
+      'Set PC1 default gateway to `192.168.10.1` and verify LAPTOP1 ping and `curl http://intranet.office.test/`. Older saves may use `intranet.office.local`.',
     ],
     hints: [
       'Use `wifi connect OFFICE-WiFi office2026` on LAPTOP1 (or Configure -> Wireless Client).',
@@ -1994,7 +1995,7 @@ export const CAPSTONE_LABS: LabDefinition[] = [
       { check: 'interfaceUp', device: 'R1', port: 'g0/1' },
       { check: 'gateway', device: 'PC1', address: '192.168.10.1' },
       { check: 'ping', source: 'LAPTOP1', destination: 'SRV1', success: true },
-      { check: 'httpGetCheck', source: 'PC1', url: 'http://intranet.office.local/', expectedStatus: 200 },
+      { check: 'httpGetCheck', source: 'PC1', url: 'http://intranet.office.test/', expectedStatus: 200, fallbackHostname: 'intranet.office.local' },
     ],
     explanation: 'Real office LANs bridge wireless clients and wired desktops through switches and routers to internal DNS and HTTP servers.',
   },
@@ -2061,7 +2062,7 @@ export const ALL_LABS: LabDefinition[] = [
       { check: 'ping', source: 'H1', destination: 'H2', success: true },
     ],
     explanation:
-      'A Layer 3 switch combines wire-speed Layer 2 switching with Switch Virtual Interfaces (SVIs) so VLANs route directly inside the switch fabric when `ip routing` is enabled.',
+      'The switch forwards frames inside each VLAN and uses the Switch Virtual Interfaces (SVIs) to route packets between VLANs when `ip routing` is enabled.',
   },
 ];
 

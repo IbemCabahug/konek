@@ -2,7 +2,7 @@
 // nftables and iptables — compile to this model, and both listings are
 // regenerated from it (ADR 0004). Evaluation returns the matching rule so
 // every verdict can be explained.
-import type { Ipv4Packet } from './types';
+import type { Ipv4Packet, OspfIpv4Packet } from './types';
 import { cidrToString, networkOf, parseCidr, parseIp, ipToString, type U32 } from './ip';
 
 export type Verdict = 'accept' | 'drop' | 'reject';
@@ -72,12 +72,11 @@ export interface EvalResult {
   hook: FilterHook;
 }
 
-function pktProto(pkt: Ipv4Packet): Proto {
-  return pkt.l4.kind === 'icmp' ? 'icmp' : pkt.l4.kind;
-}
+type FilterPacket = Ipv4Packet | OspfIpv4Packet;
 
-function pktPorts(pkt: Ipv4Packet): { sport: number | null; dport: number | null } {
-  const l4 = pkt.l4;
+function pktPorts(pkt: FilterPacket): { sport: number | null; dport: number | null } {
+  const l4 = 'l4' in pkt ? pkt.l4 : null;
+  if (!l4) return { sport: null, dport: null };
   if (l4.kind === 'tcp' || l4.kind === 'udp') return { sport: l4.srcPort, dport: l4.dstPort };
   return { sport: null, dport: null };
 }
@@ -86,17 +85,17 @@ function inRange(p: number | null, r: PortRange): boolean {
   return p !== null && p >= r.from && p <= r.to;
 }
 
-export function matchesRule(m: RuleMatch, pkt: Ipv4Packet, ctx: EvalCtx): boolean {
+export function matchesRule(m: RuleMatch, pkt: FilterPacket, ctx: EvalCtx): boolean {
   if (m.srcNet && networkOf(pkt.src, m.srcNet.prefix) !== networkOf(m.srcNet.addr, m.srcNet.prefix))
     return false;
   if (m.dstNet && networkOf(pkt.dst, m.dstNet.prefix) !== networkOf(m.dstNet.addr, m.dstNet.prefix))
     return false;
-  if (m.proto && pktProto(pkt) !== m.proto) return false;
+  if (m.proto && (!('l4' in pkt) || pkt.l4.kind !== m.proto)) return false;
   const ports = pktPorts(pkt);
   if (m.sport && !inRange(ports.sport, m.sport)) return false;
   if (m.dport && !inRange(ports.dport, m.dport)) return false;
   if (m.icmpType) {
-    if (pkt.l4.kind !== 'icmp' || pkt.l4.msg.type !== m.icmpType) return false;
+    if (!('l4' in pkt) || pkt.l4.kind !== 'icmp' || pkt.l4.msg.type !== m.icmpType) return false;
   }
   if (m.ctStates && !m.ctStates.includes(ctx.ctState)) return false;
   if (m.iif && m.iif !== ctx.iif) return false;
@@ -223,7 +222,7 @@ export class FirewallModel {
     this.nat = { prerouting: emptyNatChain('prerouting'), postrouting: emptyNatChain('postrouting') };
   }
 
-  evaluate(hook: FilterHook, pkt: Ipv4Packet, ctx: EvalCtx): EvalResult {
+  evaluate(hook: FilterHook, pkt: FilterPacket, ctx: EvalCtx): EvalResult {
     const c = this.filter[hook];
     if (!c.declared) return { verdict: 'accept', rule: null, policy: false, filtered: false, hook };
     for (const r of c.rules) {

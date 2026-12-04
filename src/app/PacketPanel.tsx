@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { TraceEvent, TraceProtocol } from '../engine';
 
 interface PacketPanelProps {
   traces: TraceEvent[];
   clock: number;
   paused: boolean;
+  canStep?: boolean;
   speed: number;
   selectedTraceId?: number | null;
   onSelectTrace?: (ev: TraceEvent | null) => void;
@@ -26,18 +27,19 @@ const FILTERS: { id: 'all' | 'svc' | 'rtg' | 'sec' | 'v6' | TraceProtocol; label
   { id: 'arp', label: 'ARP' },
   { id: 'icmp', label: 'ICMP' },
   { id: 'ipv4', label: 'IPv4' },
-  { id: 'ethernet', label: 'ETH' },
+  { id: 'ethernet', label: 'Ethernet' },
   { id: 'stp', label: 'STP' },
-  { id: 'rtg', label: 'RTG' },
-  { id: 'sec', label: 'SEC' },
+  { id: 'rtg', label: 'Routing' },
+  { id: 'sec', label: 'Security' },
   { id: 'v6', label: 'IPv6' },
-  { id: 'svc', label: 'SVC' },
+  { id: 'svc', label: 'Services' },
 ];
 
 export function PacketPanel({
   traces,
   clock,
   paused,
+  canStep = true,
   speed,
   selectedTraceId = null,
   onSelectTrace,
@@ -50,7 +52,7 @@ export function PacketPanel({
   const [filter, setFilter] = useState<'all' | 'svc' | 'rtg' | 'sec' | 'v6' | TraceProtocol>('all');
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
-  const visible = (
+  const visible = useMemo(() => (
     filter === 'all'
       ? traces
       : filter === 'svc'
@@ -64,21 +66,22 @@ export function PacketPanel({
               : traces.filter((t) => t.protocol === filter)
   )
     .slice()
-    .reverse();
+    .reverse(), [filter, traces]);
 
   return (
     <>
       <div className="card">
         <div className="row">
           <button className={paused ? 'primary' : ''} onClick={onTogglePause}>
-            {paused ? 'Play' : 'Pause'}
+            {paused ? 'Resume' : 'Pause'}
           </button>
-          <button onClick={onStepNext}>Step</button>
-          <button onClick={() => onChangeSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1)}>
-            {speed}x
+          <button disabled={!canStep} onClick={onStepNext}>Step</button>
+          <button aria-label={`Simulation speed ${speed} times. Change speed`}
+            onClick={() => onChangeSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1)}>
+            Speed {speed}×
           </button>
-          <button onClick={onResetDynamic}>Reset caches</button>
-          <button onClick={onClearTrace}>Clear</button>
+          <button onClick={onResetDynamic}>Reset simulation</button>
+          <button disabled={!traces.length} onClick={onClearTrace}>Clear log</button>
           <span className="mono muted">t = {clock}ms</span>
         </div>
         <div className="row">
@@ -86,7 +89,8 @@ export function PacketPanel({
             <button
               key={f.id}
               className={filter === f.id ? 'active' : ''}
-              style={{ minHeight: 36, padding: '4px 10px', fontSize: 12 }}
+              aria-pressed={filter === f.id}
+              style={{ minHeight: 48, padding: '4px 10px', fontSize: 12 }}
               onClick={() => setFilter(f.id)}
             >
               {f.label}
@@ -98,7 +102,7 @@ export function PacketPanel({
       {visible.length === 0 ? (
         <div className="card">
           {traces.length === 0 ? (
-            'No trace events yet. Send a ping from the Terminal to observe real ARP, switch, and IP decisions.'
+            'No events yet. Send a ping to see how the simulator finds a path and whether a reply comes back.'
           ) : (
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <span>
@@ -144,42 +148,48 @@ export function PacketPanel({
                 <div className="muted">{ev.reason}</div>
               </button>
               {open && (
-                <div className="osi-stack" aria-label="OSI PDU Layers">
+                <div className="osi-stack" aria-label="Recorded event details">
                   <div className={`osi-layer osi-l4${/drop|deny|fail|timeout|miss|exceeded/.test(ev.action) ? ' osi-drop' : ''}`}>
-                    <strong>L4+ · Protocol &amp; Verdict</strong>
+                    <strong>Protocol and decision</strong>
                     <span>
                       {ev.protocol.toUpperCase()} ({ev.action}) — {ev.reason}
                     </span>
+                    {(ev.srcPort !== undefined || ev.dstPort !== undefined) && (
+                      <span>Ports {ev.srcPort ?? 'unknown'} → {ev.dstPort ?? 'unknown'}</span>
+                    )}
                   </div>
-                  {(ev.srcIp || ev.ttl !== undefined || ev.correlationId) && (
+                  {(ev.srcIp || ev.dstIp || ev.ttl !== undefined || ev.hopLimit !== undefined ||
+                    ev.ipProtocol !== undefined || ev.icmpv6Type !== undefined || ev.correlationId) && (
                     <div className="osi-layer osi-l3">
-                      <strong>L3 · Network</strong>
+                      <strong>Network layer · IP</strong>
                       <span>
-                        {ev.srcIp ? `${ev.srcIp} → ${ev.dstIp ?? '?'}` : 'Local'}
+                        {ev.srcIp && ev.dstIp ? `${ev.srcIp} → ${ev.dstIp}` : ev.srcIp ? `From ${ev.srcIp}` : ev.dstIp ? `To ${ev.dstIp}` : ''}
+                        {ev.ipProtocol !== undefined ? ` · IP protocol ${ev.ipProtocol}` : ''}
                         {ev.ttl !== undefined ? ` · TTL ${ev.ttl}` : ''}
+                        {ev.hopLimit !== undefined ? ` · Hop Limit ${ev.hopLimit}` : ''}
+                        {ev.icmpv6Type !== undefined ? ` · ICMPv6 type ${ev.icmpv6Type}` : ''}
                         {ev.correlationId ? ` · ${ev.correlationId}` : ''}
                       </span>
                     </div>
                   )}
-                  {(ev.srcMac || ev.vlan !== undefined) && (
+                  {(ev.srcMac || ev.dstMac || ev.vlan !== undefined) && (
                     <div className="osi-layer osi-l2">
-                      <strong>L2 · Data Link</strong>
+                      <strong>Data link layer · MAC</strong>
                       <span>
-                        {ev.srcMac ? `${ev.srcMac} → ${ev.dstMac ?? '?'}` : 'Frame'}
+                        {ev.srcMac && ev.dstMac ? `${ev.srcMac} → ${ev.dstMac}` : ev.srcMac ? `From ${ev.srcMac}` : ev.dstMac ? `To ${ev.dstMac}` : ''}
                         {ev.vlan !== undefined ? ` · 802.1Q VLAN ${ev.vlan}` : ''}
                       </span>
                     </div>
                   )}
-                  <div className="osi-layer osi-l1">
-                    <strong>L1 · Physical / Medium</strong>
+                  {(ev.iface || ev.medium) && <div className="osi-layer osi-l1">
+                    <strong>Interface and medium</strong>
                     <span>
                       {ev.deviceName}
-                      {ev.iface ? `:${ev.iface}` : ''} ·{' '}
-                      {ev.medium === 'wifi'
-                        ? `802.11 Wi-Fi${ev.ssid ? ` (${ev.ssid})` : ''}`
-                        : '802.3 Ethernet'}
+                      {ev.iface ? `:${ev.iface}` : ''}
+                      {ev.medium === 'wifi' && ` · Wi-Fi${ev.ssid ? ` (${ev.ssid})` : ''}`}
+                      {ev.medium === 'ethernet' && ' · Ethernet'}
                     </span>
-                  </div>
+                  </div>}
                 </div>
               )}
             </div>

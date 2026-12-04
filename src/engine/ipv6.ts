@@ -1,10 +1,20 @@
+import { parseIp, parsePrefixLength } from './ip';
+
 export type U128 = bigint;
 
 const MASK_128 = (1n << 128n) - 1n;
 
 export function parseIpv6(raw: string): U128 | null {
-  const s = raw.trim().toLowerCase();
+  let s = raw.trim().toLowerCase();
   if (!s || s.includes(':::')) return null;
+  if (s.includes('.')) {
+    const colon = s.lastIndexOf(':');
+    const tail = s.slice(colon + 1);
+    if (colon < 0 || !/^[0-9.]+$/.test(tail)) return null;
+    const ipv4 = parseIp(tail);
+    if (ipv4 === null) return null;
+    s = `${s.slice(0, colon + 1)}${(ipv4 >>> 16).toString(16)}:${(ipv4 & 0xffff).toString(16)}`;
+  }
   const dbl = s.split('::');
   if (dbl.length > 2) return null;
 
@@ -96,9 +106,22 @@ export function parseIpv6Cidr(raw: string): { addr: U128; prefix: number } | nul
   const slash = s.indexOf('/');
   if (slash <= 0) return null;
   const addr = parseIpv6(s.slice(0, slash));
-  const prefix = Number(s.slice(slash + 1));
-  if (addr === null || !Number.isInteger(prefix) || prefix < 0 || prefix > 128) return null;
+  const prefix = parsePrefixLength(s.slice(slash + 1), 128);
+  if (addr === null || prefix === null) return null;
   return { addr, prefix };
+}
+
+export function isIpv6Multicast(addr: U128): boolean {
+  return addr >> 120n === 0xffn;
+}
+
+export function solicitedNodeMulticast(addr: U128): U128 {
+  return 0xff0200000000000000000001ff000000n | (addr & 0xffffffn);
+}
+
+export function ipv6MulticastMac(addr: U128): string {
+  const last32 = (addr & 0xffffffffn).toString(16).padStart(8, '0');
+  return `33:33:${last32.slice(0, 2)}:${last32.slice(2, 4)}:${last32.slice(4, 6)}:${last32.slice(6)}`;
 }
 
 export function ipv6CidrToString(addr: U128, prefix: number): string {
