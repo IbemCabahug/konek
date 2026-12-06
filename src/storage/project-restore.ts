@@ -3,6 +3,7 @@ import {
   ALL_LABS,
   OUTAGE_SCENARIO_COUNT,
   generateRandomOutage,
+  generateSeededTicket,
   type CustomLabFile,
   type LabDefinition,
 } from '../labs';
@@ -89,6 +90,7 @@ function sanitizeStoredExercise(raw: unknown): LabDefinition | null {
     explanation: ex.explanation,
     isCustom: Boolean(ex.isCustom),
     customSave,
+    ...(typeof ex.seed === 'number' && Number.isFinite(ex.seed) ? { seed: ex.seed } : {}),
   };
 }
 
@@ -121,21 +123,21 @@ export function resolveStoredProject(
     };
   }
 
-  const customMatch = customLabs.find((c) => c.id === proj.labId);
-  if (customMatch) {
-    return {
-      status: 'ok',
-      lab: customLabToDefinition(customMatch),
-      network: restored.network,
-      positions: restored.positions,
-    };
-  }
-
   const builtIn = ALL_LABS.find((l) => l.id === proj.labId);
   if (builtIn) {
     return {
       status: 'ok',
       lab: builtIn,
+      network: restored.network,
+      positions: restored.positions,
+    };
+  }
+
+  const customMatch = customLabs.find((c) => c.id === proj.labId);
+  if (customMatch) {
+    return {
+      status: 'ok',
+      lab: customLabToDefinition(customMatch),
       network: restored.network,
       positions: restored.positions,
     };
@@ -148,6 +150,19 @@ export function resolveStoredProject(
       return {
         status: 'ok',
         lab: generateRandomOutage(idx).lab,
+        network: restored.network,
+        positions: restored.positions,
+      };
+    }
+  }
+
+  const ticketMatch = /^TICKET-L23-(\d+)$/.exec(proj.labId);
+  if (ticketMatch) {
+    const seed = Number(ticketMatch[1]);
+    if (Number.isInteger(seed) && seed > 0) {
+      return {
+        status: 'ok',
+        lab: generateSeededTicket(seed).lab,
         network: restored.network,
         positions: restored.positions,
       };

@@ -125,9 +125,9 @@ describe('M3 Slice 3C: Virtual Server, DHCP, DNS, TCP/UDP & HTTP', () => {
     const miss = runCli(h1Cli, network, ['curl http://web.konek.local/missing']);
     expect(miss).toContain('HTTP/1.1 404 Not Found');
 
-    // Disable DNS service -> refused, unreachable DNS -> timeout
+    // Disable DNS service -> DNS port unreachable (UDP/53), unreachable DNS -> timeout
     srv.dnsServer!.enabled = false;
-    expect(runCli(h1Cli, network, ['nslookup web.konek.local'])).toContain('refused');
+    expect(runCli(h1Cli, network, ['nslookup web.konek.local'])).toContain('DNS port unreachable (UDP/53)');
     expect(runCli(h1Cli, network, ['nslookup web.konek.local 192.168.10.99'])).toContain('timed out');
 
     // Serialization preserves ServerDevice DHCP/DNS/HTTP + host nameserver

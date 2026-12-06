@@ -1653,7 +1653,7 @@ export const M3_LABS: LabDefinition[] = [
       { check: 'switchPortVlan', device: 'S1', port: 'p2', mode: 'access', accessVlan: 10 },
       { check: 'switchPortVlan', device: 'S1', port: 'p3', mode: 'access', accessVlan: 20 },
       { check: 'ping', source: 'H1', destination: 'H2', success: true },
-      { check: 'ping', source: 'H1', destination: 'H3', success: false },
+      { check: 'vlanIsolation', source: 'H1', target: 'H3', switchDevice: 'S1', targetPort: 'p3', sharedVlan: 10, expectedTargetVlan: 20 },
     ],
     explanation: 'A switch separates MAC learning and flooding by VLAN, isolating VLAN 20 from VLAN 10 at Layer 2.',
   },
@@ -1788,7 +1788,7 @@ export const M4_LABS: LabDefinition[] = [
       'Watch the canvas link turn from dotted red to dotted cyan (`Wi-Fi · KONEK-Lab`) once associated.',
     ],
     checks: [
-      { check: 'wifiAssociated', client: 'H1', ap: 'AP1', ssid: 'KONEK-Lab' },
+      { check: 'wifiAssociated', client: 'H1', ap: 'AP1', ssid: 'KONEK-Lab', security: 'wpa2' },
       { check: 'ipInRange', device: 'H1', port: 'wlan0', start: '192.168.30.50', end: '192.168.30.60', prefix: 24, leaseFrom: 'SRV1' },
       { check: 'ping', source: 'H1', destination: 'H2', success: true },
       { check: 'ping', source: 'H2', destination: 'H1', success: true },
@@ -1877,7 +1877,7 @@ export const M4_LABS: LabDefinition[] = [
       'Or open R1 Configure -> NAT / PAT Overload, select g0/1, and tap Enable NAT.',
     ],
     checks: [
-      { check: 'natEnabled', device: 'R1', outIface: 'g0/1' },
+      { check: 'natEnabled', device: 'R1', outIface: 'g0/1', source: 'H1', url: 'http://198.51.100.50/', expectedTranslatedIp: '203.0.113.1' },
       { check: 'ping', source: 'H1', destination: 'SRV1', success: true },
       { check: 'httpGetCheck', source: 'H1', url: 'http://198.51.100.50/', expectedStatus: 200 },
     ],
@@ -1937,7 +1937,7 @@ export const M6_LABS: LabDefinition[] = [
     objectives: [
       'Investigate why H1 cannot ping SRV1 (192.168.20.50) or open HTTP web traffic.',
       'Enable OSPF Area 0 on R1 (`router ospf 1`) so it learns remote routes from FW1 and R2.',
-      'Remove the blocking TCP/80 deny rule on FW1 and verify both ping and `curl 192.168.20.50` return 200 OK.',
+      'Remove the blocking TCP/80 deny rule on FW1, then verify a ping reply and `curl http://192.168.20.50/` (`200 OK`) separately.',
     ],
     hints: [
       'Run `show ip route` on R1 first — OSPF is not enabled on R1 yet.',
@@ -1965,7 +1965,7 @@ export const M6_LABS: LabDefinition[] = [
       'For IPv4, ISP has no route to private 192.168.10.0/24 — configure Overload NAT on R1 g0/1.',
     ],
     checks: [
-      { check: 'natEnabled', device: 'R1', outIface: 'g0/1' },
+      { check: 'natEnabled', device: 'R1', outIface: 'g0/1', source: 'H1', url: 'http://198.51.100.50/', expectedTranslatedIp: '203.0.113.1' },
       { check: 'ipv6RoutingEnabled', device: 'R1' },
       { check: 'ping', source: 'H1', destination: 'SRV1', success: true },
       { check: 'httpGetCheck', source: 'H1', url: 'http://198.51.100.50/', expectedStatus: 200 },
@@ -1991,7 +1991,7 @@ export const CAPSTONE_LABS: LabDefinition[] = [
       'Watch `✉ Send` from LAPTOP1 → SRV1: notice the envelope cross the dotted Wi-Fi radio and solid Ethernet cables!',
     ],
     checks: [
-      { check: 'wifiAssociated', client: 'LAPTOP1', ap: 'AP1', ssid: 'OFFICE-WiFi' },
+      { check: 'wifiAssociated', client: 'LAPTOP1', ap: 'AP1', ssid: 'OFFICE-WiFi', security: 'wpa2' },
       { check: 'interfaceUp', device: 'R1', port: 'g0/1' },
       { check: 'gateway', device: 'PC1', address: '192.168.10.1' },
       { check: 'ping', source: 'LAPTOP1', destination: 'SRV1', success: true },
@@ -2006,16 +2006,16 @@ export const CAPSTONE_LABS: LabDefinition[] = [
     title: 'Branch Office Full-Stack Troubleshooting',
     objectives: [
       'PC1 cannot ping WEB1 (203.0.113.80) or load HTTP on 203.0.113.80 — three layered faults are active.',
-      'Repair switch S1 port `p1` VLAN mismatch (`switchport access vlan 10`), remove the HTTP deny ACL on FW1, and enable Overload NAT/PAT on FW1 `g0/1`.',
+      'Move S1 port `p1` from VLAN 20 to VLAN 10 (to match `S1 p2` connected to `FW1 g0/0`), remove the HTTP deny ACL on FW1, and enable Overload NAT/PAT on FW1 `g0/1`.',
       'Verify PC1 can ping WEB1 and `curl http://203.0.113.80/` returns `200 OK`.',
     ],
     hints: [
-      'Layer 2 first: S1 p1 is in VLAN 20 while FW1 g0/0 is in VLAN 10 — move S1 p1 back to VLAN 10.',
+      'Layer 2 first: S1 p1 is in VLAN 20 and S1 p2 (connected to FW1 g0/0) is in VLAN 10. Move S1 p1 to VLAN 10.',
       'Layer 3/NAT + Security: run `show access-lists` and `no access-list 1` on FW1, plus `ip nat inside source overload g0/1 192.168.10.0/24`.',
     ],
     checks: [
       { check: 'switchPortVlan', device: 'S1', port: 'p1', mode: 'access', accessVlan: 10 },
-      { check: 'natEnabled', device: 'FW1', outIface: 'g0/1' },
+      { check: 'natEnabled', device: 'FW1', outIface: 'g0/1', source: 'PC1', url: 'http://203.0.113.80/', expectedTranslatedIp: '198.51.100.2' },
       { check: 'ping', source: 'PC1', destination: 'WEB1', success: true },
       { check: 'httpGetCheck', source: 'PC1', url: 'http://203.0.113.80/', expectedStatus: 200 },
     ],

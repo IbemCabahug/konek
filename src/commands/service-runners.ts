@@ -62,7 +62,7 @@ export function runNslookup(
     if (res === 'timeout') {
       write(`** DNS request to ${ipToString(server!)} timed out.\n`);
     } else if (res === 'refused') {
-      write(`** DNS query refused by ${ipToString(server!)} (service off).\n`);
+      write(`** DNS port unreachable (UDP/53) on ${ipToString(server!)} — check that the DNS listener is enabled.\n`);
     } else if (res === null) {
       write(`** ${ipToString(server!)} cannot find ${hostname}: Non-existent domain (NXDOMAIN)\n`);
     } else {

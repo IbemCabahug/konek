@@ -1,4 +1,6 @@
-# Advanced feature implementation brief — scheduled work, not implemented
+# Advanced feature implementation brief — historical planning brief
+
+> **Historical Notice**: This planning brief predates KONEK 1.3.0. For current implemented model boundaries and deferred work, see [Current model boundaries](../REFINEMENT.md#model-boundaries-and-deferred-work).
 
 Read only the milestone section being implemented. This supplements MASTER_PLAN.md, not a scope change. Use upstream tested behavior first. Source links below are primary references; entries marked pointer need exact section/errata review. No full standards or third-party manuals are mirrored. All traffic is virtual; no external DNS, HTTP, raw socket, actual wireless or packet capture.
 

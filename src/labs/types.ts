@@ -134,6 +134,7 @@ export type LabCheck =
       client: string;
       ap: string;
       ssid: string;
+      security?: 'open' | 'wpa2';
     }
   | {
       check: 'dynamicRoute';
@@ -163,6 +164,19 @@ export type LabCheck =
       check: 'natEnabled';
       device: string;
       outIface: string;
+      source?: string;
+      destination?: string;
+      url?: string;
+      expectedTranslatedIp?: string;
+    }
+  | {
+      check: 'vlanIsolation';
+      source: string;
+      target: string;
+      switchDevice: string;
+      targetPort: string;
+      sharedVlan: number;
+      expectedTargetVlan: number;
     }
   | {
       check: 'ipv6RoutingEnabled';
@@ -211,6 +225,7 @@ export interface LabDefinition {
   explanation: string;
   isCustom?: boolean;
   customSave?: SaveFile;
+  seed?: number;
 }
 
 export interface CustomLabFile {
@@ -231,6 +246,8 @@ export interface LabCheckResult {
   label: string;
   pass: boolean;
   detail: string;
+  invalidRef?: boolean;
+  evidence?: string[];
 }
 
 export interface LabGradeReport {

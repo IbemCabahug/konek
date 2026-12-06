@@ -28,6 +28,7 @@ export interface TraceEvent {
   action: string;
   correlationId?: string;
   srcIp?: string;
+  translatedSrcIp?: string;
   dstIp?: string;
   srcMac?: string;
   dstMac?: string;

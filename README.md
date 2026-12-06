@@ -9,7 +9,7 @@ KONEK is an offline-first educational network simulator built for Android smartp
 ## Core Capabilities
 
 - **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI (`hostname`, `show cdp neighbors`, `write memory`, `reload`), GUI inspector, `✉ Send` tap-to-send moving envelope animation (`wired` & `Wi-Fi`), stacked OSI/TCP-IP PDU inspector, floating canvas speed/pause/`Ports` controls, Layer 3 Switch (`l3switch` with SVIs & `ip routing`), and offline storage (`IndexedDB` + native `.json` file/share import & export).
-- **Random Outage Challenge, Offline Subnet Drill, Career Guide & Mastery Ranks**: Unlimited fault-injection challenges, saved Random Outage & Teacher Lab exercise recovery, IPv4 CIDR calculator & multiple-choice subnet drill, entry-level Career Guide (Job Roadmap, Error Decoder, Top 10 Interview Q&A), plain-English analogies + numbered walkthroughs across all 28 lessons, dynamic next-unfinished course prompt, module mastery badges, and subtle mobile haptics.
+- **Random Outage Challenge, Offline Subnet Drill, Career Guide & Mastery Ranks**: Practice six outage scenarios, selected at random (plus repeatable seeded troubleshooting tickets), saved Random Outage & Teacher Lab exercise recovery, IPv4 CIDR calculator & multiple-choice subnet drill, entry-level Career Guide (Job Roadmap, Error Decoder, Top 10 Interview Q&A), plain-English analogies + numbered walkthroughs across all 28 lessons, dynamic next-unfinished course prompt, module mastery badges, and subtle mobile haptics.
 - **28 Labs across 9 Modules (`B01`–`B04`, `L01`–`L24`)**:
   - **Module 0 (Start Here — Beginner Path)**: First cable & ping, OSI/TCP-IP layers, `/26` IPv4 subnetting, and Cisco IOS CLI mode hierarchy (`B01`–`B04`) with analogies & step-by-step guides.
   - **Module 1**: Ethernet switching, ARP, IPv4 subnets, default gateways, static routing, and Layer 1/2 troubleshooting (`L01`–`L05`).
@@ -52,7 +52,11 @@ npm.cmd run build
 
 ### Android APK Build
 
+Build from a fresh Windows checkout using **Node 24**, **JDK 21**, and **Android SDK 36**. Always build the web assets (`dist/`) before running Capacitor sync, and note that `assembleRelease` produces an unsigned variant unless local release signing is configured:
+
 ```powershell
+npm.cmd ci
+npm.cmd run build
 npx.cmd cap sync android
 Push-Location android
 .\gradlew.bat assembleDebug assembleRelease
@@ -66,7 +70,7 @@ keytool -genkey -v -keystore android/konek-release.jks -keyalg RSA -keysize 2048
 # Then create android/keystore.properties with storeFile, storePassword, keyAlias, keyPassword
 ```
 
-GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) also automatically runs `typecheck`, `vitest`, `test:fixtures`, `vite build`, and Android APK builds on every push and PR.
+GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on pushes to `main` and pull requests targeting `main` (`typecheck`, `vitest`, `test:fixtures`, `vite build`, and Android APK builds).
 
 ---
 

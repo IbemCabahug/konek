@@ -88,13 +88,15 @@ export const ERROR_DECODER_ITEMS: ErrorDecoderItem[] = [
     firstCheck: 'Run `show port-security` on the switch, remove rogue host, then `no shutdown` on that port.',
   },
   {
-    error: 'DNS failed / NXDOMAIN',
-    meaning: 'Host has no DNS server configured, cannot reach port 53, or hostname is missing on SRV1.',
-    firstCheck: 'Verify host DNS Server IP (`ipconfig`) and SRV1 DNS A-record table in Configure.',
+    error: 'DNS failed / NXDOMAIN / UDP/53 unreachable',
+    meaning:
+      'No DNS server configured means the host needs a resolver IP. Timed out means no usable reply arrived; NXDOMAIN means the domain does not exist; DNS port unreachable (UDP/53) means the DNS listener is off (whereas a real DNS REFUSED code generally indicates policy refusal).',
+    firstCheck: 'Verify host DNS Server IP (`ipconfig`), the network path, and SRV1 DNS listener/A-records in Configure.',
   },
   {
     error: 'Connection refused / HTTP 404',
-    meaning: 'Server is reachable at Layer 3, but HTTP service is stopped (`refused`) or URL path does not exist (`404`).',
+    meaning:
+      'A ping succeeds when an ICMP echo reply returns. Connection refused means the TCP connection attempt was rejected (check the service and target port); HTTP 404 means the HTTP server responded that the requested resource was unavailable.',
     firstCheck: 'Enable HTTP server (port 80) in SRV1 Configure or test `curl http://<host>/`.',
   },
 ];
@@ -106,7 +108,7 @@ export const INTERVIEW_QA: InterviewQaItem[] = [
   },
   {
     q: '2. What is the difference between a Switch and a Router?',
-    a: 'A Switch operates at Layer 2 using MAC addresses and VLAN tables inside one LAN broadcast domain. A Router operates at Layer 3 using IP addresses and routing tables to connect different subnets and stop broadcasts.',
+    a: 'A Layer 2 Switch forwards frames using MAC addresses and VLAN tables inside one or more separate Layer 2 VLAN broadcast domains. A Layer 3 Switch can also route between VLANs, while a Router operates at Layer 3 using IP addresses and routing tables to connect different subnets.',
   },
   {
     q: '3. What do ARP and NDP do?',
@@ -122,7 +124,7 @@ export const INTERVIEW_QA: InterviewQaItem[] = [
   },
   {
     q: '6. Why do we use VLANs and 802.1Q Trunks?',
-    a: 'Access VLANs isolate broadcasts and departments logically on one switch. An 802.1Q trunk carries multiple VLANs over one uplink cable by inserting a 4-byte VLAN tag header (except on the native VLAN).',
+    a: 'Each VLAN is a separate Layer 2 broadcast domain, and one Layer 2 switch can carry several VLANs. An 802.1Q trunk carries multiple VLANs over one uplink cable using a 4-byte VLAN tag header (on common Cisco trunk defaults the native VLAN is sent untagged, though supported platforms can tag it by configuration).',
   },
   {
     q: '7. Why is Spanning Tree Protocol (STP) required in switched networks?',

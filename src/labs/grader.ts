@@ -36,36 +36,56 @@ function convergeIfStp(net: Network): void {
   }
 }
 
-function runIsolatedPing(
-  sourceNet: Network,
-  srcIdOrName: string,
-  dstIdOrName: string,
-): { ok: boolean; arpCount: number; reason: string } {
-  return runPing(isolatedNetwork(sourceNet), srcIdOrName, dstIdOrName);
+function isVirtualPortName(portName: string): boolean {
+  return /^[^.]+\.\d+$/.test(portName) || /^vlan\d+$/i.test(portName);
 }
 
-function isolatedNetwork(net: Network): Network {
-  // Use current interface values for the probe. The clone gets no live
-  // tables or DHCP lease provenance.
-  const clone = restoreNetwork(serializeNetwork(net, {}, { includeRuntime: true })).network;
-  clone.resetDynamicState();
-  convergeIfStp(clone);
-  return clone;
+function subnetMatch(aIp: number, aPrefix: number, bIp: number, bPrefix: number): boolean {
+  const p = Math.min(aPrefix, bPrefix);
+  return networkOf(aIp, p) === networkOf(bIp, p);
 }
 
 function runPing(
   clone: Network,
   srcIdOrName: string,
   dstIdOrName: string,
-): { ok: boolean; arpCount: number; reason: string } {
+): { ok: boolean; validProbe: boolean; arpCount: number; reason: string; srcIp?: string; dstIp?: string } {
   const src = findByIdOrName(clone, srcIdOrName);
   const dst = findByIdOrName(clone, dstIdOrName);
   if (!(src instanceof IpDevice) || !(dst instanceof IpDevice)) {
-    return { ok: false, arpCount: 0, reason: 'missing source or destination IP device' };
+    return {
+      ok: false,
+      validProbe: false,
+      arpCount: 0,
+      reason: `missing IP device (${!(src instanceof IpDevice) ? srcIdOrName : dstIdOrName})`,
+    };
   }
-  const dstIp = dst.interfaces.find((i) => i.ip)?.ip?.addr;
+  const srcIface = src.interfaces.find((i) => i.ip && i.operationalUp) ?? src.interfaces.find((i) => i.ip);
+  const dstIface = dst.interfaces.find((i) => i.ip);
+  const dstIp = dstIface?.ip?.addr;
+  if (!srcIface?.ip) {
+    return { ok: false, validProbe: false, arpCount: 0, reason: `${src.name} has no IPv4 address` };
+  }
+  const srcIpStr = ipToString(srcIface.ip.addr);
   if (dstIp === undefined) {
-    return { ok: false, arpCount: 0, reason: `${dst.name} has no IPv4 address` };
+    return {
+      ok: false,
+      validProbe: false,
+      arpCount: 0,
+      reason: `${dst.name} has no IPv4 address`,
+      srcIp: srcIpStr,
+    };
+  }
+  const dstIpStr = ipToString(dstIp);
+  if (!srcIface.operationalUp) {
+    return {
+      ok: false,
+      validProbe: false,
+      arpCount: 0,
+      reason: `${src.name}:${srcIface.name} is down or disconnected`,
+      srcIp: srcIpStr,
+      dstIp: dstIpStr,
+    };
   }
 
   const evs: IcmpEvent[] = [];
@@ -74,7 +94,7 @@ function runPing(
   const err = src.sendEcho(dstIp, id, 1);
   if (err) {
     src.offIcmp(id);
-    return { ok: false, arpCount: 0, reason: err };
+    return { ok: false, validProbe: false, arpCount: 0, reason: err, srcIp: srcIpStr, dstIp: dstIpStr };
   }
   clone.scheduler.advanceTo(clone.scheduler.now + 10_000);
   src.offIcmp(id);
@@ -84,33 +104,87 @@ function runPing(
   ).length;
   const reply = evs.find((e) => e.type === 'reply');
   if (reply) {
-    return { ok: true, arpCount, reason: `reply from ${ipToString(dstIp)}` };
+    return {
+      ok: true,
+      validProbe: true,
+      arpCount,
+      reason: `reply from ${dstIpStr}`,
+      srcIp: srcIpStr,
+      dstIp: dstIpStr,
+    };
   }
   const first = evs[0];
   if (first?.type === 'unreachable') {
-    return { ok: false, arpCount, reason: `ICMP ${first.code} unreachable` };
+    return {
+      ok: false,
+      validProbe: true,
+      arpCount,
+      reason: `ICMP ${first.code} unreachable`,
+      srcIp: srcIpStr,
+      dstIp: dstIpStr,
+    };
   }
   if (first?.type === 'send-error') {
-    return { ok: false, arpCount, reason: first.message };
+    return {
+      ok: false,
+      validProbe: true,
+      arpCount,
+      reason: first.message,
+      srcIp: srcIpStr,
+      dstIp: dstIpStr,
+    };
   }
-  return { ok: false, arpCount, reason: 'request timed out' };
+  return {
+    ok: false,
+    validProbe: true,
+    arpCount,
+    reason: 'request timed out',
+    srcIp: srcIpStr,
+    dstIp: dstIpStr,
+  };
+}
+
+function runIsolatedPing(
+  sourceNet: Network,
+  srcIdOrName: string,
+  dstIdOrName: string,
+) {
+  return runPing(isolatedNetwork(sourceNet), srcIdOrName, dstIdOrName);
 }
 
 function runIsolatedPing6(
   sourceNet: Network,
   srcIdOrName: string,
   dstIdOrName: string,
-): { ok: boolean; ndpCount: number; reason: string } {
+): { ok: boolean; validProbe: boolean; ndpCount: number; reason: string } {
   const clone = isolatedNetwork(sourceNet);
 
   const src = findByIdOrName(clone, srcIdOrName);
   const dst = findByIdOrName(clone, dstIdOrName);
   if (!(src instanceof IpDevice) || !(dst instanceof IpDevice)) {
-    return { ok: false, ndpCount: 0, reason: 'missing source or destination IPv6 device' };
+    return {
+      ok: false,
+      validProbe: false,
+      ndpCount: 0,
+      reason: `missing IPv6 device (${!(src instanceof IpDevice) ? srcIdOrName : dstIdOrName})`,
+    };
+  }
+  const srcIface =
+    src.interfaces.find((i) => i.ipv6 && i.operationalUp) ?? src.interfaces.find((i) => i.ipv6);
+  if (!srcIface?.ipv6) {
+    return { ok: false, validProbe: false, ndpCount: 0, reason: `${src.name} has no IPv6 address` };
+  }
+  if (!srcIface.operationalUp) {
+    return {
+      ok: false,
+      validProbe: false,
+      ndpCount: 0,
+      reason: `${src.name}:${srcIface.name} is down or disconnected`,
+    };
   }
   const dstIp6 = dst.interfaces.find((i) => i.ipv6)?.ipv6?.addr;
   if (dstIp6 === undefined) {
-    return { ok: false, ndpCount: 0, reason: `${dst.name} has no IPv6 address` };
+    return { ok: false, validProbe: false, ndpCount: 0, reason: `${dst.name} has no IPv6 address` };
   }
 
   const evs: Icmpv6Event[] = [];
@@ -119,7 +193,7 @@ function runIsolatedPing6(
   const err = src.sendEcho6(dstIp6, id, 1);
   if (err) {
     src.offIcmp6(id);
-    return { ok: false, ndpCount: 0, reason: err };
+    return { ok: false, validProbe: false, ndpCount: 0, reason: err };
   }
   clone.scheduler.advanceTo(clone.scheduler.now + 10_000);
   src.offIcmp6(id);
@@ -141,6 +215,7 @@ function runIsolatedPing6(
 
   return {
     ok: Boolean(reply),
+    validProbe: true,
     ndpCount,
     reason: detail,
   };
@@ -196,6 +271,115 @@ function runIsolatedTraceroute(
     };
   }
   return { hops, reached: false, reason: 'max hops reached' };
+}
+
+function isolatedNetwork(net: Network): Network {
+  // Use current interface values for the probe. The clone gets no live
+  // tables or DHCP lease provenance.
+  const clone = restoreNetwork(serializeNetwork(net, {}, { includeRuntime: true })).network;
+  clone.resetDynamicState();
+  convergeIfStp(clone);
+  return clone;
+}
+
+function checkVlanIsolation(
+  net: Network,
+  c: Extract<LabCheck, { check: 'vlanIsolation' }>,
+): { pass: boolean; detail: string; invalidRef?: boolean; evidence: string[] } {
+  const src = findByIdOrName(net, c.source);
+  const dst = findByIdOrName(net, c.target);
+  const sw = findByIdOrName(net, c.switchDevice);
+  if (!(src instanceof IpDevice) || !(dst instanceof IpDevice) || !(sw instanceof SwitchDevice)) {
+    return {
+      pass: false,
+      invalidRef: true,
+      detail: 'Invalid check reference: missing source, target, or switch device.',
+      evidence: [],
+    };
+  }
+  const targetPort = sw.getInterface(c.targetPort);
+  if (!targetPort) {
+    return {
+      pass: false,
+      invalidRef: true,
+      detail: `Invalid check reference: port ${c.targetPort} does not exist on ${sw.name}.`,
+      evidence: [],
+    };
+  }
+  const srcIface = src.interfaces.find((i) => i.ip && i.operationalUp);
+  const dstIface = dst.interfaces.find((i) => i.ip);
+  if (!srcIface?.ip || !dstIface?.ip) {
+    return {
+      pass: false,
+      detail: `${!srcIface?.ip ? src.name : dst.name} needs an active IPv4 interface in the exercise subnet.`,
+      evidence: [],
+    };
+  }
+  if (!dstIface.operationalUp || !targetPort.operationalUp || !targetPort.link) {
+    return {
+      pass: false,
+      detail: `${dst.name} must remain connected and UP on ${sw.name}:${c.targetPort} so VLAN membership causes the isolation.`,
+      evidence: [
+        `${dst.name}:${dstIface.name} operational=${dstIface.operationalUp}`,
+        `${sw.name}:${c.targetPort} operational=${targetPort.operationalUp}`,
+      ],
+    };
+  }
+  if (!subnetMatch(srcIface.ip.addr, srcIface.ip.prefix, dstIface.ip.addr, dstIface.ip.prefix)) {
+    return {
+      pass: false,
+      detail: `${src.name} and ${dst.name} must remain in the same IPv4 subnet.`,
+      evidence: [
+        `${src.name}=${ipToString(srcIface.ip.addr)}/${srcIface.ip.prefix}`,
+        `${dst.name}=${ipToString(dstIface.ip.addr)}/${dstIface.ip.prefix}`,
+      ],
+    };
+  }
+  const cfg = sw.getPortConfig(c.targetPort);
+  if (cfg.mode !== 'access' || cfg.accessVlan !== c.expectedTargetVlan) {
+    return {
+      pass: false,
+      detail: `${sw.name}:${c.targetPort} must be access VLAN ${c.expectedTargetVlan} (current: ${cfg.mode} VLAN ${cfg.accessVlan}).`,
+      evidence: [`${sw.name}:${c.targetPort} mode=${cfg.mode} accessVlan=${cfg.accessVlan}`],
+    };
+  }
+
+  const baselineProbe = runIsolatedPing(net, c.source, c.target);
+  if (!baselineProbe.validProbe || baselineProbe.ok) {
+    return {
+      pass: false,
+      detail: baselineProbe.ok
+        ? `${c.source} unexpectedly reached ${c.target} across VLAN ${c.sharedVlan} and VLAN ${c.expectedTargetVlan}.`
+        : baselineProbe.reason,
+      evidence: [`Isolated ping (${c.source} -> ${c.target} on VLAN ${c.expectedTargetVlan}): ${baselineProbe.reason}`],
+    };
+  }
+
+  // Counterfactual probe: move ONLY targetPort into sharedVlan and confirm reachability returns.
+  const verifyClone = isolatedNetwork(net);
+  const cloneSw = findByIdOrName(verifyClone, c.switchDevice);
+  if (!(cloneSw instanceof SwitchDevice)) {
+    return { pass: false, detail: 'Counterfactual switch missing', evidence: [] };
+  }
+  cloneSw.setAccessVlan(c.targetPort, c.sharedVlan);
+  const sharedProbe = runPing(verifyClone, c.source, c.target);
+  const evidence = [
+    `${dst.name} attached UP (${ipToString(dstIface.ip.addr)}/${dstIface.ip.prefix}) on ${sw.name}:${c.targetPort} VLAN ${c.expectedTargetVlan}`,
+    `Current VLAN ${c.expectedTargetVlan} probe: ${baselineProbe.reason}`,
+    `Counterfactual VLAN ${c.sharedVlan} probe on copy: ${sharedProbe.reason}`,
+  ];
+  if (!sharedProbe.ok) {
+    return {
+      pass: false,
+      detail: `${c.source} still could not reach ${c.target} even when ${sw.name}:${c.targetPort} was moved to VLAN ${c.sharedVlan} (${sharedProbe.reason}).`,
+      evidence,
+    };
+  }
+  return {
+    pass: true,
+    detail: `isolated on VLAN ${c.expectedTargetVlan}; moving ${sw.name}:${c.targetPort} to VLAN ${c.sharedVlan} restores reachability`,
+    evidence,
+  };
 }
 
 function checkOspfFailover(net: Network, check: Extract<LabCheck, { check: 'ospfFailover' }>) {
@@ -327,7 +511,9 @@ function checkLabel(c: LabCheck): string {
     case 'httpGetCheck':
       return `HTTP GET ${c.url} -> ${c.expectedStatus}`;
     case 'wifiAssociated':
-      return `${c.client} associated to ${c.ap} (${c.ssid})`;
+      return `${c.client} associated to ${c.ap} (${c.ssid}${c.security ? `, ${c.security.toUpperCase()}` : ''})`;
+    case 'vlanIsolation':
+      return `${c.source} → ${c.target} isolated by VLAN ${c.expectedTargetVlan} on ${c.switchDevice}:${c.targetPort}`;
     case 'dynamicRoute':
       return `${c.device} learns ${c.network}/${c.prefix} via ${c.protocol.toUpperCase()}`;
     case 'ospfNeighbors':
@@ -359,34 +545,77 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
     switch (c.check) {
       case 'interfaceIPv4': {
         const dev = findByIdOrName(net, c.device);
-        const iface = dev?.getInterface(c.port);
+        if (!dev) return { index, label, pass: false, invalidRef: true, detail: `device "${c.device}" not found` };
+        const iface = dev.getInterface(c.port);
+        if (!iface && !isVirtualPortName(c.port)) {
+          return { index, label, pass: false, invalidRef: true, detail: `port ${c.port} does not exist on ${dev.name}` };
+        }
         if (!iface?.ip) return { index, label, pass: false, detail: 'no IPv4 configured' };
         const got = `${ipToString(iface.ip.addr)}/${iface.ip.prefix}`;
         const pass = ipToString(iface.ip.addr) === c.address && iface.ip.prefix === c.prefix;
-        return { index, label, pass, detail: `current: ${got}` };
+        return {
+          index,
+          label,
+          pass,
+          detail: `current: ${got}`,
+          evidence: [`${dev.name}:${iface.name} IPv4=${got} (expected ${c.address}/${c.prefix})`],
+        };
       }
       case 'interfaceUp': {
         const dev = findByIdOrName(net, c.device);
-        const iface = dev?.getInterface(c.port);
-        if (!iface) return { index, label, pass: false, detail: 'interface not found' };
+        if (!dev) return { index, label, pass: false, invalidRef: true, detail: `device "${c.device}" not found` };
+        const iface = dev.getInterface(c.port);
+        if (!iface) {
+          return isVirtualPortName(c.port)
+            ? { index, label, pass: false, detail: 'interface not created yet' }
+            : { index, label, pass: false, invalidRef: true, detail: `port ${c.port} does not exist on ${dev.name}` };
+        }
         const pass = iface.operationalUp;
         const detail = !iface.up ? 'administratively down' : !iface.link ? 'no cable attached' : 'up/up';
-        return { index, label, pass, detail };
+        return {
+          index,
+          label,
+          pass,
+          detail,
+          evidence: [`${dev.name}:${iface.name} admin=${iface.up ? 'up' : 'down'} linked=${Boolean(iface.link)}`],
+        };
       }
       case 'linkPresent': {
         const aDev = findByIdOrName(net, c.link.a.device);
         const bDev = findByIdOrName(net, c.link.b.device);
-        const aIface = aDev?.getInterface(c.link.a.port);
-        const bIface = bDev?.getInterface(c.link.b.port);
-        const pass = Boolean(aIface?.link && bIface && aIface.link.other(aIface) === bIface);
-        return { index, label, pass, detail: pass ? 'connected' : 'missing required link' };
+        if (!aDev || !bDev) {
+          return { index, label, pass: false, invalidRef: true, detail: 'missing link endpoint device' };
+        }
+        const aIface = aDev.getInterface(c.link.a.port);
+        const bIface = bDev.getInterface(c.link.b.port);
+        if (!aIface || !bIface) {
+          return { index, label, pass: false, invalidRef: true, detail: 'missing link endpoint port' };
+        }
+        const pass = Boolean(aIface.link && aIface.link.other(aIface) === bIface);
+        return {
+          index,
+          label,
+          pass,
+          detail: pass ? 'connected' : 'missing required link',
+          evidence: [
+            pass
+              ? `Link active: ${aDev.name}:${aIface.name} ↔ ${bDev.name}:${bIface.name}`
+              : `${aDev.name}:${aIface.name} is not linked directly to ${bDev.name}:${bIface.name}`,
+          ],
+        };
       }
       case 'gateway': {
         const dev = findByIdOrName(net, c.device);
         if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
         const def = dev.staticRoutes.find((r) => r.prefix === 0);
         const got = def && def.via !== null ? ipToString(def.via) : 'none';
-        return { index, label, pass: got === c.address, detail: `gateway: ${got}` };
+        return {
+          index,
+          label,
+          pass: got === c.address,
+          detail: `gateway: ${got}`,
+          evidence: [`${dev.name} default route (0.0.0.0/0) = ${got} (expected ${c.address})`],
+        };
       }
       case 'routePresent': {
         const dev = findByIdOrName(net, c.device);
@@ -405,39 +634,69 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass: Boolean(match),
           detail: match ? 'present' : 'missing static route',
+          evidence: [`${dev.name} static routes checked for ${c.network}/${c.prefix} via ${c.via}`],
         };
       }
       case 'ping': {
         const probe = runIsolatedPing(net, c.source, c.destination);
+        if (!probe.validProbe) {
+          return {
+            index,
+            label,
+            pass: false,
+            invalidRef: true,
+            detail: `Invalid check reference or setup: ${probe.reason}`,
+            evidence: [`Isolated probe could not start: ${probe.reason}`],
+          };
+        }
         return {
           index,
           label,
           pass: probe.ok === c.success,
           detail: probe.reason,
+          evidence: [
+            `Isolated probe ${c.source} (${probe.srcIp}) → ${c.destination} (${probe.dstIp}): ${probe.reason}`,
+            `Expected ${c.success ? 'reply' : 'no reply'}; ARP frames=${probe.arpCount}`,
+          ],
         };
       }
+      case 'vlanIsolation':
+        return { index, label, ...checkVlanIsolation(net, c) };
       case 'coldArpExchange': {
         const probe = runIsolatedPing(net, c.source, c.destination);
-        const pass = probe.ok && probe.arpCount >= 2;
+        const pass = probe.validProbe && probe.ok && probe.arpCount >= 2;
         return {
           index,
           label,
           pass,
+          invalidRef: !probe.validProbe,
           detail: pass
             ? `${probe.arpCount} ARP frames observed`
             : `${probe.reason} (ARP frames: ${probe.arpCount})`,
+          evidence: [`Cold-ARP isolated probe: ${probe.reason}; ARP frames=${probe.arpCount}`],
         };
       }
       case 'switchPortVlan': {
         const dev = findByIdOrName(net, c.device);
-        if (!(dev instanceof SwitchDevice)) return { index, label, pass: false, detail: 'not a switch' };
+        if (!(dev instanceof SwitchDevice)) {
+          return { index, label, pass: false, invalidRef: true, detail: 'not a switch' };
+        }
+        if (!dev.getInterface(c.port)) {
+          return { index, label, pass: false, invalidRef: true, detail: `port ${c.port} does not exist on ${dev.name}` };
+        }
         const cfg = dev.getPortConfig(c.port);
         if (cfg.mode !== c.mode) {
-          return { index, label, pass: false, detail: `current mode: ${cfg.mode}` };
+          return { index, label, pass: false, detail: `current mode: ${cfg.mode}`, evidence: [`${dev.name}:${c.port} mode=${cfg.mode}`] };
         }
         if (c.mode === 'access' && c.accessVlan !== undefined) {
           const pass = cfg.accessVlan === c.accessVlan;
-          return { index, label, pass, detail: `access VLAN ${cfg.accessVlan}` };
+          return {
+            index,
+            label,
+            pass,
+            detail: `access VLAN ${cfg.accessVlan}`,
+            evidence: [`${dev.name}:${c.port} mode=access VLAN=${cfg.accessVlan} (expected ${c.accessVlan})`],
+          };
         }
         if (c.mode === 'trunk' && c.allowedVlan !== undefined) {
           const pass = dev.isVlanAllowed(c.port, c.allowedVlan);
@@ -446,6 +705,7 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
             label,
             pass,
             detail: `allowed: ${cfg.allowedVlans === 'all' ? 'all' : cfg.allowedVlans.join(',')}`,
+            evidence: [`${dev.name}:${c.port} trunk allowed=${cfg.allowedVlans === 'all' ? 'all' : cfg.allowedVlans.join(',')}`],
           };
         }
         return { index, label, pass: true, detail: cfg.mode };
@@ -474,6 +734,10 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass: match,
           detail: tr.hops.length ? `hops: ${tr.hops.join(' → ')} (${tr.reason})` : tr.reason,
+          evidence: [
+            `Expected hops: ${c.expectedHops.join(' → ')}`,
+            `Observed hops: ${tr.hops.length ? tr.hops.join(' → ') : 'none'} (${tr.reason})`,
+          ],
         };
       }
       case 'stpRoot': {
@@ -525,12 +789,18 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
       }
       case 'ipInRange': {
         const dev = findByIdOrName(net, c.device);
-        const iface = dev?.getInterface(c.port);
+        if (!dev) return { index, label, pass: false, invalidRef: true, detail: `device "${c.device}" not found` };
+        const iface = dev.getInterface(c.port);
+        if (!iface && !isVirtualPortName(c.port)) {
+          return { index, label, pass: false, invalidRef: true, detail: `port ${c.port} does not exist on ${dev.name}` };
+        }
         if (!iface?.ip) return { index, label, pass: false, detail: 'unassigned' };
         const lo = parseIp(c.start);
         const hi = parseIp(c.end);
-        if (lo === null || hi === null) return { index, label, pass: false, detail: 'invalid range' };
+        if (lo === null || hi === null) return { index, label, pass: false, invalidRef: true, detail: 'invalid range' };
         const addr = iface.ip.addr >>> 0;
+        const addrStr = `${ipToString(addr)}/${iface.ip.prefix}`;
+        let leaseEvidence = `Range check: ${addrStr} within ${c.start}–${c.end}/${c.prefix}`;
         if (c.leaseFrom) {
           const server = findByIdOrName(net, c.leaseFrom);
           const binding = dev instanceof IpDevice ? dev.dhcpBinding : null;
@@ -541,14 +811,17 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           if (!hasLease) return {
             index, label, pass: false,
             detail: `Request a DHCP lease on ${iface.name} and check for DHCPACK from ${c.leaseFrom}.`,
+            evidence: [leaseEvidence, `Active DHCP lease from ${c.leaseFrom}: not verified`],
           };
+          leaseEvidence = `DHCP lease confirmed from ${c.leaseFrom} (${ipToString(binding!.serverIp)}) for MAC ${iface.mac}`;
         }
         const pass = iface.ip.prefix === c.prefix && addr >= (lo >>> 0) && addr <= (hi >>> 0);
         return {
           index,
           label,
           pass,
-          detail: `current: ${ipToString(addr)}/${iface.ip.prefix}`,
+          detail: `current: ${addrStr}`,
+          evidence: [`Interface ${dev?.name ?? c.device}:${iface.name} = ${addrStr}`, leaseEvidence],
         };
       }
       case 'dnsResolve': {
@@ -556,9 +829,15 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
         const src = findByIdOrName(clone, c.source);
         if (!(src instanceof IpDevice)) return { index, label, pass: false, detail: 'missing source' };
         if (src.nameserver === null) return { index, label, pass: false, detail: 'no DNS server set' };
-        const { answer } = resolveForCheck(clone, src, c.hostname, c.fallbackHostname);
+        const { answer, name } = resolveForCheck(clone, src, c.hostname, c.fallbackHostname);
         const got = typeof answer === 'number' ? ipToString(answer) : answer ?? 'name not found';
-        return { index, label, pass: got === c.expectedIp, detail: `resolved: ${got}` };
+        return {
+          index,
+          label,
+          pass: got === c.expectedIp,
+          detail: `resolved: ${got}`,
+          evidence: [`Isolated UDP/53 query to ${ipToString(src.nameserver)} for "${name}": ${got}`],
+        };
       }
       case 'httpGetCheck': {
         const target = parseHttpTarget(c.url);
@@ -590,13 +869,14 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
           label,
           pass: status === c.expectedStatus,
           detail: status !== null ? `HTTP ${status}` : `failed: ${errDetail}`,
+          evidence: [`Isolated HTTP GET http://${ipToString(dstIp)}:${target.port}${target.path}: ${status !== null ? `HTTP ${status}` : errDetail}`],
         };
       }
       case 'wifiAssociated': {
         const client = findByIdOrName(net, c.client);
         const ap = findByIdOrName(net, c.ap);
         if (!client || !(ap instanceof ApDevice)) {
-          return { index, label, pass: false, detail: 'client or AP not found' };
+          return { index, label, pass: false, invalidRef: true, detail: 'client or AP not found' };
         }
         const link = [...net.links.values()].find(
           (l) =>
@@ -605,12 +885,26 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
         );
         if (!link) return { index, label, pass: false, detail: 'no wireless link to AP' };
         const st = link.associationStatus;
+        const wifiEvidence = [
+          `AP ${ap.name} SSID="${ap.ssid}", security=${ap.wifiSecurity.toUpperCase()}`,
+          `Link association: ${st.reason}`,
+        ];
+        if (c.security && ap.wifiSecurity !== c.security) {
+          return {
+            index,
+            label,
+            pass: false,
+            detail: `AP security is ${ap.wifiSecurity.toUpperCase()} (expected ${c.security.toUpperCase()})`,
+            evidence: wifiEvidence,
+          };
+        }
         const pass = st.ok && ap.ssid === c.ssid;
         return {
           index,
           label,
           pass,
           detail: ap.ssid !== c.ssid ? `AP SSID is "${ap.ssid}" (expected "${c.ssid}")` : st.reason,
+          evidence: wifiEvidence,
         };
       }
       case 'dynamicRoute': {
@@ -663,14 +957,117 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
       }
       case 'natEnabled': {
         const dev = findByIdOrName(net, c.device);
-        if (!(dev instanceof IpDevice)) return { index, label, pass: false, detail: 'not an IP device' };
+        if (!(dev instanceof IpDevice)) {
+          return { index, label, pass: false, invalidRef: true, detail: 'not an IP device' };
+        }
+        const outIface = dev.getInterface(c.outIface);
+        if (!outIface) {
+          return { index, label, pass: false, invalidRef: true, detail: `port ${c.outIface} does not exist on ${dev.name}` };
+        }
         const nat = dev.fw.nat.postrouting;
         const match = nat.declared && nat.rules.some((r) => r.action.type === 'masquerade' && r.match.oif === c.outIface);
+        if (!match) {
+          return { index, label, pass: false, detail: `no NAT rule on ${c.outIface}` };
+        }
+        if (!c.source || (!c.url && !c.destination)) {
+          return { index, label, pass: true, detail: `masquerade active on ${c.outIface}` };
+        }
+        const clone = isolatedNetwork(net);
+        const cloneRouter = findByIdOrName(clone, c.device);
+        const cloneSrc = findByIdOrName(clone, c.source);
+        const cloneWanIp = cloneRouter?.getInterface(c.outIface)?.ip?.addr;
+        const srcIface =
+          cloneSrc instanceof IpDevice
+            ? (cloneSrc.interfaces.find((i) => i.ip && i.operationalUp) ?? cloneSrc.interfaces.find((i) => i.ip))
+            : undefined;
+        const srcIp = srcIface?.ip?.addr;
+        if (!(cloneRouter instanceof IpDevice) || !(cloneSrc instanceof IpDevice) || cloneWanIp === undefined || srcIp === undefined) {
+          return { index, label, pass: false, invalidRef: true, detail: 'NAT probe source or WAN interface missing IPv4' };
+        }
+        const srcIpStr = ipToString(srcIp);
+        const expectedWanIp = c.expectedTranslatedIp ?? ipToString(cloneWanIp);
+        let probeOk = false;
+        let probeNote = '';
+        let expectedDstIpStr: string | null = null;
+        let expectedProto: number | null = null;
+        let expectedDstPort: number | null = null;
+        if (c.url) {
+          const target = parseHttpTarget(c.url);
+          if (!target) return { index, label, pass: false, invalidRef: true, detail: 'invalid NAT probe URL' };
+          let dstIp = parseIp(target.host);
+          let host = target.host;
+          if (dstIp === null && cloneSrc.nameserver !== null) {
+            const dns = resolveForCheck(clone, cloneSrc, host);
+            if (typeof dns.answer === 'number') {
+              dstIp = dns.answer;
+              host = dns.name;
+            }
+          }
+          if (dstIp === null) {
+            return { index, label, pass: false, detail: `NAT probe could not resolve ${target.host}` };
+          }
+          expectedDstIpStr = ipToString(dstIp);
+          expectedProto = 6;
+          expectedDstPort = target.port;
+          clone.traceLog.length = 0;
+          let status: number | null = null;
+          let errDetail = 'timeout';
+          const callErr = cloneSrc.httpGet(dstIp, target.port, target.path, host, 4_000, (r) => {
+            if (r.ok) status = r.status;
+            else errDetail = r.error;
+          });
+          if (callErr) return { index, label, pass: false, detail: callErr };
+          clone.scheduler.advanceTo(clone.scheduler.now + 8_000);
+          probeOk = status !== null && status >= 200 && status < 400;
+          probeNote = status !== null ? `HTTP ${status}` : errDetail;
+        } else if (c.destination) {
+          clone.traceLog.length = 0;
+          const pingRes = runPing(clone, c.source, c.destination);
+          probeOk = pingRes.ok;
+          probeNote = pingRes.reason;
+          expectedDstIpStr = pingRes.dstIp ?? null;
+          expectedProto = 1;
+        }
+        const natEvents = clone.traceLog.filter(
+          (t) =>
+            t.protocol === 'nat' &&
+            t.action === 'nat-snat' &&
+            t.deviceId === cloneRouter.id &&
+            t.iface === c.outIface &&
+            t.srcIp === srcIpStr &&
+            t.translatedSrcIp === expectedWanIp &&
+            (expectedDstIpStr === null || t.dstIp === expectedDstIpStr) &&
+            (expectedProto === null || t.ipProtocol === expectedProto) &&
+            (expectedDstPort === null || t.dstPort === expectedDstPort),
+        );
+        const natEvidence = [
+          `Isolated probe: ${c.source} (${srcIpStr}) → ${c.url ?? c.destination} (${probeNote})`,
+          `Egress ${cloneRouter.name}:${c.outIface} SNAT translations to ${expectedWanIp}: ${natEvents.length}`,
+        ];
+        if (!probeOk) {
+          return {
+            index,
+            label,
+            pass: false,
+            detail: `NAT rule configured on ${c.outIface}, but probe failed (${probeNote})`,
+            evidence: natEvidence,
+          };
+        }
+        if (natEvents.length === 0) {
+          return {
+            index,
+            label,
+            pass: false,
+            detail: `Traffic from ${srcIpStr} succeeded without NAT translation to ${expectedWanIp} on ${cloneRouter.name}:${c.outIface} (0 translations)`,
+            evidence: natEvidence,
+          };
+        }
         return {
           index,
           label,
-          pass: Boolean(match),
-          detail: match ? `masquerade active on ${c.outIface}` : `no NAT rule on ${c.outIface}`,
+          pass: true,
+          detail: `${natEvents.length} translation(s): ${srcIpStr} -> ${expectedWanIp} on ${c.outIface}`,
+          evidence: natEvidence,
         };
       }
       case 'ipv6RoutingEnabled': {
@@ -685,22 +1082,35 @@ export function gradeLab(net: Network, lab: LabDefinition): LabGradeReport {
       }
       case 'ping6': {
         const probe = runIsolatedPing6(net, c.source, c.destination);
+        if (!probe.validProbe) {
+          return {
+            index,
+            label,
+            pass: false,
+            invalidRef: true,
+            detail: `Invalid check reference or setup: ${probe.reason}`,
+          };
+        }
         return { index, label, pass: probe.ok === c.success, detail: probe.reason };
       }
       case 'ndpExchange': {
         const probe = runIsolatedPing6(net, c.source, c.destination);
-        const pass = probe.ok && probe.ndpCount >= 2;
+        const pass = probe.validProbe && probe.ok && probe.ndpCount >= 2;
         return {
           index,
           label,
           pass,
+          invalidRef: !probe.validProbe,
           detail: pass ? `${probe.ndpCount} NDP frames observed` : `${probe.reason} (NDP frames: ${probe.ndpCount})`,
         };
       }
       case 'portSecurity': {
         const dev = findByIdOrName(net, c.device);
         if (!(dev instanceof SwitchDevice)) {
-          return { index, label, pass: false, detail: 'not a switch' };
+          return { index, label, pass: false, invalidRef: true, detail: 'not a switch' };
+        }
+        if (!dev.getInterface(c.port)) {
+          return { index, label, pass: false, invalidRef: true, detail: `port ${c.port} does not exist on ${dev.name}` };
         }
         const st = dev.portSecurity.get(c.port);
         if (!st?.enabled) {

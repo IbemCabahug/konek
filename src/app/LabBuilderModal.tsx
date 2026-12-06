@@ -6,6 +6,7 @@ import {
   copyJsonToClipboard,
   downloadOrShareJson,
   exportCustomLabJson,
+  validateLabCheckReferences,
 } from '../storage';
 
 interface LabBuilderModalProps {
@@ -59,6 +60,7 @@ export function LabBuilderModal({
   const [portA, setPortA] = useState(devices[0]?.interfaces[0]?.name ?? 'eth0');
   const [valA, setValA] = useState('192.168.10.10/24');
   const [valB, setValB] = useState('10');
+  const refErrors = validateLabCheckReferences(checks, network);
 
   const portsFor = (devId: string) =>
     network.devices.get(devId)?.interfaces.map((i) => i.name) ?? ['eth0'];
@@ -128,6 +130,10 @@ export function LabBuilderModal({
     }
     if (checks.length === 0) {
       setErr('Add at least one graded check.');
+      return null;
+    }
+    if (refErrors.length > 0) {
+      setErr(refErrors[0].message);
       return null;
     }
     return {
@@ -222,6 +228,13 @@ export function LabBuilderModal({
             </div>
           ))}
 
+          {refErrors.length > 0 && (
+            <div className="status-banner error" role="status">
+              {refErrors.map((e, i) => (
+                <div key={i}>{e.message}</div>
+              ))}
+            </div>
+          )}
           <div className="row">
             <select
               aria-label="Check type"

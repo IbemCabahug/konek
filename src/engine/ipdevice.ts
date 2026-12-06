@@ -1639,6 +1639,10 @@ export abstract class IpDevice extends Device {
         outPkt = { ...outPkt, l4: { ...l4, srcPort: mappedPort } };
       }
     }
+    const l4Proto =
+      pkt.l4.kind === 'icmp' ? 1 : pkt.l4.kind === 'tcp' ? 6 : pkt.l4.kind === 'udp' ? 17 : undefined;
+    const srcPort = pkt.l4.kind === 'tcp' || pkt.l4.kind === 'udp' ? pkt.l4.srcPort : undefined;
+    const dstPort = pkt.l4.kind === 'tcp' || pkt.l4.kind === 'udp' ? pkt.l4.dstPort : undefined;
     this.network.emitTrace({
       deviceId: this.id,
       deviceName: this.name,
@@ -1647,7 +1651,11 @@ export abstract class IpDevice extends Device {
       action: 'nat-snat',
       correlationId: correlationOf(pkt),
       srcIp: ipToString(pkt.src),
+      translatedSrcIp: ipToString(newSrc),
       dstIp: ipToString(outPkt.dst),
+      ...(l4Proto !== undefined ? { ipProtocol: l4Proto } : {}),
+      ...(srcPort !== undefined ? { srcPort } : {}),
+      ...(dstPort !== undefined ? { dstPort } : {}),
       reason: `NAT/PAT translated ${ipToString(pkt.src)} -> ${ipToString(newSrc)} on ${oiface.name}`,
     });
     return outPkt;

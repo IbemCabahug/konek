@@ -438,6 +438,39 @@ textarea {
   min-width: 0;
 }
 
+.check-evidence-toggle {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: var(--bg-elevated, var(--bg));
+  color: var(--text-muted, #64748b);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+@media (pointer: coarse) {
+  .check-evidence-toggle {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+}
+
+.check-evidence-toggle:focus-visible {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+}
+
+.lab-check-evidence {
+  margin: 4px 0 2px;
+  padding-left: 16px;
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+}
+
+.lab-check-evidence li + li {
+  margin-top: 2px;
+}
+
 .saved-row {
   display: flex;
   align-items: center;

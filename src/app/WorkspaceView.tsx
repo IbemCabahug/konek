@@ -39,8 +39,7 @@ import {
   downloadOrShareJson,
   exportCustomLabJson,
   exportProjectJson,
-  importProjectJson,
-  parseCustomLabJson,
+  parseImportedJsonText,
   readJsonFile,
 } from '../storage';
 import { DeviceGlyph, WbDeviceNode, type WbNode } from './DeviceNode';
@@ -53,6 +52,7 @@ import { LabOverlay } from './LabOverlay';
 import { LabBuilderModal } from './LabBuilderModal';
 import { networkConfigFingerprint } from './labState';
 import { describePort, resolvePortPairAction, selectDefaultPortPair } from './portPicker';
+import { useDialogFocusTrap } from './useDialogFocusTrap';
 
 const ADD_DEVICE_CHOICES: Array<{
   kind: DeviceKind;
@@ -152,7 +152,7 @@ interface WorkspaceViewProps {
     exercise?: LabDefinition,
   ) => Promise<void>;
   onSaveCustomLab: (file: CustomLabFile) => Promise<void>;
-  onLabPassed: (labId: string, passed: number, total: number) => Promise<void>;
+  onLabPassed: (lab: Pick<LabDefinition, 'id' | 'isCustom'>, passed: number, total: number) => Promise<void>;
 }
 
 function projectNodes(
@@ -355,28 +355,13 @@ function WorkspaceInner({
   connectFromRef.current = connectFrom;
   sendFromRef.current = sendFrom;
   dropDeviceRef.current = dropDeviceId;
+  const workspaceShellRef = useRef<HTMLDivElement>(null);
   const wsFileInputRef = useRef<HTMLInputElement>(null);
   const addDeviceReturnRef = useRef<HTMLElement | null>(null);
 
   const closeDeviceModal = useCallback(() => {
     setDeviceMenuOpen(false);
-    const trigger = addDeviceReturnRef.current;
-    if (trigger && typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => trigger.focus());
-    }
   }, []);
-
-  useEffect(() => {
-    if (!deviceMenuOpen) return;
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeDeviceModal();
-      }
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, [deviceMenuOpen, closeDeviceModal]);
 
   const closePortPicker = useCallback(() => {
     setPortPicker(null);
@@ -388,15 +373,35 @@ function WorkspaceInner({
       : node));
   }, []);
 
-  const pickerOpen = portPicker !== null;
-  useEffect(() => {
-    if (!pickerOpen) return;
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closePortPicker();
-    };
-    window.addEventListener('keydown', onEscape);
-    return () => window.removeEventListener('keydown', onEscape);
-  }, [closePortPicker, pickerOpen]);
+  const activeDialog = deviceMenuOpen
+    ? 'add-device'
+    : portPicker
+      ? 'port-picker'
+      : builderOpen
+        ? 'builder'
+        : jsonModal.open
+          ? 'json'
+          : devicesModalOpen
+            ? 'devices'
+            : moreOpen
+              ? 'more'
+              : null;
+
+  useDialogFocusTrap(
+    workspaceShellRef,
+    activeDialog,
+    () => {
+      switch (activeDialog) {
+        case 'add-device': closeDeviceModal(); break;
+        case 'port-picker': closePortPicker(); break;
+        case 'builder': setBuilderOpen(false); break;
+        case 'json': setJsonModal({ open: false, text: '' }); break;
+        case 'devices': setDevicesModalOpen(false); break;
+        case 'more': setMoreOpen(false); break;
+      }
+    },
+    activeDialog === 'add-device' ? addDeviceReturnRef : undefined,
+  );
 
   const [initialSnapshot] = useState(() =>
     serializeNetwork(initial.network, initial.positions, { includeRuntime: false }),
@@ -976,7 +981,7 @@ function WorkspaceInner({
     if (report.allPassed) {
       triggerHaptic([25, 40, 25, 40, 40]);
       try {
-        await onLabPassed(lab.id, report.passedCount, report.totalCount);
+        await onLabPassed(lab, report.passedCount, report.totalCount);
         setBanner({ text: `${lab.id} passed (${report.passedCount}/${report.totalCount})` });
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
@@ -1053,7 +1058,7 @@ function WorkspaceInner({
   };
 
   return (
-    <div className="app-shell">
+    <div ref={workspaceShellRef} className="app-shell">
       {/* Portrait: two compact bars */}
       <div className="ws-bars-portrait">
         <header className="ws-header">
@@ -1779,9 +1784,7 @@ function WorkspaceInner({
                 className="primary"
                 onClick={() => {
                   try {
-                    const parsedObj = JSON.parse(jsonModal.text) as { schema?: unknown };
-                    const importingLab = parsedObj?.schema === 'konek-lab';
-                    const imported = importingLab ? parseCustomLabJson(jsonModal.text) : importProjectJson(jsonModal.text);
+                    const imported = parseImportedJsonText(jsonModal.text);
                     if ((netRef.current.devices.size > 0 || lab) &&
                         !window.confirm('Replace the current project with this import?')) return;
                     clearWirePlayback();
@@ -1789,7 +1792,7 @@ function WorkspaceInner({
                     setSelectedTrace(null);
                     setSelectedEdgeId(null);
                     closePortPicker();
-                    if ('lab' in imported) {
+                    if (imported.kind === 'custom-lab') {
                       netRef.current = imported.network;
                       posRef.current = imported.positions;
                       sessionsRef.current.clear();

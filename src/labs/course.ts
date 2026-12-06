@@ -453,8 +453,8 @@ export const COURSE_MODULES: CourseModule[] = [
         summary: 'Use incrementing IPv4 TTL probes and ICMP Time Exceeded replies to locate missing routes.',
         analogy: 'Traceroute sends messengers with short timers (TTL 1, 2, 3...) — wherever the timer runs out, that router mails back a postcard saying "Stopped at my desk!"',
         keyPoints: [
-          'Traceroute sends probes starting at TTL=1 so each router decrements TTL to 0 and returns an ICMP Time Exceeded message.',
-          'A timeout (`*`) means no expected reply arrived. Filtering, rate limiting, packet loss or a missing return route can all cause this. Later hops may still reply.',
+          'Traceroute gives each probe a hop budget of 1, then 2, then 3; each forwarding router subtracts one, and the router that reduces the budget to zero can return ICMP Time Exceeded.',
+          'A `*` means no expected response arrived before the traceroute wait expired. Filtering, rate limiting, packet loss, or a missing return route can all cause this, while later hops may still reply.',
           'Use `tracert <IP>` on PCs (`traceroute <IP>` on routers) to isolate which hop stopped replying.',
         ],
         tryItSteps: [
@@ -571,6 +571,7 @@ export const COURSE_MODULES: CourseModule[] = [
         keyPoints: [
           'Routing Information Protocol version 2 (RIPv2) measures a path by router hops. Cisco’s default administrative distance for RIP is 120. Administrative distance compares route sources, while the hop count compares routes learned by RIP.',
           'The KONEK shortcut `router rip` enables RIPv2 on configured links. Cisco IOS also uses `version 2` and `network` statements to choose participating networks.',
+          'KONEK speeds up RIPv2 to one periodic update every 4 virtual seconds and expires unrefreshed routes after 14 virtual seconds (RFC 2453 describes a nominal 30-second periodic update and 180-second route timeout).',
           'Split horizon omits routes back out the interface they were learned from to prevent distance-vector loops.',
         ],
         tryItSteps: [
@@ -596,13 +597,13 @@ export const COURSE_MODULES: CourseModule[] = [
         summary: 'Form OSPF Area 0 adjacencies across a redundant triangle and watch SPF reconverge on link failure.',
         analogy: 'Each router builds a map of open roads. When a road closes and the routers learn about it, they can work out a detour.',
         keyPoints: [
-          'Open Shortest Path First (OSPF) routers exchange Hellos and Link-State Advertisements (LSAs) within Area 0 to build a shared topology map.',
+          'Open Shortest Path First (OSPF) routers exchange Hellos and Link-State Advertisements (LSAs) within Area 0 to build a shared topology map. Real OSPFv2 reaches Full after synchronizing link-state databases, whereas KONEK derives adjacency from Hello processing and labels the state FULL (simulated).',
           'Shortest Path First (SPF) chooses the path with the lowest total link cost. OSPFv2 runs directly over IPv4 using protocol number 89.',
           'KONEK models basic single-area adjacency, link-state updates and failover. On Cisco IOS a router process also needs participating interfaces configured for an area.',
         ],
         tryItSteps: [
           'Run `enable` → `configure terminal` → `router ospf 1` → `end` on `R1`. In this lab `R2` and `R3` already run OSPF.',
-          'Check `show ip ospf neighbor` (`FULL` state) and `show ip route` (`[O]` routes).',
+          'Check `show ip ospf neighbor` (`FULL (simulated)` state) and `show ip route` (`[O]` routes).',
           'Test `✉ Send` (`H1 → H2`). Disable R1’s current transit interface to H2 and test the alternate path after routes settle. Re-enable it before Check lab, which runs its own isolated failover test.',
         ],
         commands: [

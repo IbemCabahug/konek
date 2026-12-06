@@ -611,7 +611,10 @@ export function parseAndRestoreProject(jsonText: string): {
   network: Network;
   positions: Record<string, { x: number; y: number }>;
 } {
-  if (jsonText.length > MAX_IMPORT_BYTES) {
+  if (typeof jsonText !== 'string' || jsonText.length > MAX_IMPORT_BYTES) {
+    throw new Error(`Project file exceeds ${MAX_IMPORT_BYTES} byte limit`);
+  }
+  if (typeof TextEncoder !== 'undefined' && new TextEncoder().encode(jsonText).byteLength > MAX_IMPORT_BYTES) {
     throw new Error(`Project file exceeds ${MAX_IMPORT_BYTES} byte limit`);
   }
   const parsed: unknown = JSON.parse(jsonText);

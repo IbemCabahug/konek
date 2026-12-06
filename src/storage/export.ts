@@ -1,8 +1,29 @@
-import { IpDevice, ipToString, parseAndRestoreProject, type Network, type SaveFile } from '../engine';
+import {
+  ApDevice,
+  IpDevice,
+  L3SwitchDevice,
+  SwitchDevice,
+  ipToString,
+  parseAndRestoreProject,
+  restoreNetwork,
+  type Network,
+  type SaveFile,
+} from '../engine';
 import type { CustomLabFile, LabCheck, LabDefinition } from '../labs';
 
+export const MAX_IMPORT_JSON_BYTES = 1_048_576;
 const MAX_LAB_JSON_CHARS = 1_000_000;
 const CUSTOM_ID_RE = /^[A-Za-z0-9_-]{2,40}$/;
+const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+export function assertJsonWithinSizeLimit(rawText: string, maxBytes = MAX_IMPORT_JSON_BYTES): void {
+  if (typeof rawText !== 'string' || rawText.length > maxBytes) {
+    throw new Error(`Imported JSON exceeds ${maxBytes} byte limit`);
+  }
+  if (utf8Encoder && utf8Encoder.encode(rawText).byteLength > maxBytes) {
+    throw new Error(`Imported JSON exceeds ${maxBytes} byte limit`);
+  }
+}
 
 function isNonEmptyString(v: unknown, maxLen = 240): v is string {
   return typeof v === 'string' && v.trim().length > 0 && v.length <= maxLen;
@@ -130,7 +151,8 @@ function validateLabCheck(raw: unknown): raw is LabCheck {
       return (
         isNonEmptyString(c.client, 40) &&
         isNonEmptyString(c.ap, 40) &&
-        isNonEmptyString(c.ssid, 64)
+        isNonEmptyString(c.ssid, 64) &&
+        (c.security === undefined || c.security === 'open' || c.security === 'wpa2')
       );
     case 'dynamicRoute':
       return (
@@ -151,7 +173,25 @@ function validateLabCheck(raw: unknown): raw is LabCheck {
         (c.proto === undefined || c.proto === 'icmp' || c.proto === 'tcp' || c.proto === 'udp')
       );
     case 'natEnabled':
-      return isNonEmptyString(c.device, 40) && isNonEmptyString(c.outIface, 24);
+      return (
+        isNonEmptyString(c.device, 40) &&
+        isNonEmptyString(c.outIface, 24) &&
+        (c.source === undefined || isNonEmptyString(c.source, 40)) &&
+        (c.destination === undefined || isNonEmptyString(c.destination, 40)) &&
+        (c.url === undefined || isNonEmptyString(c.url, 200)) &&
+        (c.expectedTranslatedIp === undefined || isNonEmptyString(c.expectedTranslatedIp, 32))
+      );
+    case 'vlanIsolation':
+      return (
+        isNonEmptyString(c.source, 40) &&
+        isNonEmptyString(c.target, 40) &&
+        isNonEmptyString(c.switchDevice, 40) &&
+        isNonEmptyString(c.targetPort, 24) &&
+        typeof c.sharedVlan === 'number' &&
+        Number.isInteger(c.sharedVlan) &&
+        typeof c.expectedTargetVlan === 'number' &&
+        Number.isInteger(c.expectedTargetVlan)
+      );
     case 'portSecurity':
       return (
         isNonEmptyString(c.device, 40) &&
@@ -214,21 +254,12 @@ export function exportCustomLabJson(file: CustomLabFile): string {
   return JSON.stringify(file, null, 2);
 }
 
-export function parseCustomLabJson(rawText: string): {
+function validateCustomLabObject(raw: unknown): {
   file: CustomLabFile;
   lab: LabDefinition;
   network: Network;
   positions: Record<string, { x: number; y: number }>;
 } {
-  if (typeof rawText !== 'string' || rawText.length > MAX_LAB_JSON_CHARS) {
-    throw new Error('Custom lab JSON exceeds 1 MB limit');
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawText);
-  } catch {
-    throw new Error('Invalid custom lab JSON syntax');
-  }
   if (!raw || typeof raw !== 'object') {
     throw new Error('Custom lab JSON must be an object');
   }
@@ -265,7 +296,7 @@ export function parseCustomLabJson(rawText: string): {
   if (!obj.project || typeof obj.project !== 'object') {
     throw new Error('Custom lab must include a valid "project" SaveFile');
   }
-  const restored = parseAndRestoreProject(JSON.stringify(obj.project));
+  const restored = restoreNetwork(obj.project as SaveFile);
   const file: CustomLabFile = {
     schema: 'konek-lab',
     schemaVersion: 1,
@@ -276,13 +307,70 @@ export function parseCustomLabJson(rawText: string): {
     hints: Array.isArray(obj.hints) ? obj.hints.map((s) => s.trim()) : [],
     explanation: obj.explanation.trim(),
     checks: obj.checks as LabCheck[],
-    project: restored.save,
+    project: obj.project as SaveFile,
   };
   return {
     file,
     lab: customLabToDefinition(file),
     network: restored.network,
     positions: restored.positions,
+  };
+}
+
+export function parseCustomLabJson(rawText: string): {
+  file: CustomLabFile;
+  lab: LabDefinition;
+  network: Network;
+  positions: Record<string, { x: number; y: number }>;
+} {
+  try {
+    assertJsonWithinSizeLimit(rawText, MAX_LAB_JSON_CHARS);
+  } catch {
+    throw new Error('Custom lab JSON exceeds 1 MB limit');
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawText);
+  } catch {
+    throw new Error('Invalid custom lab JSON syntax');
+  }
+  return validateCustomLabObject(raw);
+}
+
+export type ParsedImportResult =
+  | {
+      kind: 'custom-lab';
+      file: CustomLabFile;
+      lab: LabDefinition;
+      network: Network;
+      positions: Record<string, { x: number; y: number }>;
+    }
+  | {
+      kind: 'project';
+      save: SaveFile;
+      network: Network;
+      positions: Record<string, { x: number; y: number }>;
+    };
+
+/**
+ * Enforces the import size limit before calling `JSON.parse`, then dispatches
+ * once on the decoded object to either Teacher Lab (`konek-lab`) or Project (`konek`) validation.
+ */
+export function parseImportedJsonText(rawText: string): ParsedImportResult {
+  assertJsonWithinSizeLimit(rawText, MAX_IMPORT_JSON_BYTES);
+  const parsed: unknown = JSON.parse(rawText);
+  if (parsed && typeof parsed === 'object' && (parsed as { schema?: unknown }).schema === 'konek-lab') {
+    assertJsonWithinSizeLimit(rawText, MAX_LAB_JSON_CHARS);
+    return {
+      kind: 'custom-lab',
+      ...validateCustomLabObject(parsed),
+    };
+  }
+  const restored = restoreNetwork(parsed as SaveFile);
+  return {
+    kind: 'project',
+    save: parsed as SaveFile,
+    ...restored,
   };
 }
 
@@ -355,4 +443,177 @@ export function buildStarterCustomLab(
     checks,
     project: save,
   };
+}
+
+function isVirtualInterfaceName(port: string): boolean {
+  return /^[^.]+\.\d+$/.test(port) || /^vlan\d+$/i.test(port);
+}
+
+function findDeviceRef(net: Network, idOrName: string) {
+  return net.devices.get(idOrName) ?? [...net.devices.values()].find((d) => d.name === idOrName) ?? null;
+}
+
+/**
+ * Validates that every device and physical port referenced by a custom lab's checks
+ * exists on the target network. Virtual subinterfaces, SVIs, and unbuilt linkPresent
+ * endpoints remain allowed so exercises can ask learners to build them.
+ */
+export function validateLabCheckReferences(
+  checks: LabCheck[],
+  network: Network,
+): { index: number; message: string }[] {
+  const errors: { index: number; message: string }[] = [];
+  const pushErr = (index: number, message: string) => errors.push({ index, message });
+
+  checks.forEach((c, index) => {
+    switch (c.check) {
+      case 'interfaceIPv4':
+      case 'interfaceUp': {
+        const dev = findDeviceRef(network, c.device);
+        if (!dev) {
+          pushErr(index, `Check #${index + 1}: device "${c.device}" does not exist.`);
+        } else if (!isVirtualInterfaceName(c.port) && !dev.getInterface(c.port)) {
+          pushErr(index, `Check #${index + 1}: port "${c.port}" does not exist on ${dev.name}.`);
+        }
+        break;
+      }
+      case 'linkPresent': {
+        const aDev = findDeviceRef(network, c.link.a.device);
+        const bDev = findDeviceRef(network, c.link.b.device);
+        if (!aDev) pushErr(index, `Check #${index + 1}: device "${c.link.a.device}" does not exist.`);
+        else if (!aDev.getInterface(c.link.a.port)) {
+          pushErr(index, `Check #${index + 1}: port "${c.link.a.port}" does not exist on ${aDev.name}.`);
+        }
+        if (!bDev) pushErr(index, `Check #${index + 1}: device "${c.link.b.device}" does not exist.`);
+        else if (!bDev.getInterface(c.link.b.port)) {
+          pushErr(index, `Check #${index + 1}: port "${c.link.b.port}" does not exist on ${bDev.name}.`);
+        }
+        break;
+      }
+      case 'gateway':
+      case 'routePresent':
+      case 'dhcpEnabled':
+      case 'dynamicRoute':
+      case 'ospfNeighbors':
+      case 'aclRulePresent':
+      case 'ipv6RoutingEnabled':
+      case 'subinterface': {
+        const dev = findDeviceRef(network, c.device);
+        if (!(dev instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: IP device "${c.device}" does not exist.`);
+        }
+        break;
+      }
+      case 'ipInRange': {
+        const dev = findDeviceRef(network, c.device);
+        if (!dev) {
+          pushErr(index, `Check #${index + 1}: device "${c.device}" does not exist.`);
+        } else if (!dev.getInterface(c.port)) {
+          pushErr(index, `Check #${index + 1}: port "${c.port}" does not exist on ${dev.name}.`);
+        }
+        if (c.leaseFrom && !(findDeviceRef(network, c.leaseFrom) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: DHCP server "${c.leaseFrom}" does not exist.`);
+        }
+        break;
+      }
+      case 'natEnabled': {
+        const dev = findDeviceRef(network, c.device);
+        if (!(dev instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: IP device "${c.device}" does not exist.`);
+        } else if (!dev.getInterface(c.outIface)) {
+          pushErr(index, `Check #${index + 1}: port "${c.outIface}" does not exist on ${dev.name}.`);
+        }
+        if (c.source && !(findDeviceRef(network, c.source) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: source device "${c.source}" does not exist.`);
+        }
+        if (c.destination && !(findDeviceRef(network, c.destination) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: destination device "${c.destination}" does not exist.`);
+        }
+        break;
+      }
+      case 'ping':
+      case 'ping6':
+      case 'coldArpExchange':
+      case 'ndpExchange':
+      case 'tracerouteHops': {
+        if (!(findDeviceRef(network, c.source) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: source device "${c.source}" does not exist.`);
+        }
+        if (!(findDeviceRef(network, c.destination) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: destination device "${c.destination}" does not exist.`);
+        }
+        break;
+      }
+      case 'dnsResolve':
+      case 'httpGetCheck': {
+        if (!(findDeviceRef(network, c.source) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: source device "${c.source}" does not exist.`);
+        }
+        break;
+      }
+      case 'ospfFailover': {
+        if (!(findDeviceRef(network, c.router) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: router "${c.router}" does not exist.`);
+        }
+        if (!(findDeviceRef(network, c.source) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: source "${c.source}" does not exist.`);
+        }
+        if (!(findDeviceRef(network, c.destination) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: destination "${c.destination}" does not exist.`);
+        }
+        break;
+      }
+      case 'switchPortVlan':
+      case 'portSecurity': {
+        const dev = findDeviceRef(network, c.device);
+        if (!(dev instanceof SwitchDevice)) {
+          pushErr(index, `Check #${index + 1}: switch "${c.device}" does not exist.`);
+        } else if (!dev.getInterface(c.port)) {
+          pushErr(index, `Check #${index + 1}: port "${c.port}" does not exist on ${dev.name}.`);
+        }
+        break;
+      }
+      case 'vlanIsolation': {
+        if (!(findDeviceRef(network, c.source) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: source "${c.source}" does not exist.`);
+        }
+        if (!(findDeviceRef(network, c.target) instanceof IpDevice)) {
+          pushErr(index, `Check #${index + 1}: target "${c.target}" does not exist.`);
+        }
+        const sw = findDeviceRef(network, c.switchDevice);
+        if (!(sw instanceof SwitchDevice)) {
+          pushErr(index, `Check #${index + 1}: switch "${c.switchDevice}" does not exist.`);
+        } else if (!sw.getInterface(c.targetPort)) {
+          pushErr(index, `Check #${index + 1}: port "${c.targetPort}" does not exist on ${sw.name}.`);
+        }
+        break;
+      }
+      case 'stpRoot': {
+        if (!(findDeviceRef(network, c.device) instanceof SwitchDevice)) {
+          pushErr(index, `Check #${index + 1}: switch "${c.device}" does not exist.`);
+        }
+        break;
+      }
+      case 'wifiAssociated': {
+        if (!findDeviceRef(network, c.client)) {
+          pushErr(index, `Check #${index + 1}: client "${c.client}" does not exist.`);
+        }
+        if (!(findDeviceRef(network, c.ap) instanceof ApDevice)) {
+          pushErr(index, `Check #${index + 1}: AP "${c.ap}" does not exist.`);
+        }
+        break;
+      }
+      case 'l3RoutingEnabled':
+      case 'sviIPv4': {
+        if (!(findDeviceRef(network, c.device) instanceof L3SwitchDevice)) {
+          pushErr(index, `Check #${index + 1}: Layer 3 switch "${c.device}" does not exist.`);
+        }
+        break;
+      }
+      case 'stpConverged':
+        break;
+    }
+  });
+
+  return errors;
 }

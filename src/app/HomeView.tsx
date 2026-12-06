@@ -3,6 +3,7 @@ import {
   ALL_LABS,
   COURSE_MODULES,
   findNextUnfinishedLesson,
+  getCustomLabProgress,
   type CourseLesson,
   type CustomLabFile,
   type LabProgressRecord,
@@ -17,6 +18,7 @@ import {
 import { KonekLogo } from './DeviceNode';
 import { SubnetDrillModal } from './SubnetDrillModal';
 import { CareerGuideModal } from './CareerGuideModal';
+import { useDialogFocusTrap } from './useDialogFocusTrap';
 
 const MODULE_BADGE_TITLES: Record<string, string> = {
   'MOD-0': 'First Link',
@@ -52,6 +54,7 @@ interface HomeViewProps {
   onNewTemplate: (key: 'A' | 'B') => void;
   onOpenLab: (labId: string) => void;
   onStartRandomOutage: () => void;
+  onStartSeededTicket: (seed?: number | string) => void;
   onOpenCustomLab: (file: CustomLabFile) => void;
   onDeleteCustomLab: (id: string) => void;
   onOpenProject: (project: StoredProject) => void;
@@ -72,6 +75,7 @@ export function HomeView({
   onNewTemplate,
   onOpenLab,
   onStartRandomOutage,
+  onStartSeededTicket,
   onOpenCustomLab,
   onDeleteCustomLab,
   onOpenProject,
@@ -90,13 +94,28 @@ export function HomeView({
     note?: string;
   } | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
+  const [ticketModalOpen, setTicketModalOpen] = useState(false);
+  const [ticketSeedInput, setTicketSeedInput] = useState('');
   const [subnetModalOpen, setSubnetModalOpen] = useState(false);
   const [careerGuideOpen, setCareerGuideOpen] = useState(false);
   const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const openDialog = activeLesson ? 'lesson' : importOpen ? 'import' : customExportModal ? 'export'
-    : noticesOpen ? 'notices' : subnetModalOpen ? 'subnet' : careerGuideOpen ? 'career' : null;
+  const openDialog = activeLesson
+    ? 'lesson'
+    : importOpen
+      ? 'import'
+      : customExportModal
+        ? 'export'
+        : noticesOpen
+          ? 'notices'
+          : ticketModalOpen
+            ? 'ticket'
+            : subnetModalOpen
+              ? 'subnet'
+              : careerGuideOpen
+                ? 'career'
+                : null;
 
   useLayoutEffect(() => {
     if (scrollRef.current && initialScrollTop > 0) {
@@ -104,53 +123,22 @@ export function HomeView({
     }
   }, [initialScrollTop]);
 
-  useLayoutEffect(() => {
-    if (!openDialog) return;
-    const dialog = scrollRef.current?.querySelector<HTMLElement>('[role="dialog"]');
-    if (!dialog) return;
-    const previouslyFocused = document.activeElement;
-    const controls = () => [...dialog.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, a[href]',
-    )].filter((control) => control.getClientRects().length > 0);
-    dialog.tabIndex = -1;
-    dialog.focus({ preventScroll: true });
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        switch (openDialog) {
-          case 'lesson': setActiveLesson(null); break;
-          case 'import':
-            if (!importPending.current) {
-              setImportOpen(false);
-              setImportErr(null);
-            }
-            break;
-          case 'export': setCustomExportModal(null); break;
-          case 'notices': setNoticesOpen(false); break;
-          case 'subnet': setSubnetModalOpen(false); break;
-          case 'career': setCareerGuideOpen(false); break;
+  useDialogFocusTrap(scrollRef, openDialog, () => {
+    switch (openDialog) {
+      case 'lesson': setActiveLesson(null); break;
+      case 'import':
+        if (!importPending.current) {
+          setImportOpen(false);
+          setImportErr(null);
         }
-      }
-      if (event.key !== 'Tab') return;
-      const tabbable = controls();
-      const first = tabbable[0];
-      const last = tabbable[tabbable.length - 1];
-      const focused = document.activeElement;
-      if (focused === dialog || !dialog?.contains(focused) || focused === (event.shiftKey ? first : last)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first)?.focus();
-      }
+        break;
+      case 'export': setCustomExportModal(null); break;
+      case 'notices': setNoticesOpen(false); break;
+      case 'ticket': setTicketModalOpen(false); break;
+      case 'subnet': setSubnetModalOpen(false); break;
+      case 'career': setCareerGuideOpen(false); break;
     }
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) {
-        previouslyFocused.focus({ preventScroll: true });
-      }
-    };
-  }, [openDialog]);
+  });
 
   const completedCount = ALL_LABS.filter((l) => progress[l.id]?.completed).length;
   const totalLabs = ALL_LABS.length;
@@ -227,6 +215,7 @@ export function HomeView({
                 <button className="primary" onClick={onStartRandomOutage}>
                   Random Outage
                 </button>
+                <button onClick={() => setTicketModalOpen(true)}>Seeded Ticket</button>
                 <button onClick={() => setSubnetModalOpen(true)}>Subnet Drill</button>
                 <button onClick={() => setCareerGuideOpen(true)}>Career Guide</button>
               </div>
@@ -291,7 +280,7 @@ export function HomeView({
                   <button className="primary" onClick={() => onOpenLab(nextLesson.labId!)}>
                     {isFreshStarter
                       ? `Start First Lab (${nextLesson.labId})`
-                      : `Open Lab (${nextLesson.labId})`}
+                      : `Start lab (${nextLesson.labId})`}
                   </button>
                 )}
               </div>
@@ -429,7 +418,7 @@ export function HomeView({
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {customLabs.map((cl) => {
-                const p = progress[cl.id];
+                const p = getCustomLabProgress(progress, cl.id);
                 return (
                   <div key={cl.id} className="saved-row">
                     <div className="saved-info">
@@ -803,6 +792,44 @@ export function HomeView({
               c3075e7fe65b7e17515d802eaef625bab751af58).
             </p>
             <button onClick={() => setNoticesOpen(false)}>Close</button>
+          </div>
+        </div>
+      )}
+
+      {ticketModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Seeded troubleshooting ticket">
+          <div className="modal-box">
+            <strong>Seeded Troubleshooting Ticket (L23)</strong>
+            <p className="muted" style={{ margin: 0 }}>
+              Launch a repeatable L23-based ticket. Share the same seed offline so learners or teachers reproduce the exact same broken PC and gateway.
+            </p>
+            <label htmlFor="ticket-seed-input">
+              <span className="muted">Seed (optional number or code)</span>
+              <input
+                id="ticket-seed-input"
+                name="ticketSeed"
+                type="text"
+                style={{ width: '100%' }}
+                value={ticketSeedInput}
+                onChange={(e) => setTicketSeedInput(e.target.value)}
+                placeholder="Leave blank for random, or enter e.g. 42"
+                aria-label="Ticket seed"
+              />
+            </label>
+            <div className="row">
+              <button
+                className="primary"
+                onClick={() => {
+                  const raw = ticketSeedInput.trim();
+                  setTicketModalOpen(false);
+                  setTicketSeedInput('');
+                  onStartSeededTicket(raw || undefined);
+                }}
+              >
+                {ticketSeedInput.trim() ? 'Open Seeded Ticket' : 'Start Random Ticket'}
+              </button>
+              <button onClick={() => setTicketModalOpen(false)}>Close</button>
+            </div>
           </div>
         </div>
       )}

@@ -1201,10 +1201,11 @@ export class IosCliSession implements CliSession {
   private formatOspfNeighbors(dev: IpDevice): string {
     if (!dev.ospfEnabled) return 'OSPF is not enabled.\n';
     if (dev.ospfNeighbors.size === 0) return 'No OSPF neighbors discovered.\n';
-    const lines = ['Neighbor ID     State    Address         Interface'];
+    const lines = ['Neighbor ID     State             Address         Interface'];
     for (const n of dev.ospfNeighbors.values()) {
+      const stateLabel = n.state === 'FULL' ? 'FULL (simulated)' : n.state;
       lines.push(
-        `${n.routerId.padEnd(16)}${n.state.padEnd(9)}${ipToString(n.ip).padEnd(16)}${n.ifaceName}`,
+        `${n.routerId.padEnd(16)}${stateLabel.padEnd(18)}${ipToString(n.ip).padEnd(16)}${n.ifaceName}`,
       );
     }
     return lines.join('\n') + '\n';

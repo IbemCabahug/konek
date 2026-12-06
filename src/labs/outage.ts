@@ -126,7 +126,7 @@ export function generateRandomOutage(indexOverride?: number): GeneratedOutage {
           'Run `wifi connect OFFICE-WiFi office2026` on LAPTOP1.',
         ],
         checks: [
-          { check: 'wifiAssociated', client: 'LAPTOP1', ap: 'AP1', ssid: 'OFFICE-WiFi' },
+          { check: 'wifiAssociated', client: 'LAPTOP1', ap: 'AP1', ssid: 'OFFICE-WiFi', security: 'wpa2' },
           { check: 'ping', source: 'LAPTOP1', destination: 'SRV1', success: true },
         ],
         explanation: 'A mismatched WPA2 passphrase prevents 802.11 association before any IP packets can leave wlan0.',

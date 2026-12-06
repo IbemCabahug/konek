@@ -4,6 +4,8 @@ import {
   buildBaseTopology,
   buildLabNetwork,
   generateRandomOutage,
+  generateSeededTicket,
+  labProgressKey,
   type AppMode,
   type CustomLabFile,
   type LabDefinition,
@@ -12,11 +14,11 @@ import {
 import {
   deleteCustomLab,
   deleteProject,
-  importProjectJson,
   listCustomLabs,
   listLabProgress,
   listProjects,
   parseCustomLabJson,
+  parseImportedJsonText,
   putCustomLab,
   putProject,
   resolveStoredProject,
@@ -26,6 +28,7 @@ import {
 } from '../storage';
 import { HomeView, type TrackFilter } from './HomeView';
 import { WorkspaceView, type WorkspaceSession } from './WorkspaceView';
+import { useDialogFocusTrap } from './useDialogFocusTrap';
 
 export function App() {
   const [projects, setProjects] = useState<StoredProject[]>([]);
@@ -37,7 +40,14 @@ export function App() {
     Extract<ResolvedStoredProject, { status: 'missing-exercise' }> | null
   >(null);
   const homeScrollTopRef = useRef(0);
+  const appShellRef = useRef<HTMLDivElement>(null);
   const [homeTrackFilter, setHomeTrackFilter] = useState<TrackFilter>('all');
+
+  useDialogFocusTrap(
+    appShellRef,
+    missingExercise ? 'missing-exercise' : null,
+    () => setMissingExercise(null),
+  );
 
   const refreshHome = useCallback(async () => {
     const [projs, prog, custom] = await Promise.allSettled([listProjects(), listLabProgress(), listCustomLabs()]);
@@ -95,6 +105,18 @@ export function App() {
     const gen = generateRandomOutage();
     setSession({
       projectId: `outage-${Date.now()}`,
+      name: gen.lab.title,
+      mode: 'troubleshooting',
+      lab: gen.lab,
+      network: gen.network,
+      positions: gen.positions,
+    });
+  };
+
+  const openSeededTicket = (seed?: number | string) => {
+    const gen = generateSeededTicket(seed);
+    setSession({
+      projectId: `ticket-${gen.seed}-${Date.now()}`,
       name: gen.lab.title,
       mode: 'troubleshooting',
       lab: gen.lab,
@@ -161,10 +183,15 @@ export function App() {
     setProjects((list) => [project, ...list.filter((p) => p.id !== project.id)]);
   };
 
-  const handleLabPassed = async (labId: string, passed: number, total: number) => {
-    if (labId.startsWith('OUTAGE-')) return;
+  const handleLabPassed = async (
+    lab: Pick<LabDefinition, 'id' | 'isCustom'>,
+    passed: number,
+    total: number,
+  ) => {
+    const progressKey = labProgressKey(lab);
+    if (!progressKey) return;
     await saveLabProgress({
-      labId,
+      labId: progressKey,
       completed: true,
       completedAt: Date.now(),
       passedChecks: passed,
@@ -192,7 +219,7 @@ export function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div ref={appShellRef} className="app-shell">
       <HomeView
         projects={projects}
         customLabs={customLabs}
@@ -208,6 +235,7 @@ export function App() {
         onNewTemplate={openTemplate}
         onOpenLab={openLab}
         onStartRandomOutage={openRandomOutage}
+        onStartSeededTicket={openSeededTicket}
         onOpenCustomLab={openCustomLab}
         onDeleteCustomLab={async (id) => {
           try {
@@ -228,9 +256,8 @@ export function App() {
         }}
         onImportJsonText={async (raw) => {
           try {
-            const parsedObj = JSON.parse(raw) as { schema?: unknown };
-            if (parsedObj?.schema === 'konek-lab') {
-              const imported = parseCustomLabJson(raw);
+            const imported = parseImportedJsonText(raw);
+            if (imported.kind === 'custom-lab') {
               await putCustomLab(imported.file);
               await refreshHome();
               setSession({
@@ -243,7 +270,6 @@ export function App() {
               });
               return null;
             }
-            const imported = importProjectJson(raw);
             setSession({
               projectId: `import-${Date.now()}`,
               name: 'Imported Project',
