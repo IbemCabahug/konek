@@ -78,15 +78,3 @@ export function recordAttempt(previous: SkillRecord | undefined, s: Attempt, now
   }
   return r;
 }
-
-// Concurrent tabs can add evidence, but must not erase a milestone or reuse a revealed task.
-export function mergeSkills(old: SkillRecord, next: SkillRecord): SkillRecord {
-  const newer = next.variation >= old.variation ? next : old;
-  const merged = { ...newer };
-  if (old.variation === next.variation) merged.blocked = [...new Set([...old.blocked, ...next.blocked])];
-  for (const key of times) {
-    if (old[key] !== undefined && next[key] !== undefined) merged[key] = Math.min(old[key]!, next[key]!);
-    else if (old[key] !== undefined || next[key] !== undefined) merged[key] = old[key] ?? next[key];
-  }
-  return merged;
-}

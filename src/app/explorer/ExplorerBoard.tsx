@@ -146,6 +146,18 @@ export function ExplorerBoard({
           );
         })}
       </div>
+      {editable && !simple && (
+        <details className="ex-list">
+          <summary>Device list</summary>
+          <div className="ex-row">
+            {ids.map((id) => (
+              <button key={id} aria-pressed={picked.includes(id)} onClick={() => choose(id)}>
+                Choose {scene.names[id]}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
       {scene.id === 'D02' && (
         <div>
           {ids

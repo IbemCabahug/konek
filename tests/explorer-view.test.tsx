@@ -53,3 +53,10 @@ it('offers a cable control and can replay evidence without motion or a new probe
   expect(player).toContain('Previous');
   expect(scene.network.now).toBe(now);
 });
+
+it('offers device list selection without dragging or using the diagram', () => {
+  const scene = buildScene('D03', 'a');
+  const html = renderToStaticMarkup(<ExplorerBoard scene={scene} editable onEdit={() => {}} />);
+  expect(html).toContain('Device list');
+  expect(html).toContain('Choose Switch');
+});

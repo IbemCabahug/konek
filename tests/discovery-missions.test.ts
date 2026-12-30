@@ -2,6 +2,19 @@ import { it, expect } from 'vitest';
 import { buildScene, cable, editScene, evaluateGoal, type Pair } from '../src/discovery/scenes';
 import { probe } from '../src/discovery/probe';
 import { missionFor } from '../src/discovery/missions';
+import { begin } from '../src/discovery/lesson';
+import { nextCase, recordAttempt } from '../src/discovery/progress';
+
+it.each(['D03', 'D05'] as const)('%s changes the repair after two assisted cases', (id) => {
+  const guided = recordAttempt(undefined, { ...begin(id, 'guided'), stage: 'complete' }, 1);
+  const a = recordAttempt(guided, { ...begin(id, 'a'), hints: 3 }, 2);
+  const b = recordAttempt(a, { ...begin(id, 'b'), hints: 3 }, 3);
+  const next = buildScene(id, nextCase(b, 4), b.variation);
+  const task = (s: typeof next) => [s.goals, [...s.network.links.keys()]];
+  expect(task(next)).not.toEqual(task(buildScene(id, 'b')));
+  expect(task(next)).not.toEqual(task(buildScene(id, 'a')));
+  expect(task(buildScene(id, 'review'))).not.toEqual(task(buildScene(id, 'a')));
+});
 
 for (const id of ['D02', 'D03', 'D04', 'D05'] as const) {
   it.each(['guided', 'a', 'b', 'review'] as const)(

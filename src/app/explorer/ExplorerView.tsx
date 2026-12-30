@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { advance, begin, canEdit, type Attempt, type LessonAction } from '../../discovery/lesson';
 import { nextCase, recordAttempt, type SkillRecord } from '../../discovery/progress';
 import { readSkills, writeSkill } from '../../storage/discovery';
@@ -32,6 +32,7 @@ export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
   const [form, setForm] = useState<Form>();
   const [current, setCurrent] = useState<Attempt>();
   const [busy, setBusy] = useState(false);
+  const [fallback, setFallback] = useState(false);
   const saving = useRef(false);
   const enter = async () => {
     setMode('loading');
@@ -48,26 +49,42 @@ export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
   };
   const save = async (s: Attempt) => {
     if (saving.current) return;
-    const record = recordAttempt(
-      records.find((r) => r.missionId === s.id),
-      s,
-      Date.now(),
-    );
-    setRecords((prev) => [...prev.filter((r) => r.missionId !== s.id), record]);
-    if (mode !== 'device') return;
+    const now = Date.now();
+    const update = (record: SkillRecord) =>
+      setRecords((prev) => [...prev.filter((r) => r.missionId !== s.id), record]);
+    const local = () =>
+      update(
+        recordAttempt(
+          records.find((r) => r.missionId === s.id),
+          s,
+          now,
+        ),
+      );
+    if (mode !== 'device') return local();
     saving.current = true;
     setBusy(true);
     try {
-      await writeSkill(record);
+      update(await writeSkill(s, now));
     } catch {
       setMode('temporary');
+      // Never disclose a saved challenge's answer if its assistance mark
+      // could not be committed. Offer help on a separate guided example.
+      if (s.variant !== 'guided' && (s.hints || s.firstCorrect === false)) {
+        setFallback(true);
+        setCurrent(begin(s.id, 'guided', s.variation));
+      } else local();
     } finally {
       saving.current = false;
       setBusy(false);
     }
   };
   const banner =
-    mode === 'temporary' ? <p role="alert">Progress is temporary. Offline storage is unavailable.</p> : null;
+    mode === 'temporary' ? (
+      <p role="alert">
+        Progress is temporary. Offline storage is unavailable.
+        {fallback && ' We opened a guided example so you can get help without changing your saved challenge.'}
+      </p>
+    ) : null;
   if (form) return <PilotView form={form} exit={() => setForm(undefined)} />;
   if (current)
     return (
@@ -76,7 +93,10 @@ export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
         initial={current}
         onHome={onHome}
         onStartB01={onStartB01}
-        onMap={() => setCurrent(undefined)}
+        onMap={() => {
+          setCurrent(undefined);
+          setFallback(false);
+        }}
         onRecord={save}
         guest={mode === 'guest'}
         busy={busy}
@@ -160,19 +180,29 @@ export function MissionView({
   const comparing = s.id === 'D03' || s.id === 'D05';
   const beforeCut = s.baseline && s.revision === 0 && scene.breakPair;
   const heading = useRef<HTMLHeadingElement>(null);
+  const question = useRef<HTMLHeadingElement>(null);
   const feedback = s.trip && explainTrip(scene, s.trip);
   const answer = mission.answers.find((a) => a.id === s.answer);
   const predicting = s.stage === 'predict';
   const testing = s.stage === 'experiment' || s.stage === 'observe';
+  useEffect(() => {
+    if (s.stage === 'explain') question.current?.focus();
+    else if (s.stage === 'predict' || s.stage === 'complete' || (s.seq === 0 && s.revision === 0))
+      heading.current?.focus();
+  }, [s.stage, s.attempt, s.seq, s.revision]);
   const send = async (action: LessonAction) => {
     if (busy) return;
     const next = advance(s, action);
     if (next.attempt !== s.attempt) setScene(buildScene(next.id, next.variant, next.variation));
-    if (next !== s && (next.hints > s.hints || next.stage === 'explain' || next.stage === 'complete'))
+    if (
+      next !== s &&
+      (next.hints > s.hints ||
+        (next.stage === 'explain' && (guided || next.firstCorrect === false)) ||
+        next.stage === 'complete')
+    )
       await onRecord(next);
     setNotice('');
     setState(next);
-    if (next.stage !== s.stage && !testing) heading.current?.focus();
   };
   const edit = (action: CableEdit) => {
     if (!editScene(scene, action)) {
@@ -300,7 +330,9 @@ export function MissionView({
           )}
           {s.stage === 'explain' && (
             <>
-              <h2>{mission.question}</h2>
+              <h2 ref={question} tabIndex={-1}>
+                {mission.question}
+              </h2>
               <div className="ex-answers">
                 {mission.answers.map((a) => (
                   <button key={a.id} onClick={() => send({ type: 'explain', choice: a.id })}>
@@ -317,7 +349,10 @@ export function MissionView({
                 {milestone(record)} ·{' '}
                 {guided
                   ? 'Try a different setup.'
-                  : s.hints || !s.firstCorrect
+                  : s.hints ||
+                      !s.firstCorrect ||
+                      record?.blocked.includes(s.variant) ||
+                      record?.variation !== s.variation
                     ? 'Try a fresh challenge without clues.'
                     : 'You solved a new case.'}
               </p>

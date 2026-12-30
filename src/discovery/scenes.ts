@@ -63,7 +63,8 @@ function classroom(id: MissionId, variant: CaseId, variation: number): Scene {
   const routed = id === 'D05';
   const guided = variant === 'guided';
   const { network } = buildBaseTopology(routed ? 'B' : 'A');
-  const index = { guided: 0, a: 1, b: 2, review: 3 }[variant] + (guided ? 0 : variation);
+  // Advance past both revealed practice variants, rather than replaying B as the new A.
+  const index = { guided: 0, a: 1, b: 2, review: 3 }[variant] + (guided ? 0 : variation * 2);
   const names: Record<string, string> = {
     H1: 'Mia',
     H2: 'Carlo',
@@ -91,7 +92,7 @@ function classroom(id: MissionId, variant: CaseId, variation: number): Scene {
   } else if (routed) {
     Object.assign(names, { H4: 'Jo', S2: 'Room B', R1: 'Router' });
     addPeer('H4', 2, 30);
-    const reverse = index % 3 === 2;
+    const reverse = index % 4 >= 2;
     goals.push(
       ...((reverse
         ? [

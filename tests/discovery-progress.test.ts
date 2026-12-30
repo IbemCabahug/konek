@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
 import { begin } from '../src/discovery/lesson';
-import { recordAttempt, nextCase, mergeSkills, validSkill } from '../src/discovery/progress';
+import { recordAttempt, nextCase, validSkill } from '../src/discovery/progress';
 import { readSkills } from '../src/storage/discovery';
 
 it('counts guided completion separately from a new independent repair and a delayed review', () => {
@@ -25,7 +25,9 @@ it('counts guided completion separately from a new independent repair and a dela
   expect(nextCase(passed, week + 40)).toBe('review');
   const done = recordAttempt(passed, review, week + 40);
   expect(done.retained).toBe(week + 40);
-  expect(mergeSkills(done, helped).retained).toBe(done.retained);
+  expect(recordAttempt(done, { ...independent, hints: 1 }, week + 45).retained).toBe(done.retained);
+  const assistedReview = recordAttempt(passed, { ...review, hints: 3 }, week + 40);
+  expect(recordAttempt(assistedReview, review, week + 45).retained).toBeUndefined();
   expect(validSkill(done)).toBe(true);
   expect(validSkill({ ...done, version: 2 })).toBe(false);
   expect(validSkill({ ...done, applied: 'yesterday' })).toBe(false);

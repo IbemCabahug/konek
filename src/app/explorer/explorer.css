@@ -14,6 +14,17 @@
   max-width: 560px;
   margin: auto;
 }
+.explorer summary {
+  cursor: pointer;
+  min-height: 48px;
+  padding: 12px 4px;
+  font-weight: 650;
+  color: var(--sea);
+}
+.ex-list button[aria-pressed='true'] {
+  background: #caf5e9;
+  outline: 2px solid var(--sea);
+}
 .ex-wrap fieldset {
   min-width: 0;
   margin: 0;
