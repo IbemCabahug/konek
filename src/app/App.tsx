@@ -231,7 +231,7 @@ export function App() {
   return (
     <div ref={appShellRef} className="app-shell">
       <HomeView
-        onExplore={() => setExploring(true)}
+        onExplore={import.meta.env.VITE_EXPLORER === '1' ? () => setExploring(true) : undefined}
         projects={projects}
         customLabs={customLabs}
         progress={progress}

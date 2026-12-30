@@ -17,18 +17,27 @@ export function probe({ network, revision }: Scene, from: string, to: string): T
   const { onWireTransfer, onTrace } = network;
   const transfers: WireTransfer[] = [];
   const events: TraceEvent[] = [];
-  network.onTrace = event => events.push(event);
-  network.onWireTransfer = transfer => transfers.push(transfer);
+  network.onTrace = (event) => events.push(event);
+  network.onWireTransfer = (transfer) => transfers.push(transfer);
   try {
     let result: PduResult | undefined;
-    const handle = sendSimplePdu(network, from, to, response => { result = response; });
+    const handle = sendSimplePdu(network, from, to, (response) => {
+      result = response;
+    });
     if (!result) network.scheduler.advanceTo(network.now + 5000);
-    if (!result || events.some(event => event.action === 'sim-limit')) {
+    if (!result || events.some((event) => event.action === 'sim-limit')) {
       handle.cancel();
-      result = { ok:false, protocol:'ICMP', srcName:from, dstName:to, targetIp:'', summary:'Test interrupted' };
-      return { from,to,revision,result,transfers,events,interrupted:true };
+      result = {
+        ok: false,
+        protocol: 'ICMP',
+        srcName: from,
+        dstName: to,
+        targetIp: '',
+        summary: 'Test interrupted',
+      };
+      return { from, to, revision, result, transfers, events, interrupted: true };
     }
-    return { from,to,revision,result,transfers,events,interrupted:false };
+    return { from, to, revision, result, transfers, events, interrupted: false };
   } finally {
     network.onWireTransfer = onWireTransfer;
     network.onTrace = onTrace;

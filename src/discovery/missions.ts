@@ -5,9 +5,9 @@ export interface Mission {
   story: string;
   prediction: string;
   question: string;
-  answers: {id:string; text:string; feedback:string}[];
+  answers: { id: string; text: string; feedback: string }[];
   correct: string;
-  clues: [string,string,string];
+  clues: [string, string, string];
   bridge: string;
 }
 
@@ -17,66 +17,146 @@ const first: Mission = {
   prediction: 'Can Carlo answer while the cable is loose?',
   question: 'What did the reply tell us?',
   answers: [
-    {id:'website',text:'We opened a website.',feedback:'We only sent a test. We didn’t ask a website for a page.'},
-    {id:'reply',text:'The other computer answered.',feedback:'A ping is a test message. A reply tells us the message got there and back.'},
-    {id:'same',text:'Both computers have the same address.',feedback:'Each computer has its own address so the reply knows where to go.'},
+    {
+      id: 'website',
+      text: 'We opened a website.',
+      feedback: 'We only sent a test. We didn’t ask a website for a page.',
+    },
+    {
+      id: 'reply',
+      text: 'The other computer answered.',
+      feedback: 'A ping is a test message. A reply tells us the message got there and back.',
+    },
+    {
+      id: 'same',
+      text: 'Both computers have the same address.',
+      feedback: 'Each computer has its own address so the reply knows where to go.',
+    },
   ],
-  correct:'reply',
-  clues:['Look at the line between the computers.', 'Check if both ends of the cable are plugged in.',
-    'Connect the two computers named in your task. Then send a test.'],
-  bridge:'Konek gave each computer an address. In the first lab you’ll enter the addresses and use Ping to send a test.',
+  correct: 'reply',
+  clues: [
+    'Look at the line between the computers.',
+    'Check if both ends of the cable are plugged in.',
+    'Connect the two computers named in your task. Then send a test.',
+  ],
+  bridge:
+    'Konek gave each computer an address. In the first lab you’ll enter the addresses and use Ping to send a test.',
 };
 
-const missions: Record<MissionId,Mission> = {
-  D01:first,
-  D02:{
-    title:'The right address',story:'Mia wants a reply from Carlo. Each computer has a number called an address.',
-    prediction:'If Ben answers, have we heard from Carlo?',
-    question:'Why check the address before sending?',
-    answers:[
-      {id:'speed',text:'It makes the reply faster.',feedback:'An address tells us where to send the test.'},
-      {id:'cable',text:'It connects a loose cable.',feedback:'The cable still needs to be plugged in.'},
-      {id:'target',text:'It tells us which computer to ask.',feedback:'An IP address identifies the destination. Getting any reply is only part of the task.'},
-    ],correct:'target',
-    clues:['Read the name you need.','Find the number under that name.','Choose the whole address printed under the person you want to reach.'],
-    bridge:'Konek set the addresses for you. In B01 you give each computer its own address.',
+const missions: Record<MissionId, Mission> = {
+  D01: first,
+  D02: {
+    title: 'The right address',
+    story: 'Mia wants a reply from Carlo. Each computer has a number called an address.',
+    prediction: 'If Ben answers, have we heard from Carlo?',
+    question: 'Why check the address before sending?',
+    answers: [
+      {
+        id: 'speed',
+        text: 'It makes the reply faster.',
+        feedback: 'An address tells us where to send the test.',
+      },
+      {
+        id: 'cable',
+        text: 'It connects a loose cable.',
+        feedback: 'The cable still needs to be plugged in.',
+      },
+      {
+        id: 'target',
+        text: 'It tells us which computer to ask.',
+        feedback: 'An IP address identifies the destination. Getting any reply is only part of the task.',
+      },
+    ],
+    correct: 'target',
+    clues: [
+      'Read the name you need.',
+      'Find the number under that name.',
+      'Choose the whole address printed under the person you want to reach.',
+    ],
+    bridge: 'Konek set the addresses for you. In B01 you give each computer its own address.',
   },
-  D03:{
-    title:'The missing cable',story:'Can one computer lose its connection while the others keep talking?',
-    prediction:'If we unplug Carlo, can Mia still reach Ben?',
-    question:'One test failed and another worked. What helped us find the break?',
-    answers:[
-      {id:'compare',text:'Comparing the two trips.',feedback:'A working trip helps narrow down the break. Check both trips after a repair.'},
-      {id:'all',text:'Assuming every cable was broken.',feedback:'One pair could still talk.'},
-      {id:'name',text:'Changing the computer names.',feedback:'A new name won’t fix a loose cable.'},
-    ],correct:'compare',
-    clues:['Which pair still works?','Look for the computer without a line.','Pick the loose computer and the switch. Connect them and test both trips again.'],
-    bridge:'B01 lets you build a connection and test it with Ping.',
+  D03: {
+    title: 'The missing cable',
+    story: 'Can one computer lose its connection while the others keep talking?',
+    prediction: 'If we unplug Carlo, can Mia still reach Ben?',
+    question: 'One test failed and another worked. What helped us find the break?',
+    answers: [
+      {
+        id: 'compare',
+        text: 'Comparing the two trips.',
+        feedback: 'A working trip helps narrow down the break. Check both trips after a repair.',
+      },
+      { id: 'all', text: 'Assuming every cable was broken.', feedback: 'One pair could still talk.' },
+      { id: 'name', text: 'Changing the computer names.', feedback: 'A new name won’t fix a loose cable.' },
+    ],
+    correct: 'compare',
+    clues: [
+      'Which pair still works?',
+      'Look for the computer without a line.',
+      'Pick the loose computer and the switch. Connect them and test both trips again.',
+    ],
+    bridge: 'B01 lets you build a connection and test it with Ping.',
   },
-  D04:{
-    title:'One classroom',story:'Four friends want to talk. Each computer has one cable socket.',
-    prediction:'Can one switch join all four computers?',
-    question:'What did the switch let us do?',
-    answers:[
-      {id:'web',text:'Open any website.',feedback:'These tests stayed in the classroom.'},
-      {id:'join',text:'Connect several computers in one room.',feedback:'A switch learns where devices are connected. It can ask several ports before sending a message to one.'},
-      {id:'same',text:'Give everyone one shared address.',feedback:'Each computer still has its own address.'},
-    ],correct:'join',
-    clues:['Each friend needs a path.','Which device has space for several cables?','Pick a computer and the switch. Connect them. Repeat for each missing line.'],
-    bridge:'Try B01 to set addresses yourself. Then try L01 to wire a switch.',
+  D04: {
+    title: 'One classroom',
+    story: 'Four friends want to talk. Each computer has one cable socket.',
+    prediction: 'Can one switch join all four computers?',
+    question: 'What did the switch let us do?',
+    answers: [
+      { id: 'web', text: 'Open any website.', feedback: 'These tests stayed in the classroom.' },
+      {
+        id: 'join',
+        text: 'Connect several computers in one room.',
+        feedback:
+          'A switch learns where devices are connected. It can ask several ports before sending a message to one.',
+      },
+      {
+        id: 'same',
+        text: 'Give everyone one shared address.',
+        feedback: 'Each computer still has its own address.',
+      },
+    ],
+    correct: 'join',
+    clues: [
+      'Each friend needs a path.',
+      'Which device has space for several cables?',
+      'Pick a computer and the switch. Connect them. Repeat for each missing line.',
+    ],
+    bridge: 'Try B01 to set addresses yourself. Then try L01 to wire a switch.',
   },
-  D05:{
-    title:'Two classrooms',story:'Room A and Room B each have a switch. A router joins their networks.',
-    prediction:'If we unplug the router, can a message still cross to the other room?',
-    question:'What helped the message reach the other network?',
-    answers:[
-      {id:'name',text:'Renaming the classroom.',feedback:'A label alone can’t move messages between rooms.'},
-      {id:'switch',text:'A classroom switch on its own.',feedback:'The switches kept nearby computers connected while the rooms were separated.'},
-      {id:'router',text:'A router linked to both rooms.',feedback:'A router moves packets between networks. Nearby computers could still talk without crossing the router.'},
-    ],correct:'router',
-    clues:['Compare a nearby trip with one across rooms.','Which device sits between both rooms?','Connect the room with the missing line to the router. Test both trips.'],
-    bridge:'In B01 you set up two computers. B02 shows how to tell them where the router is.',
+  D05: {
+    title: 'Two classrooms',
+    story: 'Room A and Room B each have a switch. A router joins their networks.',
+    prediction: 'If we unplug the router, can a message still cross to the other room?',
+    question: 'What helped the message reach the other network?',
+    answers: [
+      {
+        id: 'name',
+        text: 'Renaming the classroom.',
+        feedback: 'A label alone can’t move messages between rooms.',
+      },
+      {
+        id: 'switch',
+        text: 'A classroom switch on its own.',
+        feedback: 'The switches kept nearby computers connected while the rooms were separated.',
+      },
+      {
+        id: 'router',
+        text: 'A router linked to both rooms.',
+        feedback:
+          'A router moves packets between networks. Nearby computers could still talk without crossing the router.',
+      },
+    ],
+    correct: 'router',
+    clues: [
+      'Compare a nearby trip with one across rooms.',
+      'Which device sits between both rooms?',
+      'Connect the room with the missing line to the router. Test both trips.',
+    ],
+    bridge: 'In B01 you set up two computers. B02 shows how to tell them where the router is.',
   },
 };
 
-export function missionFor(id: MissionId): Mission {return missions[id];}
+export function missionFor(id: MissionId): Mission {
+  return missions[id];
+}
