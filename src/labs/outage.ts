@@ -30,21 +30,21 @@ export function generateRandomOutage(indexOverride?: number): GeneratedOutage {
         id: `OUTAGE-${stamp}`,
         mode: 'troubleshooting',
         base: 'CUSTOM',
-        title: 'Random Outage: Router Uplink Down',
+        title: 'Random Outage · Two offices cannot connect',
         objectives: [
-          'Users report H1 cannot reach H2 across R1.',
-          'Find the administratively shutdown port on R1 and restore it (`no shutdown`).',
-          'Verify H1 → H2 reachability with `✉ Send` or `Check Lab`.',
+          'H1 and H2 are in different offices. H1 can no longer ping H2.',
+          'Use Send to see where the message stops. Restore the connection and test it again.',
         ],
         hints: [
-          'Inspect R1 interface states (`show ip interface brief`) or check cable colors on canvas.',
-          'Bring up R1 g0/1.',
+          'Check the cables and ports on the path from H1 to H2.',
+          'On R1, open Configure or run `show ip interface brief`. Look for a port marked administratively down (turned off in the settings).',
+          'On R1, turn on g0/1 in Configure or use `enable`, `conf t`, `interface g0/1`, and `no shutdown` in Terminal. Retest the ping.',
         ],
         checks: [
           { check: 'interfaceUp', device: 'R1', port: 'g0/1' },
           { check: 'ping', source: 'H1', destination: 'H2', success: true },
         ],
-        explanation: 'An administratively shut router interface drops all transit frames and withdraws its connected route.',
+        explanation: 'R1’s port to H2’s network was turned off in its settings. Turning it back on gave R1 a working path to H2’s network.',
         customSave: serializeNetwork(network, positions),
       };
       return { lab, network, positions, templateIndex: idx };
@@ -58,21 +58,21 @@ export function generateRandomOutage(indexOverride?: number): GeneratedOutage {
         id: `OUTAGE-${stamp}`,
         mode: 'troubleshooting',
         base: 'CUSTOM',
-        title: 'Random Outage: Wrong Default Gateway',
+        title: 'Random Outage · One computer cannot reach the other office',
         objectives: [
-          'H1 fails to reach remote subnet 192.168.20.0/24.',
-          'Inspect H1 gateway settings and restore the real R1 g0/0 address (192.168.10.1).',
-          'Confirm H1 can ping H2.',
+          'H1 cannot ping H2 in the other office. The cables are still attached.',
+          'Find what stops H1 from reaching H2 and retest after the repair.',
         ],
         hints: [
-          'Run `ipconfig` on H1 or check the Configure tab.',
-          'Default gateway must match R1 g0/0 (192.168.10.1).',
+          'Use Send and look at the first place the message fails.',
+          'In H1’s Configure tab, compare the default gateway (the way out of its network) with R1’s address on H1’s side.',
+          'On H1, open Configure and set the Default gateway to `192.168.10.1`, the address of R1 g0/0. Retest the ping.',
         ],
         checks: [
           { check: 'gateway', device: 'H1', address: '192.168.10.1' },
           { check: 'ping', source: 'H1', destination: 'H2', success: true },
         ],
-        explanation: 'When a host sends off-subnet traffic to an invalid gateway IP, ARP times out locally.',
+        explanation: 'H1 needed a nearby router to reach H2. It asked for a gateway address nobody used, so nobody answered. Setting the address of R1 fixed the path.',
         customSave: serializeNetwork(network, positions),
       };
       return { lab, network, positions, templateIndex: idx };
@@ -84,15 +84,15 @@ export function generateRandomOutage(indexOverride?: number): GeneratedOutage {
         id: `OUTAGE-${stamp}`,
         mode: 'troubleshooting',
         base: 'CUSTOM',
-        title: 'Random Outage: Missing Return Route',
+        title: 'Random Outage · The ping gets no answer',
         objectives: [
-          'H1 packets reach R2, but pings to H2 time out.',
-          'Inspect `show ip route` on R2 and restore the return static route to 192.168.10.0/24 via 10.0.0.1.',
-          'Verify two-way ping between H1 and H2.',
+          'A ping from H1 to H2 gets no reply. There are two routers between them.',
+          'Watch the messages in Packets. Find where the request or reply stops and restore the connection.',
         ],
         hints: [
-          'Compare `show ip route` on R1 and R2.',
-          'On R2 run: `ip route 192.168.10.0 255.255.255.0 10.0.0.1`.',
+          'A ping is a round trip. Watch the request and the reply separately.',
+          'Run `show ip route` on both routers. Which one has no directions back to H1’s network?',
+          'On R2, enter `enable`, `conf t`, and `ip route 192.168.10.0 255.255.255.0 10.0.0.1` to send replies toward R1.',
         ],
         checks: [
           { check: 'routePresent', device: 'R2', network: '192.168.10.0', prefix: 24, via: '10.0.0.1' },
@@ -115,21 +115,22 @@ export function generateRandomOutage(indexOverride?: number): GeneratedOutage {
         id: `OUTAGE-${stamp}`,
         mode: 'troubleshooting',
         base: 'CUSTOM',
-        title: 'Random Outage: Wi-Fi Authentication Fault',
+        title: 'Random Outage · The laptop cannot reach the server',
         objectives: [
-          'LAPTOP1 shows red Wi-Fi failure to AP1 (`OFFICE-WiFi`).',
-          'Check AP1 (`show wireless`) and update LAPTOP1 WPA2 passphrase (`office2026`).',
-          'Confirm LAPTOP1 can reach SRV1 (192.168.20.50).',
+          'LAPTOP1 cannot reach SRV1 (`192.168.20.50`). Check whether wired PC1 can still reach it.',
+          'Find where LAPTOP1’s connection fails and restore its access to SRV1.',
         ],
         hints: [
-          'Inspect AP1 SSID and WPA2 key in Configure or `show wireless`.',
-          'Run `wifi connect OFFICE-WiFi office2026` on LAPTOP1.',
+          'Compare how PC1 and LAPTOP1 connect to the same network.',
+          'Run `show wireless` on AP1 to see the connection status. Open AP1’s Configure tab to check its Wi-Fi network name (SSID) and password.',
+          'On LAPTOP1, run `wifi connect OFFICE-WiFi office2026` in Terminal and test the connection to SRV1 again.',
         ],
         checks: [
           { check: 'wifiAssociated', client: 'LAPTOP1', ap: 'AP1', ssid: 'OFFICE-WiFi', security: 'wpa2' },
           { check: 'ping', source: 'LAPTOP1', destination: 'SRV1', success: true },
+          { check: 'ping', source: 'PC1', destination: 'SRV1', success: true },
         ],
-        explanation: 'A mismatched WPA2 passphrase prevents 802.11 association before any IP packets can leave wlan0.',
+        explanation: 'The Wi-Fi password was wrong, so the laptop could not send data. KONEK shows this as a failed link. A real WPA2-Personal network checks the password during a security handshake after the device first joins the access point.',
         customSave: serializeNetwork(network, positions),
       };
       return { lab, network, positions, templateIndex: idx };
@@ -142,20 +143,21 @@ export function generateRandomOutage(indexOverride?: number): GeneratedOutage {
         id: `OUTAGE-${stamp}`,
         mode: 'troubleshooting',
         base: 'CUSTOM',
-        title: 'Random Outage: Firewall HTTP Block',
+        title: 'Random Outage · The web page will not open',
         objectives: [
           'H1 can ping SRV1 (192.168.20.50), but `curl http://192.168.20.50/` times out.',
-          'Inspect FW1 forward ACL (`show access-lists`) and remove the blocking TCP/80 rule (`no access-list 1`).',
-          'Verify HTTP 200 OK from H1 to SRV1.',
+          'Find why pings work while web requests fail. Restore the page and confirm the ping still works.',
         ],
         hints: [
-          'ICMP works while TCP/80 fails — check FW1 firewall rules.',
-          'On FW1 run `enable` -> `conf t` -> `no access-list 1`.',
+          'A ping and a web request are different messages. Look for a drop in Packets after running curl.',
+          'On FW1, run `show access-lists` to see which rules might block web requests on TCP port 80.',
+          'The single blocking rule in this lab is rule 1. On FW1, run `enable`, `conf t`, and `no access-list 1`. Try the page again.',
         ],
         checks: [
           { check: 'httpGetCheck', source: 'H1', url: 'http://192.168.20.50/', expectedStatus: 200 },
+          { check: 'ping', source: 'H1', destination: 'SRV1', success: true },
         ],
-        explanation: 'Layer-4 firewall ACLs can silently block TCP web traffic even when Layer-3 ICMP pings succeed.',
+        explanation: 'The firewall allowed pings but blocked web requests on TCP port 80. Removing that rule let the web server answer.',
         customSave: serializeNetwork(network, positions),
       };
       return { lab, network, positions, templateIndex: idx };
@@ -169,21 +171,21 @@ export function generateRandomOutage(indexOverride?: number): GeneratedOutage {
         id: `OUTAGE-${stamp}`,
         mode: 'troubleshooting',
         base: 'CUSTOM',
-        title: 'Random Outage: Switch VLAN Mismatch',
+        title: 'Random Outage · Two nearby computers cannot connect',
         objectives: [
-          'H1 and H2 share 192.168.10.0/24 on S1, yet cannot ping each other.',
-          'Inspect `show vlan brief` on S1 and restore S1:p2 back to VLAN 1 (`switchport access vlan 1`).',
-          'Verify H1 can ping H2.',
+          'H1 and H2 have addresses on the same local network, but H1 cannot ping H2.',
+          'Find what separates them even though both plug into S1. Restore the connection and test it again.',
         ],
         hints: [
-          'Compare access VLANs on S1 p1 and p2.',
-          'On S1 run: `interface p2` -> `switchport access vlan 1`.',
+          'Use Send and follow H1’s first message on the switch.',
+          'Run `show vlan brief` on S1 and compare the groups (VLANs) for the two PC ports.',
+          'On S1, move port p2 back to VLAN 1 in Configure. In Terminal, use `enable`, `conf t`, `interface p2`, then `switchport access vlan 1`.',
         ],
         checks: [
           { check: 'switchPortVlan', device: 'S1', port: 'p2', mode: 'access', accessVlan: 1 },
           { check: 'ping', source: 'H1', destination: 'H2', success: true },
         ],
-        explanation: 'Ports on different switch access VLANs live in separate Layer-2 broadcast domains.',
+        explanation: 'H1 and H2 were on different VLANs, which kept their local messages apart. Putting the ports in the same group let the computers talk.',
         customSave: serializeNetwork(network, positions),
       };
       return { lab, network, positions, templateIndex: idx };

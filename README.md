@@ -25,6 +25,15 @@ KONEK is an offline-first educational network simulator built for Android smartp
 
 ---
 
+## Learning & Practice
+
+- **28 guided labs across 9 modules** — Start by observing the network. Open **Lesson notes** for a walkthrough, explanations and commands to try.
+- **Knowledge checks** — After a lab passes, answer a short question for feedback. Network checks determine completion. You can retry the question in **Review lesson**.
+- **Troubleshooting and Random Outage** — Compare working and broken connections before changing a setting. **Show a hint** and **Next hint** offer clues. **Show solution** reveals a repair and the exact setup checks.
+- **Seeded Tickets** — Practice finding a missing cable, an incorrect address prefix or a wrong gateway. Use the same seed on the same version to repeat a ticket. Older saved tickets keep their original fault when reopened or reset.
+
+---
+
 ## Known Educational Scope & Abstractions
 
 - Virtual clock simulation only (no real OS sockets, root access, VPN, or physical RF attenuation).

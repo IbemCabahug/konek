@@ -35,7 +35,7 @@ export const JOB_REQUIREMENTS: JobRequirementItem[] = [
   },
   {
     skill: 'DHCP, DNS, HTTP & CLI Diagnostics',
-    konekCoverage: 'Module 3 (L08–L11) & OSI PDU Inspector',
+    konekCoverage: 'Module 3 (L08, L10, L11) & OSI PDU Inspector',
     jobUse: 'Pinpoint whether failures occur at L1/L2 (link/ARP), L3 (ping/tracert), or DNS/port 80.',
   },
   {
@@ -64,8 +64,8 @@ export const ERROR_DECODER_ITEMS: ErrorDecoderItem[] = [
   },
   {
     error: 'Request timed out',
-    meaning: 'Packet went out, but no reply came back within the timer (often missing return route or silent drop).',
-    firstCheck: 'Check return static routes (`R2` -> LAN 10), run `tracert`, or inspect `Packets` trace log.',
+    meaning: 'The reply did not arrive in time. The request or reply may have been lost or blocked.',
+    firstCheck: 'Look in Packets. Follow the request and check how the reply would get back.',
   },
   {
     error: 'Destination host/net unreachable',
@@ -79,36 +79,36 @@ export const ERROR_DECODER_ITEMS: ErrorDecoderItem[] = [
   },
   {
     error: 'auth-fail (Wi-Fi)',
-    meaning: 'Client `wlan0` SSID or WPA2 passphrase does not match the Access Point, or AP radio is off.',
-    firstCheck: 'Run `show wireless` on AP1 and reconnect with `wifi connect <SSID> <passphrase>`.',
+    meaning: 'The computer could not join this Wi-Fi network.',
+    firstCheck: 'Run show wireless on AP1. Check the radio, network name and password in Configure.',
   },
   {
     error: 'err-disabled (Port Security)',
-    meaning: 'Switch port security violation mode `shutdown` disabled the port after exceeding max MACs.',
-    firstCheck: 'Run `show port-security` on the switch, remove rogue host, then `no shutdown` on that port.',
+    meaning: 'In this lab the port shut down after it saw more device addresses than its limit.',
+    firstCheck: 'Run show port-security on the switch. Disconnect the extra device. In KONEK, select the port and run no shutdown.',
   },
   {
     error: 'DNS failed / NXDOMAIN / UDP/53 unreachable',
     meaning:
-      'No DNS server configured means the host needs a resolver IP. Timed out means no usable reply arrived; NXDOMAIN means the domain does not exist; DNS port unreachable (UDP/53) means the DNS listener is off (whereas a real DNS REFUSED code generally indicates policy refusal).',
+      'No DNS server configured means the PC needs a DNS address. A timeout means no answer arrived in time. NXDOMAIN means the name does not exist. In KONEK, UDP port 53 may be unreachable when the DNS service is off.',
     firstCheck: 'Verify host DNS Server IP (`ipconfig`), the network path, and SRV1 DNS listener/A-records in Configure.',
   },
   {
     error: 'Connection refused / HTTP 404',
     meaning:
-      'A ping succeeds when an ICMP echo reply returns. Connection refused means the TCP connection attempt was rejected (check the service and target port); HTTP 404 means the HTTP server responded that the requested resource was unavailable.',
-    firstCheck: 'Enable HTTP server (port 80) in SRV1 Configure or test `curl http://<host>/`.',
+      'Connection refused means the connection was rejected. A 404 means the web server answered but did not provide the requested page.',
+    firstCheck: 'For a refusal, check the service and port. For a 404, check the page address and try the home page.',
   },
 ];
 
 export const INTERVIEW_QA: InterviewQaItem[] = [
   {
     q: '1. What happens step-by-step when you type http://web.example.test/ in a browser?',
-    a: 'If the IP is unknown, the host checks DNS cache and sends a UDP/53 DNS query. With the server IP, it checks its subnet mask: local targets use ARP directly, remote targets ARP for the Default Gateway. Then the host opens a TCP 3-way handshake (SYN, SYN/ACK, ACK) to port 80 and sends an HTTP GET request.',
+    a: 'In this lab the PC looks up the name using DNS. It uses ARP to find the local address of the server or its gateway. It opens a TCP connection to port 80 and asks for a page using HTTP GET.',
   },
   {
     q: '2. What is the difference between a Switch and a Router?',
-    a: 'A Layer 2 Switch forwards frames using MAC addresses and VLAN tables inside one or more separate Layer 2 VLAN broadcast domains. A Layer 3 Switch can also route between VLANs, while a Router operates at Layer 3 using IP addresses and routing tables to connect different subnets.',
+    a: 'A switch uses MAC addresses to pass messages within a local network. A router uses IP addresses to move packets between networks. A Layer 3 switch can do both.',
   },
   {
     q: '3. What do ARP and NDP do?',
@@ -124,11 +124,11 @@ export const INTERVIEW_QA: InterviewQaItem[] = [
   },
   {
     q: '6. Why do we use VLANs and 802.1Q Trunks?',
-    a: 'Each VLAN is a separate Layer 2 broadcast domain, and one Layer 2 switch can carry several VLANs. An 802.1Q trunk carries multiple VLANs over one uplink cable using a 4-byte VLAN tag header (on common Cisco trunk defaults the native VLAN is sent untagged, though supported platforms can tag it by configuration).',
+    a: 'A VLAN separates a group of devices from other groups on the same switch. A trunk carries several groups over one link. Tags identify the group. The native VLAN often travels without a tag.',
   },
   {
-    q: '7. Why is Spanning Tree Protocol (STP) required in switched networks?',
-    a: 'Redundant switch links create Layer-2 loops where broadcast frames circle endlessly (broadcast storm) and destabilize MAC tables. STP elects a Root Bridge and blocks redundant ports until a failover is needed.',
+    q: '7. What problem does Spanning Tree Protocol (STP) solve?',
+    a: 'When cables form a loop, copies of a message can keep circling. STP blocks selected ports to break the loop. When a link fails, it can open a spare path.',
   },
   {
     q: '8. Why is Overload NAT/PAT needed on a home or branch edge router?',
@@ -136,11 +136,11 @@ export const INTERVIEW_QA: InterviewQaItem[] = [
   },
   {
     q: '9. When do you choose Static Routes vs OSPF?',
-    a: 'Static routes fit small stub networks or fixed default gateways. Dynamic protocols like OSPF automatically learn topology changes and reroute traffic around failed links using lowest link cost.',
+    a: 'Use a static route for a fixed path you can maintain by hand. OSPF helps when routers need to learn changes and choose a working path with the lowest total cost.',
   },
   {
     q: '10. How do Ping and Traceroute complement each other during troubleshooting?',
-    a: 'Ping tests whether two endpoints have bidirectional reachability, while Traceroute uses incrementing TTL values (TTL=1, 2, 3...) to reveal the exact hop where a packet stops or loses its return path.',
+    a: 'Ping checks for a reply from the destination. Traceroute asks for replies along the way. A missing reply gives you a clue, but it cannot tell you exactly where the problem is.',
   },
 ];
 

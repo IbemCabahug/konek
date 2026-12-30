@@ -3,6 +3,7 @@ import {
   ALL_LABS,
   OUTAGE_SCENARIO_COUNT,
   generateRandomOutage,
+  generatePracticeTicket,
   generateSeededTicket,
   type CustomLabFile,
   type LabDefinition,
@@ -156,13 +157,14 @@ export function resolveStoredProject(
     }
   }
 
-  const ticketMatch = /^TICKET-L23-(\d+)$/.exec(proj.labId);
+  const ticketMatch = /^TICKET-(L23|V2)-(\d+)$/.exec(proj.labId);
   if (ticketMatch) {
-    const seed = Number(ticketMatch[1]);
+    const seed = Number(ticketMatch[2]);
+    const generateTicket = ticketMatch[1] === 'V2' ? generatePracticeTicket : generateSeededTicket;
     if (Number.isInteger(seed) && seed > 0) {
       return {
         status: 'ok',
-        lab: generateSeededTicket(seed).lab,
+        lab: generateTicket(seed).lab,
         network: restored.network,
         positions: restored.positions,
       };

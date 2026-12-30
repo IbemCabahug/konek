@@ -15,6 +15,7 @@ import {
   readJsonFile,
   type StoredProject,
 } from '../storage';
+import { LessonNotes, QuickCheck } from './LessonNotes';
 import { KonekLogo } from './DeviceNode';
 import { SubnetDrillModal } from './SubnetDrillModal';
 import { CareerGuideModal } from './CareerGuideModal';
@@ -209,7 +210,7 @@ export function HomeView({
                 <span className="pill">Challenge</span>
               </div>
               <p className="mode-card-desc">
-                Fix randomized real-world faults or sharpen IPv4 CIDR &amp; subnet mask speed.
+                Solve a surprise network problem or practice finding groups of addresses.
               </p>
               <div className="row">
                 <button className="primary" onClick={onStartRandomOutage}>
@@ -529,54 +530,10 @@ export function HomeView({
               {activeLesson.summary}
             </p>
 
-            {activeLesson.analogy && (
-              <div className="lesson-analogy">
-                <strong style={{ fontSize: 12 }}>Real-world analogy</strong>
-                <div>{activeLesson.analogy}</div>
-              </div>
-            )}
-
-            <div>
-              <strong style={{ fontSize: 13 }}>Key concepts</strong>
-              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                {activeLesson.keyPoints.map((pt, idx) => (
-                  <li key={idx} style={{ marginBottom: 4, fontSize: 13 }}>
-                    {pt}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {activeLesson.tryItSteps && activeLesson.tryItSteps.length > 0 && (
-              <div>
-                <strong style={{ fontSize: 13 }}>Step-by-step lab guide</strong>
-                {activeLesson.observe && <p style={{ margin: '4px 0 0' }}>{activeLesson.observe}</p>}
-                <ol style={{ margin: '6px 0 0', paddingLeft: 20 }}>
-                  {activeLesson.tryItSteps.map((step, idx) => (
-                    <li key={idx} style={{ marginBottom: 4, fontSize: 13 }}>
-                      {step}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-
-            {activeLesson.checkpoint && (
-              <p style={{ margin: 0 }}><strong>Explain your result</strong><br />{activeLesson.checkpoint}</p>
-            )}
-
-            {activeLesson.commands.length > 0 && (
-              <div>
-                <strong style={{ fontSize: 13 }}>KONEK CLI quick reference</strong>
-                <div className="cmd-table">
-                  {activeLesson.commands.map((c, idx) => (
-                    <div key={idx} className="cmd-row">
-                      <code className="mono">{c.cmd}</code>
-                      <span className="muted">{c.note}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            <div><strong>Start here</strong><br />{activeLesson.observe}</div>
+            <LessonNotes lesson={activeLesson} />
+            {activeLesson.labId && progress[activeLesson.labId]?.completed && (
+              <QuickCheck checkpoint={activeLesson.checkpoint} practice={activeLesson.practice} />
             )}
 
             <div className="row" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
@@ -799,9 +756,9 @@ export function HomeView({
       {ticketModalOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Seeded troubleshooting ticket">
           <div className="modal-box">
-            <strong>Seeded Troubleshooting Ticket (L23)</strong>
+            <strong>Repeat a troubleshooting ticket</strong>
             <p className="muted" style={{ margin: 0 }}>
-              Launch a repeatable L23-based ticket. Share the same seed offline so learners or teachers reproduce the exact same broken PC and gateway.
+              Enter a code to repeat the same problem. Share it with a classmate using this version of KONEK, or leave it blank for a surprise.
             </p>
             <label htmlFor="ticket-seed-input">
               <span className="muted">Seed (optional number or code)</span>

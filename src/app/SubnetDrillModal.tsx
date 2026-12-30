@@ -11,7 +11,7 @@ import {
 export interface SubnetInfo {
   cidr: string;
   network: string;
-  broadcast: string;
+  broadcast: string | null;
   mask: string;
   wildcard: string;
   firstUsable: string;
@@ -38,7 +38,7 @@ export function computeSubnetInfo(cidrInput: string): SubnetInfo | null {
   return {
     cidr: `${ipToString(addr)}/${prefix}`,
     network: ipToString(net),
-    broadcast: ipToString(bcast),
+    broadcast: prefix >= 31 ? null : ipToString(bcast),
     mask: prefixToMaskString(prefix),
     wildcard: ipToString(wildcard),
     firstUsable: ipToString(firstNum),
@@ -64,7 +64,8 @@ function buildDrillQuestion(): DrillQuestion {
   const oct3 = 10 + Math.floor(Math.random() * 80);
   const oct4 = 1 + Math.floor(Math.random() * 250);
   const cidr = `192.168.${oct3}.${oct4}/${prefix}`;
-  const info = computeSubnetInfo(cidr)!;
+  const info = computeSubnetInfo(cidr);
+  if (!info || !info.broadcast) throw new Error('Drill questions need a subnet with a broadcast address.');
   const block = 2 ** (32 - prefix);
   const qType = Math.floor(Math.random() * 3);
 
@@ -120,7 +121,7 @@ function buildDrillQuestion(): DrillQuestion {
     prompt: `Which dotted subnet mask matches /${prefix}?`,
     options,
     answer: info.mask,
-    explain: `/${prefix} has ${prefix - 24} borrowed bits in the 4th octet, yielding mask ${info.mask} (${info.usableHosts} hosts).`,
+    explain: `Each group has ${block} addresses. Subtract ${block} from 256 to get the last number in the mask, ${256 - block}. The mask is ${info.mask}.`,
   };
 }
 
@@ -177,7 +178,7 @@ export function SubnetDrillModal({ onClose }: { onClose: () => void }) {
               />
             </label>
             <div className="row">
-              {[24, 25, 26, 27, 28, 30].map((p) => (
+              {[...DRILL_PREFIXES, 31, 32].map((p) => (
                 <button
                   key={p}
                   style={{ minHeight: 34, padding: '4px 9px', fontSize: 12 }}
@@ -195,7 +196,9 @@ export function SubnetDrillModal({ onClose }: { onClose: () => void }) {
                 <div><strong>Network ID:</strong> {info.network}/{info.prefix}</div>
                 <div><strong>Subnet Mask:</strong> {info.mask} (wildcard {info.wildcard})</div>
                 <div><strong>Usable Hosts:</strong> {info.firstUsable} – {info.lastUsable} ({info.usableHosts} total)</div>
-                <div><strong>Broadcast:</strong> {info.broadcast}</div>
+                <div><strong>Broadcast:</strong> {info.broadcast ?? 'None'}</div>
+                {info.prefix === 31 && <div>A /31 connects two endpoints directly. Each end gets one address.</div>}
+                {info.prefix === 32 && <div>A /32 names one address. A route to it is called a host route.</div>}
               </div>
             ) : (
               <div className="status-banner error">Enter valid IPv4 CIDR like 192.168.10.10/24</div>

@@ -4,7 +4,7 @@ import {
   buildBaseTopology,
   buildLabNetwork,
   generateRandomOutage,
-  generateSeededTicket,
+  generatePracticeTicket,
   labProgressKey,
   type AppMode,
   type CustomLabFile,
@@ -114,7 +114,7 @@ export function App() {
   };
 
   const openSeededTicket = (seed?: number | string) => {
-    const gen = generateSeededTicket(seed);
+    const gen = generatePracticeTicket(seed);
     setSession({
       projectId: `ticket-${gen.seed}-${Date.now()}`,
       name: gen.lab.title,

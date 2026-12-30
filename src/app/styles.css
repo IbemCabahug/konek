@@ -327,6 +327,56 @@ textarea {
   gap: 2px;
 }
 
+.lab-panel:not([hidden]), .lesson-notes, .quick-check {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lesson-notes, .lab-brief, .quick-check {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.lesson-notes ol, .lesson-notes ul {
+  margin: 0;
+  padding-left: 1.35rem;
+}
+
+.lesson-notes li + li {
+  margin-top: 6px;
+}
+
+.lesson-notes details {
+  border-top: 1px solid var(--border);
+}
+
+.lesson-notes summary {
+  color: var(--primary);
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 600;
+  min-height: 44px;
+}
+
+.lesson-notes code, .quick-check button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.quick-check {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.quick-check .status-banner {
+  border-radius: 6px;
+  font-size: 13px;
+}
+
 .lesson-analogy {
   padding: 8px 10px;
   border: 1px solid var(--border);

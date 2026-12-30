@@ -1353,14 +1353,17 @@ function WorkspaceInner({
           </div>
 
           <div className="sheet-body">
-            {tab === 'lab' && lab && (
-              <LabOverlay
-                lab={lab}
-                report={labReport}
-                stale={reportStale}
-                onCheck={handleCheckLab}
-                onReset={handleResetLab}
-              />
+            {lab && (
+              <div hidden={tab !== 'lab'} className="lab-panel">
+                <LabOverlay
+                  key={lab.id}
+                  lab={lab}
+                  report={labReport}
+                  stale={reportStale}
+                  onCheck={handleCheckLab}
+                  onReset={handleResetLab}
+                />
+              </div>
             )}
 
             {tab === 'config' && (
