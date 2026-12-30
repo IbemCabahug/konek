@@ -8,6 +8,8 @@ KONEK is an offline-first educational network simulator built for Android smartp
 
 ## Explorer classroom pilot
 
+The [KONEK Explorer Android preview](https://github.com/IbemCabahug/konek/releases/tag/v1.4.0-preview.1) installs alongside stable KONEK on Android 7 or later. The apps have separate storage. Keep your existing app installed to retain its projects. The public preview has five missions and omits facilitator forms.
+
 Choose **New to networks? Explore** in a pilot build. Start with **Guest practice** on a shared phone or **On this device** to remember progress. The five missions cover a first reply, choosing an address, finding a loose cable, joining a classroom with a switch and connecting two rooms with a router.
 
 **Send a test** runs the same kind of ping as **Ping** in the main workspace. Pick two devices on the board or open **Device list**. Replay shows the recorded trip. Choosing a prediction never costs credit. Guided work, a new independent challenge and a review after seven days are separate milestones. These do not change the 28-lab course rank.
@@ -30,6 +32,10 @@ try { .\gradlew.bat assembleDebug } finally { Pop-Location }
 The test package is `android/app/build/outputs/apk/debug/app-debug.apk`. Explorer is off by default. To return to the regular build, set both variables to `'0'` and repeat the build, sync and assembly steps. Changing the flags leaves stored progress intact. Use a compatible signing key for in-place upgrades. Uninstalling or clearing app data can remove offline projects.
 
 See the [facilitator sheet](docs/KONEK-EXPLORER-PILOT.md) and [verification report](docs/TEST_REPORT.md). The pilot has not been evaluated with children yet.
+
+### Building the standalone Explorer preview
+
+Set `VITE_EXPLORER=1` and `VITE_EXPLORER_PILOT=0`, then run the web build and Capacitor sync above. In `android/`, run `.\gradlew.bat -PexplorerPreview=true assembleRelease`. The Gradle property selects `io.konek.app.explorer` and its launcher label. It does not enable JavaScript features. Sign the unsigned APK with the dedicated Explorer key using Android SDK `apksigner` and verify it before distributing. The regular KONEK signing configuration is skipped for this variant. Rebuild and sync with both flags off before packaging stable KONEK.
 
 ## Core Capabilities
 
