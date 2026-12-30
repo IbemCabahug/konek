@@ -1,3 +1,30 @@
+# KONEK Explorer · Pilot build verification
+
+**30 December 2026 · implementation commit `205514f` · Android debug APK**
+The software checks below passed. A physical Android run and the two learner sessions remain open. No learner outcomes are reported here.
+
+| Check | Evidence |
+| --- | --- |
+| Baseline at `2c7d905` | TypeScript, 127 tests, 29 fixture checks and web build passed. |
+| Final source | TypeScript, 163 tests in 34 files and 29 fixture checks passed. Vite built the regular and pilot versions. The existing bundle-size warning remains. |
+| Five missions | Browser walkthrough completed D01–D05, an independent cable and router repair, a wrong recipient in D02 and the handoff to B01. All three guest assessment forms accepted both repaired and preserved connections. |
+| Input and accessibility | Chromium touch and keyboard simulation, list selection, double-click, focus on the explanation, reduced motion and exit during replay. Checked the router board at 320 and 360 CSS px, 720 × 360 landscape and twice the default text size at 320 px. |
+| Progress | Reload preserved milestones. Guest practice cleared on Home. A clue in one tab blocked independent credit in another. Denied storage showed a temporary session. A failed assistance write opened the guided example before revealing the saved challenge. Simulated timestamps tested the seven-day boundary. |
+| Compatibility | A disposable copy of the 28/28 walkthrough profile retained rank, saved labs, a custom lab and ticket 42 while switching from regular to Explorer and back. B01 reopened and a v1 project imported in each build. L10 and L12 passed 4/4 after address renewal. Active leases and a waiting client were both observed. |
+| Packaging | Capacitor sync and Gradle 8.14.3 offline debug assembly passed. APK Signature Scheme v2 verified with Android build-tools 36.0.0. The bundled HTML, JavaScript and CSS matched the tested pilot build byte for byte. |
+
+**Pilot artifact** — `KONEK-Explorer-Pilot.apk`, 4,634,997 bytes. SHA-256 `14650E4E149B050DC92A3EAE271D87DA7DCC42ABD3F31A88B0D7AA794BE5982F`. Build flags and rollback instructions are in the [README](../README.md).
+
+**Browser captures** — [First prediction](references/explorer/first-cable.png), [reply and explanation](references/explorer/reply.png), [checking two classrooms](references/explorer/rooms.png).
+
+## Before a classroom trial
+
+1. On a test phone, install the pilot build with compatible signing. Start in airplane mode. Check D01–D05, rotate the phone, use TalkBack and large text, force-close, reopen and check saved and guest behavior. No Android device was available to ADB during this run.
+2. Rehearse the [facilitator sheet](KONEK-EXPLORER-PILOT.md) with an educator. Keep the feature off in normal distribution until the classroom and device gates are met.
+3. Keep delayed review evidence separate from simulated timestamps. A successful software check does not demonstrate that a child learned or retained the material.
+
+---
+
 # KONEK — M0 Test & Audit Report
 
 **Date:** 2026-12-01  

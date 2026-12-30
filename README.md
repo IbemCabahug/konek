@@ -6,9 +6,34 @@ KONEK is an offline-first educational network simulator built for Android smartp
 
 ---
 
+## Explorer classroom pilot
+
+Choose **New to networks? Explore** in a pilot build. Start with **Guest practice** on a shared phone or **On this device** to remember progress. The five missions cover a first reply, choosing an address, finding a loose cable, joining a classroom with a switch and connecting two rooms with a router.
+
+**Send a test** runs the same kind of ping as **Ping** in the main workspace. Pick two devices on the board or open **Device list**. Replay shows the recorded trip. Choosing a prediction never costs credit. Guided work, a new independent challenge and a review after seven days are separate milestones. These do not change the 28-lab course rank.
+
+Guest progress clears on Home. **Try B01** leaves Explorer for the regular course, which can save progress. Saved Explorer milestones belong to the device, not an individual account. After reopening L10 or L12, use **Get DHCP address** for PCs waiting for a fresh address.
+
+### Building a pilot APK
+
+Use the development prerequisites below. In PowerShell, set the flags before building the web assets. The second flag adds **Facilitator forms** only under Guest practice. Omit it for a learner-only build.
+
+```powershell
+$env:VITE_EXPLORER = '1'
+$env:VITE_EXPLORER_PILOT = '1'
+npm.cmd run build
+npx.cmd cap sync android
+Push-Location android
+try { .\gradlew.bat assembleDebug } finally { Pop-Location }
+```
+
+The test package is `android/app/build/outputs/apk/debug/app-debug.apk`. Explorer is off by default. To return to the regular build, set both variables to `'0'` and repeat the build, sync and assembly steps. Changing the flags leaves stored progress intact. Use a compatible signing key for in-place upgrades. Uninstalling or clearing app data can remove offline projects.
+
+See the [facilitator sheet](docs/KONEK-EXPLORER-PILOT.md) and [verification report](docs/TEST_REPORT.md). The pilot has not been evaluated with children yet.
+
 ## Core Capabilities
 
-- **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI (`hostname`, `show cdp neighbors`, `write memory`, `reload`), GUI inspector, `✉ Send` tap-to-send moving envelope animation (`wired` & `Wi-Fi`), stacked OSI/TCP-IP PDU inspector, floating canvas speed/pause/`Ports` controls, Layer 3 Switch (`l3switch` with SVIs & `ip routing`), and offline storage (`IndexedDB` + native `.json` file/share import & export).
+- **Three Unified Modes (`Sandbox`, `Learning`, `Troubleshooting`)**: Shared topology engine, CLI (`hostname`, `show cdp neighbors`, `write memory`, `reload`), GUI inspector, `Ping` tap-to-send moving envelope animation (`wired` & `Wi-Fi`), stacked OSI/TCP-IP PDU inspector, floating canvas speed/pause/`Ports` controls, Layer 3 Switch (`l3switch` with SVIs & `ip routing`), and offline storage (`IndexedDB` + native `.json` file/share import & export).
 - **Random Outage Challenge, Offline Subnet Drill, Career Guide & Mastery Ranks**: Practice six outage scenarios, selected at random (plus repeatable seeded troubleshooting tickets), saved Random Outage & Teacher Lab exercise recovery, IPv4 CIDR calculator & multiple-choice subnet drill, entry-level Career Guide (Job Roadmap, Error Decoder, Top 10 Interview Q&A), plain-English analogies + numbered walkthroughs across all 28 lessons, dynamic next-unfinished course prompt, module mastery badges, and subtle mobile haptics.
 - **28 Labs across 9 Modules (`B01`–`B04`, `L01`–`L24`)**:
   - **Module 0 (Start Here — Beginner Path)**: First cable & ping, OSI/TCP-IP layers, `/26` IPv4 subnetting, and Cisco IOS CLI mode hierarchy (`B01`–`B04`) with analogies & step-by-step guides.
