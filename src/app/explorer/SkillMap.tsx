@@ -1,6 +1,6 @@
 import {missionFor} from '../../discovery/missions';
 import {delay,nextCase,type SkillRecord} from '../../discovery/progress';
-import type {MissionId,CaseId} from '../../discovery/scenes';
+import {missionIds,type MissionId,type CaseId} from '../../discovery/scenes';
 
 export function milestone(r?:SkillRecord) {
   return r?.retained!==undefined?'Retained':r?.applied!==undefined?'Applied':
@@ -10,7 +10,7 @@ export function milestone(r?:SkillRecord) {
 export function SkillMap({records,start}:{
   records:SkillRecord[];start:(id:MissionId,variant:CaseId)=>void;
 }) {
-  return <div className="ex-map">{(['D01'] as MissionId[]).map(id=>{
+  return <div className="ex-map">{missionIds.map(id=>{
     const r=records.find(item=>item.missionId===id);
     const variant=r?nextCase(r,Date.now()):'guided';
     return <article key={id}>

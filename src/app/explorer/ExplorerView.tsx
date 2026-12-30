@@ -6,8 +6,8 @@ import {SkillMap, milestone} from './SkillMap';
 import { explainTrip } from '../../discovery/feedback';
 import { missionFor } from '../../discovery/missions';
 import { probe } from '../../discovery/probe';
-import { buildScene, editScene, type CableEdit, type MissionId, type CaseId } from '../../discovery/scenes';
-import { ExplorerBoard } from './ExplorerBoard';
+import { buildScene, editScene, evaluateGoal, type CableEdit, type MissionId, type CaseId, type Pair } from '../../discovery/scenes';
+import { address, ExplorerBoard } from './ExplorerBoard';
 import { TripPlayer } from './TripPlayer';
 import './explorer.css';
 
@@ -74,6 +74,8 @@ export function MissionView({initial,onHome,onStartB01,onPractice,onRecord,guest
   const mission = missionFor(s.id);
   const [from,to] = scene.goals[0];
   const guided = s.variant === 'guided';
+  const comparing = s.id==='D03'||s.id==='D05';
+  const beforeCut = s.baseline && s.revision===0 && scene.breakPair;
   const heading = useRef<HTMLHeadingElement>(null);
   const feedback = s.trip && explainTrip(scene,s.trip);
   const answer = mission.answers.find(a=>a.id===s.answer);
@@ -95,11 +97,13 @@ export function MissionView({initial,onHome,onStartB01,onPractice,onRecord,guest
     }
     send({type:'edit',revision:scene.revision});
   };
-  const test = ()=>{
-    const trip = probe(scene,from,to);
-    if (trip.interrupted) return setNotice('The test stopped. Try again.');
-    send({type:'observe',trip,attempt:s.attempt,seq:s.seq+1});
+  const test = (pairs:Pair[]=scene.goals)=>{
+    const trips=pairs.map(([a,b])=>probe(scene,a,b));
+    if (trips.some(t=>t.interrupted)) return setNotice('The test stopped. Try again.');
+    send({type:'observe',trip:trips[0],trips,metGoal:evaluateGoal(scene,trips).passed,attempt:s.attempt,seq:s.seq+1});
   };
+  const goal = scene.goals.map(([,dest])=>scene.names[dest]).join(' and ');
+  const task= 'Help '+scene.names[from]+' get a reply from '+goal+'.';
   const reduced = typeof window!=='undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return <main className="explorer">
     <div className="ex-wrap">
@@ -109,11 +113,15 @@ export function MissionView({initial,onHome,onStartB01,onPractice,onRecord,guest
       <fieldset disabled={busy} className="ex-card">
         <small>{guided?'Discover':s.variant==='review'?'Review':'Your turn'} · {s.id}</small>
         <h1 tabIndex={-1} ref={heading}>{mission.title}</h1>
-        <p>{guided ? mission.story : 'Help '+scene.names[from]+' get a reply from '+scene.names[to]+'.'}</p>
-        <ExplorerBoard key={s.attempt} scene={scene} editable={testing && canEdit(s)} onEdit={edit}/>
+        <p>{guided ? mission.story : task}</p>
+        {guided && !predicting && s.id!=='D01' && <p>{task}</p>}
+        <ExplorerBoard key={s.attempt} scene={scene} editable={testing && canEdit(s) && !beforeCut} onEdit={edit}/>
         <div role="status">
           {notice && <p>{notice}</p>}
-          {feedback && <p className="ex-feedback"><strong>{feedback.observation}</strong> {feedback.next}</p>}
+          {s.trips.length>1 ? <ul className="ex-scores">{s.trips.map(t=>
+            <li key={t.to}>{scene.names[t.from]} → {scene.names[t.to]} · {t.result.ok?'Reply':'No reply'}</li>)}</ul> :
+            feedback && <p className="ex-feedback"><strong>{feedback.observation}</strong> {
+              s.id==='D02' && s.trip?.to!==to ? 'That message reached the wrong person. Try another address.' : feedback.next}</p>}
           {answer && <p className="ex-feedback">{answer.feedback}</p>}
         </div>
         {predicting && <>
@@ -123,8 +131,17 @@ export function MissionView({initial,onHome,onStartB01,onPractice,onRecord,guest
           <p className="ex-note">Make a guess. You can’t lose points.</p>
         </>}
         {testing && <>
-          {guided && !s.compared && <p>Let’s find out. Try sending a message first.</p>}
-          <button className="ex-main" onClick={test}>Send a test</button>
+          {s.id==='D02'? <><h2>Which address belongs to {scene.names[to]}?</h2><div className="ex-answers">
+            {['H2','H3'].sort((a,b)=>address(scene,a).localeCompare(address(scene,b))).map(id=>
+              <button key={id} onClick={()=>test([['H1',id]])}>{address(scene,id)}</button>)}
+          </div></> : beforeCut ?
+            <button className="ex-main" onClick={()=>edit({type:'disconnect',a:beforeCut[0],b:beforeCut[1]})}>
+              Unplug {scene.names[beforeCut[0]]} from {scene.names[beforeCut[1]]}</button> :
+            <>
+              {guided && !canEdit(s) && <p>{s.revision?'Which trip still works?':'Let’s find out. Try sending a message first.'}</p>}
+              {comparing && s.compared && <p>Can you get both replies?</p>}
+              <button className="ex-main" onClick={()=>test()}>{scene.goals.length>1?'Test all trips':'Send a test'}</button>
+            </>}
         </>}
         {s.trip && s.stage!=='complete' &&
           <TripPlayer key={s.seq} names={scene.names} trip={s.trip} reducedMotion={reduced}/>}
@@ -134,7 +151,7 @@ export function MissionView({initial,onHome,onStartB01,onPractice,onRecord,guest
             <button key={a.id} onClick={()=>send({type:'explain',choice:a.id})}>{a.text}</button>)}</div>
         </>}
         {s.stage==='complete' && <>
-          <h2>{guided?'You figured it out!':'You made a working connection!'}</h2>
+          <h2>{guided?'You figured it out!':'You finished the challenge!'}</h2>
           <p>{milestone(record)} · {guided?'Try a different setup.':s.hints || !s.firstCorrect ? 'Try a fresh challenge without clues.':'You solved a new case.'}</p>
           {guided ? <button className="ex-main" onClick={onPractice}>Try it on your own</button> :
             <><p>{mission.bridge}</p>

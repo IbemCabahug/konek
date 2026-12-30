@@ -34,6 +34,11 @@
 .explorer small {display:block;color:var(--sea);font-weight:700;letter-spacing:.04em}
 .ex-board {isolation:isolate;position:relative;background:radial-gradient(#c1d7df 1px,transparent 1px) center/16px 16px,#edf7fc;border-radius:16px;height:280px}
 .ex-board.pair {height:172px}
+.ex-board:not(.pair) {height:340px}
+.ex-board.D05 {height:460px}
+.ex-board:not(.pair) .ex-node svg {max-width:56px}
+.ex-board:not(.pair) .ex-node {font-size:.89em}
+.ex-scores {padding-left:1.3em}
 .ex-wires {position:absolute;inset:0;z-index:-1}
 .explorer .ex-node {position:absolute;transform:translate(-50%,-50%);padding:4px;display:grid;justify-items:center;gap:3px;width:30%;border-radius:14px}
 .ex-node svg {width:100%;max-width:86px;display:block}
