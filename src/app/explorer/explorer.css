@@ -11,6 +11,11 @@
           max(24px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
 }
 .ex-wrap {max-width:560px;margin:auto}
+.ex-wrap fieldset {min-width:0;margin:0}
+.ex-map article {padding:16px 0;border-top:1px solid #cee2e2}
+.ex-map .ex-main {width:auto}
+.ex-map h2 {margin:6px 0 12px}
+.ex-map-back {width:100%;margin-top:14px}
 .ex-wrap header,.ex-edit,.ex-route,.ex-row {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ex-wrap header {justify-content:space-between;margin-bottom:12px;color:var(--sea)}
 .explorer button,.ex-entry {

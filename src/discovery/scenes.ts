@@ -16,7 +16,7 @@ export interface Scene {
   revision: number;
 }
 
-export function buildScene(id: MissionId, variant: CaseId): Scene {
+export function buildScene(id: MissionId, variant: CaseId, variation=0): Scene {
   if (id !== 'D01') throw new Error('Unknown mission');
   const { network } = buildBaseTopology('DIRECT_PAIR');
   const guided = variant === 'guided';
@@ -30,8 +30,10 @@ export function buildScene(id: MissionId, variant: CaseId): Scene {
   const targets: Record<CaseId, Pair> = {
     guided:['PC1','PC2'], a:['PC1','PC3'], b:['PC3','PC2'], review:['PC2','PC1'],
   };
+  const rotate = (device:string) => 'PC'+((Number(device.slice(-1))-1+variation)%3+1);
+  const target=targets[variant];
   return {
-    id, variant, network, names, goals:[targets[variant]], revision:0,
+    id, variant, network, names, goals:[guided ? target : [rotate(target[0]),rotate(target[1])]], revision:0,
     allowed: guided ? [['PC1','PC2']] : [['PC1','PC2'],['PC1','PC3'],['PC2','PC3']],
   };
 }

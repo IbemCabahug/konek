@@ -8,6 +8,7 @@ export interface Attempt {
   variant: CaseId;
   stage: 'predict' | 'experiment' | 'observe' | 'explain' | 'complete';
   attempt: number;
+  variation: number;
   revision: number;
   seq: number;
   prediction?: Prediction;
@@ -24,9 +25,9 @@ export type LessonAction =
   | {type:'explain'; choice: string}
   | {type:'hint' | 'reveal' | 'retry' | 'apply'};
 
-export function begin(id: MissionId, variant: CaseId): Attempt {
+export function begin(id: MissionId, variant: CaseId, variation=0): Attempt {
   return { id, variant, stage:variant === 'guided' ? 'predict' : 'experiment',
-    attempt:0, revision:0, seq:0, compared:false, hints:0 };
+    attempt:0, variation, revision:0, seq:0, compared:false, hints:0 };
 }
 
 export function canEdit(s: Attempt): boolean {
@@ -59,7 +60,7 @@ export function advance(s: Attempt, action: LessonAction): Attempt {
     case 'reveal':
       return {...s,hints:action.type === 'reveal' ? 3 : Math.min(3,s.hints+1)};
     case 'retry':
-      return {...begin(s.id,s.variant),attempt:s.attempt+1,hints:s.hints,firstCorrect:s.firstCorrect};
+      return {...begin(s.id,s.variant,s.variation),attempt:s.attempt+1,hints:s.hints,firstCorrect:s.firstCorrect};
     case 'apply':
       return s.stage === 'complete' ? {...begin(s.id,'a'),attempt:s.attempt+1} : s;
   }

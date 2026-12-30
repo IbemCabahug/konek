@@ -1,13 +1,17 @@
 import {renderToStaticMarkup} from 'react-dom/server';
 import {expect,it} from 'vitest';
-import { ExplorerView } from '../src/app/explorer/ExplorerView';
+import { ExplorerView, MissionView } from '../src/app/explorer/ExplorerView';
+import { begin } from '../src/discovery/lesson';
 import { ExplorerBoard } from '../src/app/explorer/ExplorerBoard';
 import { TripPlayer } from '../src/app/explorer/TripPlayer';
 import { buildScene, editScene } from '../src/discovery/scenes';
 import { probe } from '../src/discovery/probe';
 
 it('introduces the goal and two named computers without technical controls or answers', () => {
-  const html = renderToStaticMarkup(<ExplorerView onHome={()=>{}} onStartB01={()=>{}}/>);
+  const props={onHome:()=>{},onStartB01:()=>{}};
+  expect(renderToStaticMarkup(<ExplorerView {...props}/>)).toContain('Guest practice');
+  const html = renderToStaticMarkup(<MissionView {...props} initial={begin('D01','guided')} onMap={()=>{}}
+    onPractice={()=>{}} onRecord={async()=>{}} guest busy={false} banner={null}/>);
   expect(html).toContain('A first hello');
   expect(html).toMatch(/Mia.*Carlo/);
   expect(html).toContain('I’m not sure');
