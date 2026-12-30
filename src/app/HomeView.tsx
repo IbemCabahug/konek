@@ -43,6 +43,7 @@ function rankForCompleted(count: number, total: number): string {
 export type TrackFilter = 'all' | 'learning' | 'troubleshooting';
 
 interface HomeViewProps {
+  onExplore?: () => void;
   projects: StoredProject[];
   customLabs: CustomLabFile[];
   progress: Record<string, LabProgressRecord>;
@@ -64,6 +65,7 @@ interface HomeViewProps {
 }
 
 export function HomeView({
+  onExplore,
   projects,
   customLabs,
   progress,
@@ -175,6 +177,7 @@ export function HomeView({
         </header>
 
         {storageNotice && <div className="status-banner error">{storageNotice}</div>}
+        {onExplore && <button className="ex-entry" onClick={onExplore}>New to networks? Explore</button>}
 
         <section className="home-section">
           <h2>Sandbox</h2>

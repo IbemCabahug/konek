@@ -27,10 +27,12 @@ import {
   type StoredProject,
 } from '../storage';
 import { HomeView, type TrackFilter } from './HomeView';
+import { ExplorerView } from './explorer/ExplorerView';
 import { WorkspaceView, type WorkspaceSession } from './WorkspaceView';
 import { useDialogFocusTrap } from './useDialogFocusTrap';
 
 export function App() {
+  const [exploring, setExploring] = useState(false);
   const [projects, setProjects] = useState<StoredProject[]>([]);
   const [customLabs, setCustomLabs] = useState<CustomLabFile[]>([]);
   const [progress, setProgress] = useState<Record<string, LabProgressRecord>>({});
@@ -200,6 +202,14 @@ export function App() {
     await refreshHome();
   };
 
+  if (exploring) return <ExplorerView onHome={() => {
+    setExploring(false);
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.ex-entry')?.focus());
+  }} onStartB01={() => {
+    setExploring(false);
+    openLab('B01');
+  }}/>;
+
   if (session) {
     return (
       <WorkspaceView
@@ -221,6 +231,7 @@ export function App() {
   return (
     <div ref={appShellRef} className="app-shell">
       <HomeView
+        onExplore={() => setExploring(true)}
         projects={projects}
         customLabs={customLabs}
         progress={progress}

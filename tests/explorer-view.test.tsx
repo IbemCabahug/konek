@@ -1,0 +1,29 @@
+import {renderToStaticMarkup} from 'react-dom/server';
+import {expect,it} from 'vitest';
+import { ExplorerView } from '../src/app/explorer/ExplorerView';
+import { ExplorerBoard } from '../src/app/explorer/ExplorerBoard';
+import { TripPlayer } from '../src/app/explorer/TripPlayer';
+import { buildScene, editScene } from '../src/discovery/scenes';
+import { probe } from '../src/discovery/probe';
+
+it('introduces the goal and two named computers without technical controls or answers', () => {
+  const html = renderToStaticMarkup(<ExplorerView onHome={()=>{}} onStartB01={()=>{}}/>);
+  expect(html).toContain('A first hello');
+  expect(html).toMatch(/Mia.*Carlo/);
+  expect(html).toContain('I’m not sure');
+  expect(html).not.toMatch(/Terminal|website|192\.168/);
+});
+
+it('offers a cable control and can replay evidence without motion or a new probe', () => {
+  const scene = buildScene('D01','guided');
+  const board = () => renderToStaticMarkup(<ExplorerBoard scene={scene} editable onEdit={()=>{}}/>);
+  expect(board()).toContain('Connect');
+  editScene(scene,{type:'connect',a:'PC1',b:'PC2'});
+  expect(board()).toContain('Unplug');
+  const trip = probe(scene,'PC1','PC2');
+  const now = scene.network.now;
+  const player = renderToStaticMarkup(<TripPlayer trip={trip} names={scene.names} reducedMotion/>);
+  expect(player).toContain('Next');
+  expect(player).toContain('Previous');
+  expect(scene.network.now).toBe(now);
+});
