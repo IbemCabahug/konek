@@ -827,7 +827,7 @@ function WorkspaceInner({
       if (sendFrom === node.id) {
         sendFromRef.current = null;
         setSendFrom(null);
-        setBanner({ text: 'Send mode: tap source device, then destination' });
+        setBanner({ text: 'Ping mode: tap source device, then destination' });
         syncAll(null, null, hopTraceRef.current, null, dropDeviceRef.current);
         return;
       }
@@ -1653,7 +1653,7 @@ function WorkspaceInner({
                         }
                       }}
                     >
-                      {sendMode && sendFrom && sendFrom !== d.id ? 'Send to' : '✉ Send'}
+                      {sendMode && sendFrom && sendFrom !== d.id ? 'Ping to' : 'Ping'}
                     </button>
                     <button
                       onClick={() => {

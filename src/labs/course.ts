@@ -69,7 +69,7 @@ export const COURSE_MODULES: CourseModule[] = [
         tryItSteps: [
           'Tap Connect, then PC1 and PC2. Join their eth0 ports.',
           'Open PC1 → Configure. Enter 192.168.1.1/24 on eth0 and apply it. Give PC2 the address 192.168.1.2/24.',
-          'Tap Send, then PC1 and PC2. Look for a reply. Open PC1 → Terminal and type ipconfig to see its address.',
+          'Tap Ping, then PC1 and PC2. Look for a reply. Open PC1 → Terminal and type ipconfig to see its address.',
         ],
         commands: [
           { cmd: 'ipconfig', note: 'Find the address on this PC.' },
@@ -91,7 +91,7 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'learning',
         summary: 'Help H1 send a message to H2 through a router.',
-        observe: 'Follow the cables from H1 to H2. Try Send before you change anything. Where does the trip stop?',
+        observe: 'Follow the cables from H1 to H2. Try Ping before you change anything. Where does the trip stop?',
         analogy: 'The switch moves mail inside a building. The router takes mail from one building to another.',
         keyPoints: [
           'A packet is a small bundle of data. A switch joins nearby devices. A router moves packets between networks. H1 uses a nearby router as its way out, called the default gateway.',
@@ -237,7 +237,7 @@ export const COURSE_MODULES: CourseModule[] = [
         level: 'Beginner',
         mode: 'troubleshooting',
         summary: 'Two PCs share a switch. Find out why their messages fail.',
-        observe: 'Both cables are connected. Try Send from H1 to H2 and read the message before changing anything.',
+        observe: 'Both cables are connected. Try Ping from H1 to H2 and read the message before changing anything.',
         analogy: 'Two houses can share a road even if the delivery labels put them on different streets.',
         keyPoints: [
           'A working cable tells you signals can travel. A computer still needs to decide where to send the message.',

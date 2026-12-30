@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IpDevice, restoreNetwork, serializeNetwork } from '../src/engine';
-import { generateRandomOutage, gradeLab } from '../src/labs';
+import { buildLabNetwork, generateRandomOutage, gradeLab } from '../src/labs';
 import {
   buildStarterCustomLab,
   parseCustomLabJson,
@@ -9,6 +9,14 @@ import {
 } from '../src/storage';
 
 describe('Saved challenge and teacher lab recovery (Track A1)', () => {
+  it.each([['L10','eth0'],['L12','wlan0']])('keeps the DHCP port without a stale lease in %s',(id,port)=>{
+    const {network,positions}=buildLabNetwork(id);
+    const host=network.devices.get('H1') as IpDevice;
+    host.dhcpClientPort=port;
+    const restored=restoreNetwork(serializeNetwork(network,positions)).network.devices.get('H1') as IpDevice;
+    expect(restored.dhcpClientPort).toBe(port);
+    expect(restored.getInterface(port)?.ip).toBeNull();
+  });
   it('restores a saved Random Outage with its original checks and reset baseline', () => {
     const gen = generateRandomOutage(0);
     // Simulate learner fixing R1 g0/1 and saving mid-lab

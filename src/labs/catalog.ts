@@ -1420,7 +1420,7 @@ export const BEGINNER_LABS: LabDefinition[] = [
     objectives: [
       'Tap Connect. Pick PC1, then PC2. Connect eth0 on both computers.',
       'Open Configure for each computer. Enter 192.168.1.1/24 on PC1 and 192.168.1.2/24 on PC2. Tap Apply each time.',
-      'Tap ✉ Send, then pick PC1 and PC2. Watch for the reply.',
+      'Tap Ping, then pick PC1 and PC2. Watch for the reply.',
     ],
     hints: [
       'eth0 is the socket for the network cable.',
@@ -1447,7 +1447,7 @@ export const BEGINNER_LABS: LabDefinition[] = [
     base: 'OSI_PATH',
     title: 'Follow a packet through a router',
     objectives: [
-      'Try ✉ Send from H1 to H2. H1 has no way to reach H2’s network yet.',
+      'Try Ping from H1 to H2. H1 has no way to reach H2’s network yet.',
       'On H1, open Configure. Enter 192.168.10.1 in Default gateway and tap Set gateway.',
       'Send again. In Packets, compare the addresses on the two sides of R1.',
     ],
@@ -1498,7 +1498,7 @@ export const BEGINNER_LABS: LabDefinition[] = [
     objectives: [
       'On R1, open Terminal. Enter enable, configure terminal, and interface g0/1 on separate lines. Watch the prompt change.',
       'Enter ip address 10.1.2.1 255.255.255.0, then enter no shutdown to turn the port on.',
-      'Enter end, then show ip interface brief. Check g0/1, then use ✉ Send from PC1 to SRV1.',
+      'Enter end, then show ip interface brief. Check g0/1, then use Ping from PC1 to SRV1.',
     ],
     hints: [
       'R1> is where you start. R1# lets you run more commands. R1(config)# lets you change the router. R1(config-if)# means you are changing one port.',
@@ -1522,7 +1522,7 @@ export const MVP_LABS: LabDefinition[] = [
     objectives: [
       'Connect S1 port p2 to H2 port eth0.',
       'In H1 Configure, enter 192.168.10.10/24 for eth0 and tap Apply. Set H2 eth0 to 192.168.10.20/24 the same way.',
-      'Use ✉ Send from H1 to H2. Open Packets and look for the ARP request and reply before the first ping message.',
+      'Use Ping from H1 to H2. Open Packets and look for the ARP request and reply before the first ping message.',
     ],
     hints: [
       'Keep /24 on both addresses. That puts both computers in the same local group.',
@@ -1547,7 +1547,7 @@ export const MVP_LABS: LabDefinition[] = [
     title: 'Two plugged-in computers cannot reach each other',
     objectives: [
       'H1 and H2 are plugged into the same switch, but pings fail.',
-      'Use ✉ Send to see the failure. Find the cause and get both computers talking.',
+      'Use Ping to see the failure. Find the cause and get both computers talking.',
       'After one change, try a ping from each computer to the other.',
     ],
     hints: [
@@ -1570,7 +1570,7 @@ export const MVP_LABS: LabDefinition[] = [
     objectives: [
       'In R1 Configure, set g0/0 to 192.168.10.1/24 and g0/1 to 192.168.20.1/24. Apply both addresses and turn on both ports.',
       'In Configure, set H1’s Default gateway to 192.168.10.1 and H2’s to 192.168.20.1. Tap Set gateway on each.',
-      'Use ✉ Send from H1 to H2, then the other way. Watch what R1 does when a message crosses between networks.',
+      'Use Ping from H1 to H2, then the other way. Watch what R1 does when a message crosses between networks.',
     ],
     hints: [
       'Each computer uses the router address on its own side.',
@@ -1596,7 +1596,7 @@ export const MVP_LABS: LabDefinition[] = [
     objectives: [
       'On R1 and R2, run show ip route. Look for the addresses each router already knows how to reach.',
       'On R1, add a route to 192.168.20.0/24 via 10.0.0.2.',
-      'On R2, add a route to 192.168.10.0/24 via 10.0.0.1. Use ✉ Send between H1 and H2 in both directions.',
+      'On R2, add a route to 192.168.10.0/24 via 10.0.0.1. Use Ping between H1 and H2 in both directions.',
     ],
     hints: [
       'Both next-hop addresses are on the link that joins R1 and R2.',
@@ -1617,11 +1617,11 @@ export const MVP_LABS: LabDefinition[] = [
     title: 'A working connection stopped',
     objectives: [
       'H1 and H2 used to reach each other. Pings now fail.',
-      'Use ✉ Send to see where the test stops. Find and fix the cause.',
+      'Use Ping to see where the test stops. Find and fix the cause.',
       'Test from each computer to the other after the repair.',
     ],
     hints: [
-      'Where does ✉ Send report the stop? Look closely at that device.',
+      'Where does Ping report the stop? Look closely at that device.',
       'Run show ip interface brief on R1. A port can still have a cable and an IP address when it has been turned off.',
       'Open R1 Configure and turn on g0/1 without changing its IP address. In Terminal you can enter enable, conf t, interface g0/1, no shutdown, then end.',
     ],
@@ -1667,7 +1667,7 @@ export const M3_LABS: LabDefinition[] = [
     objectives: [
       'In S1 Configure, set p3 to Trunk (802.1Q). Enter 10,20 in the allowed VLANs box and tap Apply trunk. Leave p1 in VLAN 10 and p2 in VLAN 20.',
       'On R1, set up two virtual ports on g0/0. Give g0/0.10 tag 10 and address 192.168.10.1/24. Give g0/0.20 tag 20 and address 192.168.20.1/24.',
-      'Leave the physical port g0/0 turned on with its IP address blank. Use ✉ Send between H1 and H2 in both directions.',
+      'Leave the physical port g0/0 turned on with its IP address blank. Use Ping between H1 and H2 in both directions.',
     ],
     hints: [
       'A trunk uses a VLAN tag to tell traffic for different local networks apart on one link.',
@@ -1784,7 +1784,7 @@ export const M4_LABS: LabDefinition[] = [
     objectives: [
       'Connect H1 to Wi-Fi network KONEK-Lab with password konek2026. The access point, AP1, connects the computer to the wired network.',
       'On H1, use Get DHCP address in Configure or run ipconfig /renew in Terminal to get an address from SRV1.',
-      'Try ✉ Send in both directions between H1 and wired computer H2 (192.168.30.20).',
+      'Try Ping in both directions between H1 and wired computer H2 (192.168.30.20).',
     ],
     hints: [
       'On H1, open Wi-Fi Client (wlan0) in Configure and tap Apply Wi-Fi after filling in the details. Or run wifi connect KONEK-Lab konek2026 in Terminal.',
@@ -1851,7 +1851,7 @@ export const M4_LABS: LabDefinition[] = [
     title: 'Block ping while keeping a web page working',
     objectives: [
       'On FW1, add a firewall rule that drops forwarded ICMP traffic.',
-      'Use ✉ Send from H1 to SRV1 (192.168.20.50). Open Packets and look for the firewall event marked acl-deny.',
+      'Use Ping from H1 to SRV1 (192.168.20.50). Open Packets and look for the firewall event marked acl-deny.',
       'On H1, run curl http://192.168.20.50/ and look for 200 OK.',
     ],
     hints: [
@@ -1943,7 +1943,7 @@ export const M6_LABS: LabDefinition[] = [
       'Confirm both a ping reply and 200 OK from curl http://192.168.20.50/ on H1.',
     ],
     hints: [
-      'Use ✉ Send and check show ip route on the router closest to H1. Which networks can it reach?',
+      'Use Ping and check show ip route on the router closest to H1. Which networks can it reach?',
       'When the ping starts working, try curl again. Check Packets or show access-lists on FW1 for a rule that treats web traffic differently.',
       'On R1, enter enable, conf t, router ospf 1, then end. After routes appear, on FW1 enter enable, conf t, no access-list 1, then end.',
     ],
@@ -1989,7 +1989,7 @@ export const CAPSTONE_LABS: LabDefinition[] = [
     objectives: [
       'Connect LAPTOP1 to Wi-Fi network OFFICE-WiFi with password office2026.',
       'In R1 Configure, turn on port g0/1. In PC1 Configure, set Default gateway to 192.168.10.1.',
-      'Use ✉ Send from LAPTOP1 to SRV1. On PC1, run curl http://intranet.office.test/. An older save may use intranet.office.local.',
+      'Use Ping from LAPTOP1 to SRV1. On PC1, run curl http://intranet.office.test/. An older save may use intranet.office.local.',
     ],
     hints: [
       'On LAPTOP1, open Wi-Fi Client (wlan0) in Configure and tap Apply Wi-Fi after filling in the details. Or run wifi connect OFFICE-WiFi office2026 in Terminal.',
@@ -2015,7 +2015,7 @@ export const CAPSTONE_LABS: LabDefinition[] = [
       'On PC1, look for a successful ping to WEB1 and 200 OK from curl http://203.0.113.80/.',
     ],
     hints: [
-      'Use ✉ Send to find where the first test stops. Compare the two switch ports between PC1 and FW1.',
+      'Use Ping to find where the first test stops. Compare the two switch ports between PC1 and FW1.',
       'When local traffic works, look for a way for replies to reach PC1. If ping works but the page still fails, check the firewall’s rules for web traffic.',
       'On S1, set p1 to Access VLAN 10. On FW1 in configuration mode, run ip nat inside source overload g0/1 192.168.10.0/24 and no access-list 1, then end.',
     ],
@@ -2062,7 +2062,7 @@ export const ALL_LABS: LabDefinition[] = [
     objectives: [
       'H1 in VLAN 10 and H2 in VLAN 20 already have gateway addresses. The switch needs a virtual port for each VLAN at those addresses.',
       'In L3SW1 Configure, open Layer 3 Routing & SVIs. Turn on IP Routing. Set SVI 10 to 192.168.10.1/24 and SVI 20 to 192.168.20.1/24.',
-      'Use ✉ Send from H1 to H2. Follow the path through L3SW1.',
+      'Use Ping from H1 to H2. Follow the path through L3SW1.',
     ],
     hints: [
       'Each of these virtual ports is a Switch Virtual Interface (SVI). It gives computers in that VLAN a gateway.',

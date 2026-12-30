@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { LabOverlay } from '../src/app/LabOverlay';
+import { InspectorPanel } from '../src/app/InspectorPanel';
 import { LessonNotes } from '../src/app/LessonNotes';
 import { computeSubnetInfo } from '../src/app/SubnetDrillModal';
 import { createCliSession } from '../src/commands';
@@ -16,6 +17,16 @@ function overlay(lab: LabDefinition, report: LabGradeReport, stale = false) {
 }
 
 describe('Student-facing course', () => {
+  it('names the Ping button consistently and guides clients without leases', () => {
+    const {network}=buildLabNetwork('L10');
+    const host=network.devices.get('H1') as IpDevice;
+    const render=()=>renderToStaticMarkup(<InspectorPanel device={host} onRenameDevice={()=>null}
+      onStateChanged={()=>{}} onDisconnectLink={()=>{}} onDeleteDevice={()=>{}}/>);
+    expect(render()).not.toContain('Ask for an address again');
+    host.dhcpClientPort='eth0';
+    expect(render()).toContain('Ask for an address again');
+    expect(JSON.stringify([ALL_LABS,COURSE_MODULES])).not.toMatch(/✉ Send|Tap Send|Try Send/);
+  });
   it('pairs every exercise with a readable walkthrough and a review after a fresh pass', () => {
     for (const lesson of COURSE_MODULES.flatMap((m) => m.lessons)) {
       const { lab, network } = buildLabNetwork(lesson.labId!);

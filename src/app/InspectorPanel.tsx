@@ -973,6 +973,8 @@ export function InspectorPanel({
           </div>
           {device.kind === 'host' && (
             <div className="row">
+              {ipDev.dhcpClientPort && !ipDev.dhcpRequest && !ipDev.getInterface(ipDev.dhcpClientPort)?.ip &&
+                <span className="muted">Ask for an address again. Tap Get DHCP address.</span>}
               <button
                 className={confirmBtnClass('dhcp-renew')}
                 disabled={ipDev.dhcpRequest !== null || !ipDev.interfaces.some((iface) => !iface.parent && iface.operationalUp)}
