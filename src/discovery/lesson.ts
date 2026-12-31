@@ -27,6 +27,7 @@ export type LessonAction =
   | { type: 'edit'; revision: number }
   | { type: 'observe'; trip: Trip; trips?: Trip[]; attempt: number; seq: number; metGoal?: boolean }
   | { type: 'solved' }
+  | { type: 'rejectedEdit' }
   | { type: 'explain'; choice: string }
   | { type: 'hint' | 'reveal' | 'retry' | 'apply' };
 
@@ -101,6 +102,10 @@ export function advance(s: Attempt, action: LessonAction): Attempt {
         stage: solved ? 'explain' : 'observe',
       };
     }
+    case 'rejectedEdit':
+      return s.stage === 'experiment' && s.variant !== 'guided' && s.firstCorrect === undefined
+        ? { ...s, firstCorrect: false }
+        : s;
     case 'solved':
       return !isCableMission(s.id) && s.stage === 'experiment' ? { ...s, stage: 'explain' } : s;
     case 'explain': {

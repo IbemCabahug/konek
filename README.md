@@ -8,6 +8,10 @@ KONEK is an offline-first educational network simulator built for Android smartp
 
 ## Explorer in KONEK
 
+[Download KONEK 1.4.0 for Android](https://github.com/IbemCabahug/konek/releases/download/v1.4.0/KONEK.apk) · [Release notes and checksum](https://github.com/IbemCabahug/konek/releases/tag/v1.4.0)
+
+The integrated app includes 50 Explorer missions and the 28-lab course. It requires Android 7.0 or later. To update the GitHub version of KONEK 1.3.1, install the APK over your existing app. Keep your installation and saved work if Android declines the update.
+
 Choose **New to networks? Explore** on Home. Use **Guest practice** on a shared phone or **On this device** to remember your progress. Start with a prediction, try the experiment, and explain the result. You can make a guess without losing points.
 
 | World | Missions | Activities |
@@ -16,14 +20,22 @@ Choose **New to networks? Explore** on Home. Use **Guest practice** on a shared 
 | Discover the internet | D06–D10 | Compare a nearby trip with a simulated outside page, join Wi-Fi, request an address, follow a packet and restore a school site. |
 | Address detective | D11–D15 | Try network settings, borrow an address through DHCP, choose a gateway, group addresses and connect a computer lab. |
 | The traveling message | D16–D20 | Read ARP and MAC evidence, inspect a frame, follow a route and repair a broken trip while checking the working one. |
+| Network Hospital | D21–D25 | Compare working and failed trips to repair cables, addresses, automatic leases and name lookups. |
+| The Smart School | D26–D30 | Group club desks, connect two floors and check which groups can reach each other. |
+| Connecting Communities | D31–D35 | Set directions between schools, trace the reply and prove that a detour works. |
+| Network Guardians | D36–D40 | Check visitor rules, share an outside address and reserve a switch socket. |
+| The Digital City | D41–D45 | Compare IPv4 and IPv6, find a neighbor and test a standby link. |
+| Master Network Builder | D46–D50 | Plan the rooms, connect a branch, build a school and show which trips worked before, during and after a fault. |
 
-**Try it on your own** gives you a different case in the same mission. **Next** opens the next guided mission. **Practice in** opens the related lab in the regular course, which can save progress. The guest session ends when you open a lab or go Home. The 28-lab course keeps its own rank.
+**Try it on your own** gives you a different case in the same mission. **Next** opens the next guided mission. At D50, review your test record and choose **Back to the mission map**. **Practice in** opens the related lab in the regular course, which can save progress. The guest session ends when you open a lab or go Home. The 28-lab course keeps its own rank.
 
 After an independent solution, reviews are due on days 1, 3, 7 and 30. A later review covers missed earlier dates. The Retained milestone requires independent work at least seven days after the first independent solution. These are app milestones, not a claim about learning outcomes.
 
 ### Move progress from the separate Android preview
 
-The original [five-mission preview](https://github.com/IbemCabahug/konek/releases/tag/v1.4.0-preview.1) uses separate Android storage. To move saved milestones, first update that app in place to the signed Explorer preview 2 build. Open **New to networks? Explore → On this device → Move saved progress → Copy my progress**. In integrated KONEK, open the same section, paste the code and choose **Import missing missions**. The import skips existing attempts. It does not move projects or course records. Copying the code manually also works if the system clipboard action is unavailable.
+The original [five-mission preview](https://github.com/IbemCabahug/konek/releases/tag/v1.4.0-preview.1) uses separate Android storage and has no progress export. Installing KONEK 1.4.0 leaves that app in place. A separately signed Explorer build with the transfer feature is needed to export those milestones.
+
+If your Explorer build supports transfer, open **New to networks? Explore → On this device → Move saved progress → Copy my progress**. In integrated KONEK, open the same section, paste the code and choose **Import missing missions**. The import skips existing attempts. It does not move projects or course records. Copying the code manually also works if the system clipboard action is unavailable.
 
 Keep both installations and their data until you have checked your records. Anyone with access to this device or code can see these milestones. Guest sessions have no transfer option.
 

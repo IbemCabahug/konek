@@ -1,0 +1,7 @@
+[
+  {"id":"D46","guided":["layout-a","gateways-local","policy-library","build-model"],"independent":["layout-b","gateways-local","policy-library","build-model"],"correct":"proof","lab":"B03"},
+  {"id":"D47","guided":["wire-class","join-wifi","lease"],"independent":["join-wifi","lease","wire-class"],"correct":"shared","lab":"L21"},
+  {"id":"D48","guided":["connect-branch","test","restore-route"],"independent":["connect-branch","test","restore-route"],"correct":"both-ways","lab":"L22"},
+  {"id":"D49","guided":["gateway-PC1"],"independent":["wire-PC2"],"correct":"compare","lab":"L23"},
+  {"id":"D50","guided":["gate","room-A","desk-A","room-B","desk-B","guest","public-A","private-B","rule","test","fault","test","fix-PUB"],"independent":["guest","room-B","desk-B","room-A","desk-A","desk-A","public-B","private-A","gate","rule","test","fault","test","fix-G"],"correct":"evidence","lab":"L22"}
+]

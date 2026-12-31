@@ -1,0 +1,7 @@
+[
+  {"id":"D21","guided":["plug-H3"],"independent":["plug-H2"],"correct":"control","lab":"L05"},
+  {"id":"D22","guided":["set-192.168.10.8"],"independent":["set-192.168.11.9"],"correct":"unique","lab":"L02"},
+  {"id":"D23","guided":["request"],"independent":["enable","request"],"correct":"lease","lab":"L12"},
+  {"id":"D24","guided":["save-192.168.10.50"],"independent":["save-192.168.10.51"],"correct":"lookup","lab":"L11"},
+  {"id":"D25","guided":["plug-PC3","save-192.168.2.50"],"independent":["save-192.168.2.51","plug-PC2"],"correct":"both","lab":"L23"}
+]

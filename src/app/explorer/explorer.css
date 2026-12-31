@@ -251,10 +251,37 @@
 }
 
 .ex-world {
-  margin-top: 26px;
+  margin-top: 8px;
+  border-bottom: 1px solid #cee2e2;
 }
-.ex-world > h2 {
-  margin: 4px 0 12px;
+.explorer summary:focus-visible {
+  outline: 3px solid #265cdb;
+}
+.ex-checks {
+  padding-left: 1.25em;
+}
+.ex-checks li {
+  margin-block: 6px;
+}
+.ex-checks strong {
+  color: var(--sea);
+}
+.ex-layout {
+  padding: 0;
+  list-style: none;
+}
+.ex-layout li {
+  margin: 6px 0;
+  border: 1px solid #b8dcd7;
+  border-inline-start: 5px solid var(--sea);
+  border-radius: 10px;
+  padding: 10px;
+  background: #f2faf9;
+  white-space: pre-line;
+  font-size: .94em;
+}
+.ex-answers {
+  grid-template-columns: minmax(0, 1fr);
 }
 .ex-world h3 {
   margin: 4px 0 12px;

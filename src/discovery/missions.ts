@@ -1,9 +1,23 @@
 import { schoolMissions } from './school';
 import { addressMissions } from './addressWorld';
 import { journeyMissions } from './journeyWorld';
-import type { MissionId } from './scenes';
+import { hospital, hospitalMissions } from './hospitalWorld';
+import { smartSchool, smartMissions } from './smartSchoolWorld';
+import { routedClubs, routedMissions } from './routedClubs';
+import { communities, communityMissions } from './communities';
+import { detours, detourMissions } from './detours';
+import { guardians, guardianMissions } from './guardians';
+import { edge, edgeMissions } from './edge';
+import { city, cityMissions } from './city';
+import { ring, ringMissions } from './ring';
+import { finalBuild, finalMissions } from './finalBuild';
+import { buildSchools, schoolBuildMissions } from './buildSchools';
+import { builder, builderMissions } from './builder';
+import type { CaseId, MissionId } from './scenes';
+import type { Investigation } from './investigation';
 
 export interface Mission {
+  investigate?: (variant: CaseId, variation: number) => Investigation;
   lab: string;
   title: string;
   story: string;
@@ -48,10 +62,33 @@ const first: Mission = {
     'Konek gave each computer an address. In the first lab you’ll enter the addresses and use Ping to send a test.',
 };
 
+function activities<T extends MissionId>(
+  metadata: Record<T, Mission>,
+  build: (id: T, variant: CaseId, variation: number) => Investigation,
+) {
+  const entries = { ...metadata };
+  for (const id in entries) {
+    entries[id] = { ...metadata[id], investigate: (variant, variation) => build(id, variant, variation) };
+  }
+  return entries;
+}
+
 const missions: Record<MissionId, Mission> = {
   ...schoolMissions,
   ...addressMissions,
   ...journeyMissions,
+  ...activities(hospitalMissions, hospital),
+  ...activities(smartMissions, smartSchool),
+  ...activities(routedMissions, routedClubs),
+  ...activities(communityMissions, communities),
+  ...activities(detourMissions, detours),
+  ...activities(guardianMissions, guardians),
+  ...activities(edgeMissions, edge),
+  ...activities(cityMissions, city),
+  ...activities(ringMissions, ring),
+  ...activities(finalMissions, finalBuild),
+  ...activities(schoolBuildMissions, buildSchools),
+  ...activities(builderMissions, builder),
   D01: first,
   D02: {
     lab: 'L02',

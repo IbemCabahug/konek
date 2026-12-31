@@ -4,10 +4,49 @@ import { ExplorerView, MissionView } from '../src/app/explorer/ExplorerView';
 import { begin } from '../src/discovery/lesson';
 import { ExplorerBoard } from '../src/app/explorer/ExplorerBoard';
 import { TripPlayer } from '../src/app/explorer/TripPlayer';
-import { buildScene, editScene } from '../src/discovery/scenes';
+import { buildScene, editScene, missionIds, worlds } from '../src/discovery/scenes';
+import { missionFor } from '../src/discovery/missions';
 import { probe } from '../src/discovery/probe';
 import { App } from '../src/app/App';
 import { SkillMap } from '../src/app/explorer/SkillMap';
+
+it('opens every activity, hides answers until explanation and connects every map step', () => {
+  const empty = () => {};
+  const map = renderToStaticMarkup(<SkillMap records={[]} start={empty} />);
+  expect(map.match(/class="ex-world"/g)).toHaveLength(worlds.length);
+  expect(map.match(/<article/g)).toHaveLength(missionIds.length);
+  for (const [i, id] of missionIds.entries()) {
+    const mission = missionFor(id);
+    const render = (stage: 'predict' | 'experiment' | 'complete') =>
+      renderToStaticMarkup(
+        <MissionView
+          onHome={empty}
+          onLab={empty}
+          onNext={empty}
+          onPractice={empty}
+          onRecord={async () => {}}
+          onMap={empty}
+          guest
+          busy={false}
+          banner={null}
+          initial={{ ...begin(id, 'guided'), stage }}
+        />,
+      );
+    const prediction = render('predict');
+    expect(prediction).toContain('I’m not sure');
+    expect(prediction).not.toContain('data-answer');
+    const activity = render('experiment');
+    if (i >= 20) expect(activity).toContain('data-action="test"');
+    expect(activity).not.toContain('data-answer');
+    const complete = render('complete');
+    expect(complete).toContain('Practice in ' + mission.lab);
+    expect(complete).toContain('All missions');
+    expect(complete).toContain('Redo this activity');
+    expect(complete).toContain('Try it on your own · ' + id);
+    if (missionIds[i + 1]) expect(complete).toContain('Next · ' + missionIds[i + 1]);
+    else expect(complete).not.toContain('Next · D');
+  }
+});
 
 it('offers Explorer by default and reserves forms for the facilitator', () => {
   expect(renderToStaticMarkup(<App />).includes('New to networks?')).toBe(

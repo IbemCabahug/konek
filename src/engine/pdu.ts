@@ -119,8 +119,8 @@ function pickIpv6Target(src: IpDevice, dst: IpDevice): { dstIp6: U128 } | null {
 }
 
 /**
- * Send one real ICMP (or ICMPv6 fallback) echo probe between two network devices
- * using the discrete-event engine so real forwarding, ACLs, port-security, Wi-Fi
+ * Send an echo probe. Prefer IPv4 unless the caller requests a particular family.
+ * It uses the discrete-event engine so forwarding, ACLs, port security, Wi-Fi
  * associations, NAT, and wire transfers run identically to Terminal `ping`.
  */
 export function sendSimplePdu(
@@ -128,6 +128,7 @@ export function sendSimplePdu(
   srcId: string,
   dstId: string,
   onDone: (result: PduResult) => void,
+  family?: 4 | 6,
 ): PduHandle {
   const noop: PduHandle = { cancel: () => {} };
 
@@ -188,13 +189,16 @@ export function sendSimplePdu(
     return noop;
   }
 
-  const v4Target = pickIpv4Target(src, dst);
-  const v6Target = v4Target || dst instanceof L3SwitchDevice ? null : pickIpv6Target(src, dst);
+  // A family-specific test must never silently succeed on the other stack.
+  const v4Target = family === 6 ? null : pickIpv4Target(src, dst);
+  const v6Target = family === 4 || v4Target || dst instanceof L3SwitchDevice ? null : pickIpv6Target(src, dst);
   if (!v4Target && !v6Target) {
-    const msg = `${src.name} and ${dst.name} need addresses in the same IP version. Set IPv4 on both devices or IPv6 on both in Configure.`;
+    const msg = family
+      ? `Both devices need an IPv${family} address for this test.`
+      : `${src.name} and ${dst.name} need addresses in the same IP version. Set IPv4 on both devices or IPv6 on both in Configure.`;
     onDone({
       ok: false,
-      protocol: 'ICMP',
+      protocol: family === 6 ? 'ICMPv6' : 'ICMP',
       srcName: src.name,
       dstName: dst.name,
       targetIp: '',

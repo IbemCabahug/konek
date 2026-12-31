@@ -1,0 +1,7 @@
+[
+  {"id":"D41","guided":["pair-H2"],"independent":["pair-H1"],"correct":"dual","lab":"L17"},
+  {"id":"D42","guided":["keep"],"independent":["keep"],"correct":"remember","lab":"L17"},
+  {"id":"D43","guided":["forward"],"independent":["return"],"correct":"router","lab":"L17"},
+  {"id":"D44","guided":["cut-maple-pine"],"independent":["cut-cedar-pine"],"correct":"standby","lab":"L09"},
+  {"id":"D45","guided":["place-library","test","cut-maple-pine"],"independent":["place-library","test","cut-cedar-pine"],"correct":"both-families","lab":"L09"}
+]

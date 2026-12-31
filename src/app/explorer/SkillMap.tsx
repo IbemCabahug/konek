@@ -1,7 +1,7 @@
 import { missionFor } from '../../discovery/missions';
 import type { Form } from '../../discovery/pilotForms';
 import { dueAt, nextCase, type SkillRecord } from '../../discovery/progress';
-import { missionIds, type MissionId, type CaseId } from '../../discovery/scenes';
+import { missionIds, worlds, type MissionId, type CaseId } from '../../discovery/scenes';
 
 export function milestone(r?: SkillRecord) {
   return r?.retained !== undefined
@@ -25,7 +25,6 @@ export function SkillMap({
   start: (id: MissionId, variant: CaseId) => void;
 }) {
   const now = Date.now();
-  const worlds = ['My first network', 'Discover the internet', 'Address detective', 'The traveling message'];
   const skills = new Map(records.map((r) => [r.missionId, r]));
   const due = records.find((r) => nextCase(r, now) === 'review');
   const resume = due?.missionId ?? missionIds.find((id) => skills.get(id)?.understood === undefined);
@@ -43,15 +42,16 @@ export function SkillMap({
           {due ? 'Review now' : 'Continue'} · {resume} · {missionFor(resume).title}
         </button>
       )}
-      {worlds.map((title, i) => {
-        const ids = missionIds.slice(i * 5, i * 5 + 5);
+      {worlds.map(({ title, ids }, i) => {
         const count = ids.filter((id) => skills.get(id)?.understood !== undefined).length;
         return (
-          <section key={title} className="ex-world">
-            <small>
-              World {i + 1} · {count} of {ids.length}
-            </small>
-            <h2>{title}</h2>
+          <details key={title} className="ex-world" open={ids.some((id) => id === resume)}>
+            <summary>
+              World {i + 1} · {title}{' '}
+              <small>
+                ({count} of {ids.length})
+              </small>
+            </summary>
 
             {ids.map((id) => {
               const r = skills.get(id);
@@ -79,7 +79,7 @@ export function SkillMap({
                 </article>
               );
             })}
-          </section>
+          </details>
         );
       })}
       {onForm && (

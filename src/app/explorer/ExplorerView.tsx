@@ -1,4 +1,5 @@
 import { SchoolActivity } from './SchoolActivity';
+import { InvestigationActivity } from './InvestigationActivity';
 import { JourneyActivity } from './JourneyActivity';
 import { AddressActivity } from './AddressActivity';
 import { schoolMissions } from '../../discovery/school';
@@ -138,8 +139,8 @@ export function ExplorerView({ onHome, onLab }: ExplorerProps) {
           {!mode ? (
             <>
               <p>
-                Start with two computers. Follow a message across a school in 20 short missions. Make a guess,
-                try it and see what happens.
+                Start with two computers. Explore networks in {missionIds.length} short missions. Make a
+                guess, try it and see what happens.
               </p>
               <button className="ex-main" onClick={enter}>
                 On this device
@@ -201,6 +202,8 @@ export function MissionView({
   );
   const [notice, setNotice] = useState('');
   const mission = missionFor(s.id);
+  const build = mission.investigate;
+  const investigation = build ? () => build(s.variant, s.variation) : undefined;
   const guided = s.variant === 'guided';
   const comparing = s.id === 'D03' || s.id === 'D05';
   const beforeCut = s.baseline && s.revision === 0 && scene?.breakPair;
@@ -297,7 +300,7 @@ export function MissionView({
           <h1 tabIndex={-1} ref={heading}>
             {mission.title}
           </h1>
-          {s.stage !== 'complete' && <p>{guided ? mission.story : task}</p>}
+          {s.stage !== 'complete' && (guided || !investigation) && <p>{guided ? mission.story : task}</p>}
           {scene && s.stage !== 'complete' && (
             <>
               {guided && !predicting && s.id !== 'D01' && <p>{task}</p>}
@@ -363,12 +366,23 @@ export function MissionView({
               <p className="ex-note">Make a guess. You can’t lose points.</p>
             </>
           )}
-          {testing && !scene && (
+          {testing && !scene && !investigation && (
             <div key={s.attempt}>
               {belongs(s.id, schoolMissions) && <SchoolActivity {...activityProps} id={s.id} />}
               {belongs(s.id, addressMissions) && <AddressActivity {...activityProps} id={s.id} />}
               {belongs(s.id, journeyMissions) && <JourneyActivity {...activityProps} id={s.id} />}
             </div>
+          )}
+          {investigation && !predicting && (
+            <InvestigationActivity
+              key={s.attempt}
+              {...activityProps}
+              build={investigation}
+              reviewing={!testing}
+              onRejected={() => send({ type: 'rejectedEdit' })}
+              hints={s.hints}
+              reduced={reduced}
+            />
           )}
           {scene && testing && (
             <>
@@ -427,6 +441,7 @@ export function MissionView({
                 {mission.answers.map((a) => (
                   <button
                     key={a.id}
+                    data-answer={a.id}
                     disabled={s.rejected.includes(a.id)}
                     onClick={() => send({ type: 'explain', choice: a.id })}
                   >
@@ -440,6 +455,20 @@ export function MissionView({
           {s.stage === 'complete' && (
             <>
               <h2>{guided ? 'You figured it out!' : 'You finished the challenge!'}</h2>
+              {s.id === 'D50' && (
+                <section className="ex-feedback">
+                  <h2>Your school passed the final test</h2>
+                  <p>
+                    Both rooms exchanged messages. The guest opened the shared page and the firewall stopped
+                    the private visit. You checked those trips again after repairing the cable.
+                  </p>
+                  <p>
+                    Tell the story of one trip. Where did it go, what broke and which test showed it worked
+                    again?
+                  </p>
+                  <button onClick={onMap}>Back to the mission map</button>
+                </section>
+              )}
               <p>
                 {milestone(record)} ·{' '}
                 {guided
@@ -485,7 +514,7 @@ export function MissionView({
         </button>
         {testing && (
           <aside>
-            {s.hints > 0 && (
+            {s.hints > 0 && !investigation && (
               <p role="status">
                 {s.hints === 3 ? 'Show me · ' : ''}
                 {mission.clues[s.hints - 1]}

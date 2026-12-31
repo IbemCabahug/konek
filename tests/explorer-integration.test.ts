@@ -10,8 +10,9 @@ import { probe } from '../src/discovery/probe';
 it('routes each first-world task to a relevant working lab', () => {
   expect(missionIds.slice(0, 5).map((id) => missionFor(id).lab)).toEqual(['B01', 'L02', 'L05', 'L01', 'L03']);
 });
-it('includes four full worlds with working bridges and unique choices', () => {
-  expect(missionIds).toHaveLength(20);
+it('includes ten full worlds with working bridges and unique choices', () => {
+  expect(missionIds).toHaveLength(50);
+  expect(ALL_LABS).toHaveLength(28);
   for (const [index, id] of missionIds.entries()) {
     expect(id).toBe('D' + String(index + 1).padStart(2, '0'));
     const m = missionFor(id);
@@ -19,6 +20,21 @@ it('includes four full worlds with working bridges and unique choices', () => {
     expect(new Set(m.answers.map((x) => x.id)).size).toBe(3);
     expect(m.answers.filter((x) => x.id === m.correct)).toHaveLength(1);
   }
+});
+it('round trips a full map with the original format and assistance history', () => {
+  const records = missionIds.map((missionId) => ({
+    missionId,
+    version: 1 as const,
+    discovered: 1,
+    understood: 2,
+    applied: 3,
+    retained: 700000000,
+    reviewDay: 7 as const,
+    last: 'review' as const,
+    variation: 123,
+    blocked: ['a' as const],
+  }));
+  expect(parseSkills(exportSkills(records))).toEqual(records);
 });
 it('remembers every incorrect explanation and ignores repeat taps until a fresh try', () => {
   const s = { ...begin('D01', 'a'), stage: 'explain' as const };

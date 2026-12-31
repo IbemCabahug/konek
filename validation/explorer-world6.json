@@ -1,0 +1,7 @@
+[
+  {"id":"D26","guided":["art-12","music-34"],"independent":["art-34","music-12"],"correct":"pairs","lab":"L06"},
+  {"id":"D27","guided":["move-H1"],"independent":["move-H3"],"correct":"port","lab":"L06"},
+  {"id":"D28","guided":["S1-20"],"independent":["S2-12"],"correct":"ends","lab":"L07"},
+  {"id":"D29","guided":["tag-link","gateway-music"],"independent":["tag-link","gateway-art"],"correct":"route","lab":"L07"},
+  {"id":"D30","guided":["place-music","gateway-art","gateway-music"],"independent":["place-art","gateway-music","gateway-art"],"correct":"library","lab":"L24"}
+]

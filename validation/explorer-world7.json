@@ -1,0 +1,7 @@
+[
+  {"id":"D31","guided":["door-192.168.10.1"],"independent":["door-192.168.21.101"],"correct":"exit","lab":"L03"},
+  {"id":"D32","guided":["route-R2"],"independent":["route-R1"],"correct":"both","lab":"L04"},
+  {"id":"D33","guided":["share-R1","share-R2"],"independent":["share-R1"],"correct":"learn","lab":"L13"},
+  {"id":"D34","guided":["cut-north-west"],"independent":["cut-east-west"],"correct":"detour","lab":"L14"},
+  {"id":"D35","guided":["join-campus","test","cut-north-west"],"independent":["join-campus","test","cut-east-west"],"correct":"pairs","lab":"L14"}
+]

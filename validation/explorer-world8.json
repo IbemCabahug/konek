@@ -1,0 +1,7 @@
+[
+  {"id":"D36","guided":["ping-H1"],"independent":["ping-SRV1"],"correct":"page","lab":"L15"},
+  {"id":"D37","guided":["limit-H1-SRV2"],"independent":["limit-H2-SRV2"],"correct":"pair","lab":"L15"},
+  {"id":"D38","guided":["share-address"],"independent":["share-address"],"correct":"translate","lab":"L16"},
+  {"id":"D39","guided":["reserve-socket","test","swap-device","test","restore-device","reopen-socket"],"independent":["reserve-socket","test","swap-device","test","restore-device","reopen-socket"],"correct":"reserve","lab":"L18"},
+  {"id":"D40","guided":["wire-H1","limit-H1-SRV2"],"independent":["limit-H2-SRV2","wire-SRV1"],"correct":"log","lab":"L19"}
+]

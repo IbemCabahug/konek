@@ -6,7 +6,7 @@ export function TripPlayer({
   names,
   reducedMotion,
 }: {
-  trip: Trip;
+  trip: Pick<Trip, 'to' | 'transfers'>;
   names: Record<string, string>;
   reducedMotion: boolean;
 }) {
@@ -22,7 +22,16 @@ export function TripPlayer({
   if (!steps.length) return null;
   const step = steps[index];
   const returning = steps.slice(0, index + 1).some((t) => t.kind === 'icmp' && t.fromDeviceId === trip.to);
-  const label = step.kind === 'arp' ? 'Finding an address' : returning ? 'Reply' : 'Test message';
+  const label =
+    step.kind === 'tcp'
+      ? 'Page connection'
+      : step.kind === 'ndp'
+        ? 'Finding a neighbor'
+        : step.kind === 'arp'
+          ? 'Finding an address'
+          : returning
+            ? 'Reply'
+            : 'Test message';
   const jump = (i: number) => {
     setPlaying(false);
     setIndex(i);
@@ -33,13 +42,13 @@ export function TripPlayer({
         {label} · {index + 1} of {steps.length}
       </small>
       <div className="ex-route">
-        {names[step.fromDeviceId]}
+        {names[step.fromDeviceId] ?? step.fromDeviceId}
         <span className="ex-path" aria-label="to">
           <i key={index} className={playing && !reducedMotion ? 'moving' : ''}>
             ✉
           </i>
         </span>
-        {names[step.toDeviceId]}
+        {names[step.toDeviceId] ?? step.toDeviceId}
       </div>
       <div className="ex-row">
         <button disabled={!index} onClick={() => jump(index - 1)}>

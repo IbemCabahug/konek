@@ -1,4 +1,17 @@
-# KONEK 1.4.0 RC 1 · Explorer integration
+# KONEK 1.4.0 · Explorer through D50
+
+Explorer now includes ten worlds in the integrated app. All 50 missions link to the existing 28-lab catalog. The final project records the working school, a cable fault and the repaired network.
+
+| Check | Result |
+| --- | --- |
+| Automated checks | TypeScript, 715 tests across 50 files, 29 simulator fixtures and production builds passed. Vite reports a large JavaScript chunk. |
+| Browser | Chromium completed D20 followed by D21–D50 in guided and independent modes. It checked the D50 repair record, return to the map, L22, focus, narrow layouts and enlarged text. |
+| Progress | Tests covered all 50 records, simulated review dates, rejected answers and assisted retries. Browser checks covered duplicate import, assistance after reload and guest isolation. |
+| Limits | Physical upgrades, Android progress transfer, TalkBack, rotation, force-stop recovery, airplane mode and supervised learner testing are pending. Automated tests do not measure learning outcomes. |
+
+To repeat the production walkthrough, run `npm run build` and then `node validation/explorer-walk.mjs --preview --all`. Set `KONEK_CHROME` to a local Chrome or Chromium executable if needed. The script starts a loopback server, uses a disposable browser profile and closes both after the run.
+
+## Historical report · KONEK 1.4.0 RC 1
 
 **31 December 2026 · Local verification**
 

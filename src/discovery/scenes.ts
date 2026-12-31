@@ -6,12 +6,30 @@ export const cableIds = ['D01', 'D02', 'D03', 'D04', 'D05'] as const;
 export const schoolIds = ['D06', 'D07', 'D08', 'D09', 'D10'] as const;
 export const addressIds = ['D11', 'D12', 'D13', 'D14', 'D15'] as const;
 export const journeyIds = ['D16', 'D17', 'D18', 'D19', 'D20'] as const;
-export const missionIds = [...cableIds, ...schoolIds, ...addressIds, ...journeyIds] as const;
+export const hospitalIds = ['D21', 'D22', 'D23', 'D24', 'D25'] as const;
+export const smartIds = ['D26', 'D27', 'D28', 'D29', 'D30'] as const;
+export const communityIds = ['D31', 'D32', 'D33', 'D34', 'D35'] as const;
+export const guardianIds = ['D36', 'D37', 'D38', 'D39', 'D40'] as const;
+export const cityIds = ['D41', 'D42', 'D43', 'D44', 'D45'] as const;
+export const builderIds = ['D46', 'D47', 'D48', 'D49', 'D50'] as const;
+export const worlds = [
+  { title: 'My first network', ids: cableIds },
+  { title: 'Discover the internet', ids: schoolIds },
+  { title: 'Address detective', ids: addressIds },
+  { title: 'The traveling message', ids: journeyIds },
+  { title: 'Network Hospital', ids: hospitalIds },
+  { title: 'The Smart School', ids: smartIds },
+  { title: 'Connecting Communities', ids: communityIds },
+  { title: 'Network Guardians', ids: guardianIds },
+  { title: 'The Digital City', ids: cityIds },
+  { title: 'Master Network Builder', ids: builderIds },
+] as const;
+export type MissionId = (typeof worlds)[number]['ids'][number];
+export const missionIds = worlds.flatMap<MissionId>(({ ids }) => ids);
 export type CableId = (typeof cableIds)[number];
 export function isCableMission(id: MissionId): id is CableId {
   return cableIds.some((c) => id === c);
 }
-export type MissionId = (typeof missionIds)[number];
 export type CaseId = 'guided' | 'a' | 'b' | 'review';
 export type Pair = [string, string];
 export interface CableEdit {
