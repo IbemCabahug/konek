@@ -205,9 +205,9 @@ export function App() {
   if (exploring) return <ExplorerView onHome={() => {
     setExploring(false);
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.ex-entry')?.focus());
-  }} onStartB01={() => {
+  }} onLab={(id) => {
     setExploring(false);
-    openLab('B01');
+    openLab(id);
   }}/>;
 
   if (session) {
@@ -231,7 +231,7 @@ export function App() {
   return (
     <div ref={appShellRef} className="app-shell">
       <HomeView
-        onExplore={import.meta.env.VITE_EXPLORER === '1' ? () => setExploring(true) : undefined}
+        onExplore={import.meta.env.VITE_EXPLORER !== '0' ? () => setExploring(true) : undefined}
         projects={projects}
         customLabs={customLabs}
         progress={progress}

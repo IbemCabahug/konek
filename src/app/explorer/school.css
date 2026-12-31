@@ -1,0 +1,29 @@
+.ex-school-status,
+.ex-school-evidence {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+
+.ex-school-status li,
+.ex-school-evidence li {
+  background: #edf6f6;
+  border: 1px solid #cee2e2;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.ex-school-evidence span {
+  display: block;
+}
+
+.ex-school-controls {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ex-school > .ex-main {
+  margin-top: 12px;
+}

@@ -1,7 +1,14 @@
 import { missionIds, type CaseId, type MissionId } from './scenes';
 import type { Attempt } from './lesson';
 
-export const delay = 7 * 86400000;
+const day = 86400000;
+export const delay = 7 * day;
+const reviewDays = [1, 3, 7, 30] as const;
+export function dueAt(r: SkillRecord) {
+  if (r.applied === undefined) return;
+  const interval = reviewDays.find((n) => n > (r.reviewDay ?? (r.retained === undefined ? 0 : 7)));
+  return interval && r.applied + interval * day;
+}
 export interface SkillRecord {
   missionId: MissionId;
   version: 1;
@@ -9,6 +16,7 @@ export interface SkillRecord {
   understood?: number;
   applied?: number;
   retained?: number;
+  reviewDay?: (typeof reviewDays)[number];
   variation: number;
   blocked: CaseId[];
   last: CaseId;
@@ -21,6 +29,10 @@ export function validSkill(value: unknown): value is SkillRecord {
   const r = value as SkillRecord;
   return (
     r.version === 1 &&
+    (r.reviewDay === undefined ||
+      (reviewDays.includes(r.reviewDay) &&
+        r.applied !== undefined &&
+        (r.reviewDay < 7 || r.retained !== undefined))) &&
     missionIds.includes(r.missionId) &&
     cases.includes(r.last) &&
     Array.isArray(r.blocked) &&
@@ -39,7 +51,8 @@ export function validSkill(value: unknown): value is SkillRecord {
 
 export function nextCase(r: SkillRecord, nowMs: number): CaseId {
   if (r.understood === undefined) return 'guided';
-  if (r.applied !== undefined && r.retained === undefined && nowMs >= r.applied + delay) return 'review';
+  const due = dueAt(r);
+  if (due !== undefined && nowMs >= due) return 'review';
   if (r.blocked.includes('a')) return 'b';
   return r.last === 'a' && !r.blocked.includes('b') ? 'b' : 'a';
 }
@@ -74,7 +87,12 @@ export function recordAttempt(previous: SkillRecord | undefined, s: Attempt, now
     nowMs >= r.understood
   ) {
     if (s.variant !== 'review') r.applied ??= nowMs;
-    else if (r.applied !== undefined && nowMs >= r.applied + delay) r.retained ??= nowMs;
+    else if (r.applied !== undefined && nowMs >= (dueAt(r) ?? Infinity)) {
+      const elapsed = nowMs - r.applied;
+      r.reviewDay = reviewDays.filter((n) => n * day <= elapsed).pop();
+      if (elapsed >= delay) r.retained ??= nowMs;
+      r.variation++;
+    }
   }
   return r;
 }

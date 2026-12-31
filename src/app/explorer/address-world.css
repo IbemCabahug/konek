@@ -1,0 +1,29 @@
+.ex-address-notes {
+  margin: 12px 0;
+  padding-left: 22px;
+}
+
+.ex-address-notes li {
+  margin: 4px 0;
+}
+
+.ex-address-notes small {
+  display: block;
+}
+
+.ex-address-settings {
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid #cee2e2;
+  border-radius: 14px;
+  background: #f4fafa;
+}
+
+.ex-address-settings p {
+  margin: 8px 0;
+}
+
+.ex-address-settings button[aria-pressed='true'] {
+  background: #caf5e9;
+  outline: 2px solid var(--sea);
+}

@@ -2,7 +2,15 @@ import { createDevice, IpDevice, parseIp, SwitchDevice, type Network } from '../
 import type { Trip } from './probe';
 import { buildBaseTopology } from '../labs/catalog';
 
-export const missionIds = ['D01', 'D02', 'D03', 'D04', 'D05'] as const;
+export const cableIds = ['D01', 'D02', 'D03', 'D04', 'D05'] as const;
+export const schoolIds = ['D06', 'D07', 'D08', 'D09', 'D10'] as const;
+export const addressIds = ['D11', 'D12', 'D13', 'D14', 'D15'] as const;
+export const journeyIds = ['D16', 'D17', 'D18', 'D19', 'D20'] as const;
+export const missionIds = [...cableIds, ...schoolIds, ...addressIds, ...journeyIds] as const;
+export type CableId = (typeof cableIds)[number];
+export function isCableMission(id: MissionId): id is CableId {
+  return cableIds.some((c) => id === c);
+}
 export type MissionId = (typeof missionIds)[number];
 export type CaseId = 'guided' | 'a' | 'b' | 'review';
 export type Pair = [string, string];
@@ -23,7 +31,7 @@ export interface Scene {
   layout?: 'rows' | 'columns' | 'corners';
 }
 
-export function buildScene(id: MissionId, variant: CaseId, variation = 0): Scene {
+export function buildScene(id: CableId, variant: CaseId, variation = 0): Scene {
   if (id !== 'D01') return classroom(id, variant, variation);
   const { network } = buildBaseTopology('DIRECT_PAIR');
   const guided = variant === 'guided';
@@ -59,7 +67,7 @@ export function buildScene(id: MissionId, variant: CaseId, variation = 0): Scene
   };
 }
 
-function classroom(id: MissionId, variant: CaseId, variation: number): Scene {
+function classroom(id: CableId, variant: CaseId, variation: number): Scene {
   const routed = id === 'D05';
   const guided = variant === 'guided';
   const { network } = buildBaseTopology(routed ? 'B' : 'A');

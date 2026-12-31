@@ -9,9 +9,9 @@ import { probe } from '../src/discovery/probe';
 import { App } from '../src/app/App';
 import { SkillMap } from '../src/app/explorer/SkillMap';
 
-it('hides Explorer in regular builds and reserves forms for the facilitator', () => {
+it('offers Explorer by default and reserves forms for the facilitator', () => {
   expect(renderToStaticMarkup(<App />).includes('New to networks?')).toBe(
-    import.meta.env.VITE_EXPLORER === '1',
+    import.meta.env.VITE_EXPLORER !== '0',
   );
   const map = (pilot: boolean) =>
     renderToStaticMarkup(<SkillMap records={[]} start={() => {}} onForm={pilot ? () => {} : undefined} />);
@@ -20,7 +20,7 @@ it('hides Explorer in regular builds and reserves forms for the facilitator', ()
 });
 
 it('introduces the goal and two named computers without technical controls or answers', () => {
-  const props = { onHome: () => {}, onStartB01: () => {} };
+  const props = { onHome: () => {}, onLab: () => {} };
   expect(renderToStaticMarkup(<ExplorerView {...props} />)).toContain('Guest practice');
   const html = renderToStaticMarkup(
     <MissionView
@@ -28,6 +28,7 @@ it('introduces the goal and two named computers without technical controls or an
       initial={begin('D01', 'guided')}
       onMap={() => {}}
       onPractice={() => {}}
+      onNext={() => {}}
       onRecord={async () => {}}
       guest
       busy={false}
@@ -59,4 +60,33 @@ it('offers device list selection without dragging or using the diagram', () => {
   const html = renderToStaticMarkup(<ExplorerBoard scene={scene} editable onEdit={() => {}} />);
   expect(html).toContain('Device list');
   expect(html).toContain('Choose Switch');
+});
+it('celebrates an independent review when the next case has rotated', () => {
+  const html = renderToStaticMarkup(
+    <MissionView
+      onHome={() => {}}
+      onLab={() => {}}
+      onNext={() => {}}
+      onPractice={() => {}}
+      onRecord={async () => {}}
+      onMap={() => {}}
+      guest={false}
+      busy={false}
+      banner={null}
+      initial={{ ...begin('D07', 'review'), stage: 'complete', firstCorrect: true }}
+      record={{
+        missionId: 'D07',
+        version: 1,
+        variation: 1,
+        last: 'review',
+        blocked: [],
+        discovered: 1,
+        understood: 2,
+        applied: 3,
+        reviewDay: 1,
+      }}
+    />,
+  );
+  expect(html).toContain('Review complete');
+  expect(html).not.toContain('without clues');
 });

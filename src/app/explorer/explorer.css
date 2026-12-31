@@ -249,3 +249,42 @@
     }
   }
 }
+
+.ex-world {
+  margin-top: 26px;
+}
+.ex-world > h2 {
+  margin: 4px 0 12px;
+}
+.ex-world h3 {
+  margin: 4px 0 12px;
+  font-size: 1.05em;
+}
+.ex-world article {
+  padding: 14px 0;
+}
+.ex-map .ex-resume {
+  width: 100%;
+}
+.explorer button.ex-focus-node {
+  outline: 4px dashed #ad5900;
+  outline-offset: 2px;
+}
+.explorer .ex-answers button:disabled {
+  opacity: 1;
+  color: #664000;
+  background: #fff2cc;
+  border-color: #bd9246;
+}
+.explorer .ex-transfer {
+  margin-top: 20px;
+}
+.ex-transfer textarea {
+  width: 100%;
+  font-size: 1rem;
+  min-height: 88px;
+}
+.explorer button:focus-visible {
+  outline: 3px solid #265cdb;
+  outline-offset: 3px;
+}

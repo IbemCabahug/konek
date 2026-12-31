@@ -1,4 +1,4 @@
-import type { CaseId, MissionId } from './scenes';
+import { isCableMission, type CaseId, type MissionId } from './scenes';
 import type { Trip } from './probe';
 import { missionFor } from './missions';
 
@@ -18,12 +18,15 @@ export interface Attempt {
   trip?: Trip;
   hints: number;
   answer?: string;
+  rejected: string[];
+  misses: number;
   firstCorrect?: boolean;
 }
 export type LessonAction =
   | { type: 'predict'; choice: Prediction }
   | { type: 'edit'; revision: number }
   | { type: 'observe'; trip: Trip; trips?: Trip[]; attempt: number; seq: number; metGoal?: boolean }
+  | { type: 'solved' }
   | { type: 'explain'; choice: string }
   | { type: 'hint' | 'reveal' | 'retry' | 'apply' };
 
@@ -40,11 +43,14 @@ export function begin(id: MissionId, variant: CaseId, variation = 0): Attempt {
     baseline: false,
     trips: [],
     hints: 0,
+    rejected: [],
+    misses: 0,
   };
 }
 
 export function canEdit(s: Attempt): boolean {
-  if (s.stage === 'predict' || s.stage === 'complete' || s.id === 'D02') return false;
+  if (!isCableMission(s.id) || s.stage === 'predict' || s.stage === 'complete' || s.id === 'D02')
+    return false;
   if (s.id === 'D03' || s.id === 'D05') return s.compared || (s.baseline && s.revision === 0);
   return s.id === 'D04' || s.variant !== 'guided' || s.compared;
 }
@@ -61,6 +67,8 @@ export function advance(s: Attempt, action: LessonAction): Attempt {
         trip: undefined,
         trips: [],
         answer: undefined,
+        rejected: [],
+        misses: 0,
         stage: 'experiment',
       };
     case 'observe': {
@@ -87,17 +95,27 @@ export function advance(s: Attempt, action: LessonAction): Attempt {
         trips,
         seq,
         baseline,
+        firstCorrect: s.id === 'D02' && !solved ? false : s.firstCorrect,
+        misses: solved || (baseline && !s.revision) ? 0 : s.misses + 1,
         compared: s.compared || comparison,
         stage: solved ? 'explain' : 'observe',
       };
     }
+    case 'solved':
+      return !isCableMission(s.id) && s.stage === 'experiment' ? { ...s, stage: 'explain' } : s;
     case 'explain': {
       const mission = missionFor(s.id);
-      if (s.stage !== 'explain' || !mission.answers.some((a) => a.id === action.choice)) return s;
+      if (
+        s.stage !== 'explain' ||
+        s.rejected.includes(action.choice) ||
+        !mission.answers.some((a) => a.id === action.choice)
+      )
+        return s;
       const correct = action.choice === mission.correct;
       return {
         ...s,
         answer: action.choice,
+        rejected: correct ? s.rejected : [...s.rejected, action.choice],
         firstCorrect: s.firstCorrect ?? correct,
         stage: correct ? 'complete' : 'explain',
       };

@@ -1,6 +1,10 @@
+import { schoolMissions } from './school';
+import { addressMissions } from './addressWorld';
+import { journeyMissions } from './journeyWorld';
 import type { MissionId } from './scenes';
 
 export interface Mission {
+  lab: string;
   title: string;
   story: string;
   prediction: string;
@@ -12,6 +16,7 @@ export interface Mission {
 }
 
 const first: Mission = {
+  lab: 'B01',
   title: 'A first hello',
   story: 'Mia wants to check if Carlo’s computer can answer.',
   prediction: 'Can Carlo answer while the cable is loose?',
@@ -44,8 +49,12 @@ const first: Mission = {
 };
 
 const missions: Record<MissionId, Mission> = {
+  ...schoolMissions,
+  ...addressMissions,
+  ...journeyMissions,
   D01: first,
   D02: {
+    lab: 'L02',
     title: 'The right address',
     story: 'Mia wants a reply from Carlo. Each computer has a number called an address.',
     prediction: 'If Ben answers, have we heard from Carlo?',
@@ -73,9 +82,10 @@ const missions: Record<MissionId, Mission> = {
       'Find the number under that name.',
       'Choose the whole address printed under the person you want to reach.',
     ],
-    bridge: 'Konek set the addresses for you. In B01 you give each computer its own address.',
+    bridge: 'Both cables work. Can you fix the computer with the wrong address?',
   },
   D03: {
+    lab: 'L05',
     title: 'The missing cable',
     story: 'Can one computer lose its connection while the others keep talking?',
     prediction: 'If we unplug Carlo, can Mia still reach Ben?',
@@ -95,9 +105,10 @@ const missions: Record<MissionId, Mission> = {
       'Look for the computer without a line.',
       'Pick the loose computer and the switch. Connect them and test both trips again.',
     ],
-    bridge: 'B01 lets you build a connection and test it with Ping.',
+    bridge: 'Find the broken part of a network that used to work.',
   },
   D04: {
+    lab: 'L01',
     title: 'One classroom',
     story: 'Four friends want to talk. Each computer has one cable socket.',
     prediction: 'Can one switch join all four computers?',
@@ -122,9 +133,10 @@ const missions: Record<MissionId, Mission> = {
       'Which device has space for several cables?',
       'Pick a computer and the switch. Connect them. Repeat for each missing line.',
     ],
-    bridge: 'Try B01 to set addresses yourself. Then try L01 to wire a switch.',
+    bridge: 'Build your own small network with a switch.',
   },
   D05: {
+    lab: 'L03',
     title: 'Two classrooms',
     story: 'Room A and Room B each have a switch. A router joins their networks.',
     prediction: 'If we unplug the router, can a message still cross to the other room?',
@@ -153,7 +165,7 @@ const missions: Record<MissionId, Mission> = {
       'Which device sits between both rooms?',
       'Connect the room with the missing line to the router. Test both trips.',
     ],
-    bridge: 'In B01 you set up two computers. B02 shows how to tell them where the router is.',
+    bridge: 'Connect two local networks by setting up a router.',
   },
 };
 

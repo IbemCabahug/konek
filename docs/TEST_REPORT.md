@@ -1,3 +1,37 @@
+# KONEK 1.4.0 RC 1 · Explorer integration
+
+**31 December 2026 · Local verification**
+
+Explorer is available from Home in the standard build. The classroom pilot below is the historical report for the original five missions. The integrated build adds three more worlds and keeps the regular 28-lab course, projects and progress separate.
+
+| Check | Result |
+| --- | --- |
+| Source | TypeScript and Vite production build passed. Vite still reports the existing large JavaScript chunk warning. 236 tests passed across 38 files. All 29 simulation fixtures passed. |
+| Phone-width Chromium | Completed D01–D20 at 320 CSS pixels with touch enabled and motion reduced. Also exercised all five original independent cases. D01, D02, D03, D04 and D05 opened B01, L02, L05, L01 and L03 respectively. |
+| Feedback | Repeated disconnected tests changed the guidance. Three D01 tests revealed the visual connection cue. Incorrect explanations and a wrong D02 address were marked and disabled. A wrong recipient prevented credit on the independent attempt. |
+| Saved work | A disposable profile with 28 completed labs kept its 28/28 status after a day-one review and more Explorer work. Progress survived reload, imported into a second browser profile and survived duplicate import without overwriting prior attempts. |
+| Review timing | Simulated clocks covered days 1, 3, 7 and 30. Day-one and day-three reviews do not award the Retained milestone. |
+| Android | Both non-debuggable APKs passed Gradle release assembly, zip alignment, v2 signature checks and byte-for-byte comparison of the packaged HTML, CSS and JavaScript with the final web build. Each app has version code 8. KONEK uses the same Android debug signing certificate as the distributed v1.3.1 package for local upgrade testing. The standalone transfer build uses the separate Explorer preview certificate. |
+| Limits | Physical device upgrades, transfer between installed Android apps, TalkBack, rotation, force-stop recovery, airplane mode and supervised student sessions remain unverified. No learning outcomes are inferred from automated tests. |
+
+[Mission map](references/explorer/integrated-map.png) · [Local and outside checks](references/explorer/outside-site.png) · [Completion choices](references/explorer/next-steps.png)
+
+### Local build checksums
+
+| File | SHA-256 |
+| --- | --- |
+| KONEK-1.4.0-rc.1.apk | F9946C86480766250EDB99CF430964C5829441FFA8D705EB38C2DD1B118ABFB4 |
+| KONEK-Explorer-preview.2.apk | ED419AEFA5AC951CCCFAE3C0B0916815C6F3577011D11E174743BBB1B1C85D7B |
+
+## Recheck the original reports
+
+1. In Guest practice, start D01. Choose any prediction and send three tests before connecting. Check the changing guidance and highlighted control. Connect and test again. Pick both incorrect explanations. Each should remain visible and unavailable until Retry.
+2. In D02, send to the wrong address. Confirm the result names the recipient, then choose the other address. The first address should be marked as tried. Repeat in independent practice and verify that help or a wrong choice leaves the milestone at Understood.
+3. Finish D05. Check that independent practice stays in D05, Next opens D06 and the regular course action opens L03. Return Home and check the original course rank.
+4. Use a disposable saved profile for the transfer test. Import an Explorer code in a second profile. Repeat the import and confirm the destination keeps its existing attempts.
+
+---
+
 # KONEK Explorer · Pilot build verification
 
 **30 December 2026 · implementation commit `205514f` · Android debug APK**

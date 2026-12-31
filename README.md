@@ -6,15 +6,26 @@ KONEK is an offline-first educational network simulator built for Android smartp
 
 ---
 
-## Explorer classroom pilot
+## Explorer in KONEK
 
-The [KONEK Explorer Android preview](https://github.com/IbemCabahug/konek/releases/tag/v1.4.0-preview.1) installs alongside stable KONEK on Android 7 or later. The apps have separate storage. Keep your existing app installed to retain its projects. The public preview has five missions and omits facilitator forms.
+Choose **New to networks? Explore** on Home. Use **Guest practice** on a shared phone or **On this device** to remember your progress. Start with a prediction, try the experiment, and explain the result. You can make a guess without losing points.
 
-Choose **New to networks? Explore** in a pilot build. Start with **Guest practice** on a shared phone or **On this device** to remember progress. The five missions cover a first reply, choosing an address, finding a loose cable, joining a classroom with a switch and connecting two rooms with a router.
+| World | Missions | Activities |
+| --- | --- | --- |
+| My first network | D01–D05 | Send a ping, choose a recipient, fix a cable, wire a switch and connect two rooms. |
+| Discover the internet | D06–D10 | Compare a nearby trip with a simulated outside page, join Wi-Fi, request an address, follow a packet and restore a school site. |
+| Address detective | D11–D15 | Try network settings, borrow an address through DHCP, choose a gateway, group addresses and connect a computer lab. |
+| The traveling message | D16–D20 | Read ARP and MAC evidence, inspect a frame, follow a route and repair a broken trip while checking the working one. |
 
-**Send a test** runs the same kind of ping as **Ping** in the main workspace. Pick two devices on the board or open **Device list**. Replay shows the recorded trip. Choosing a prediction never costs credit. Guided work, a new independent challenge and a review after seven days are separate milestones. These do not change the 28-lab course rank.
+**Try it on your own** gives you a different case in the same mission. **Next** opens the next guided mission. **Practice in** opens the related lab in the regular course, which can save progress. The guest session ends when you open a lab or go Home. The 28-lab course keeps its own rank.
 
-Guest progress clears on Home. **Try B01** leaves Explorer for the regular course, which can save progress. Saved Explorer milestones belong to the device, not an individual account. After reopening L10 or L12, use **Get DHCP address** for PCs waiting for a fresh address.
+After an independent solution, reviews are due on days 1, 3, 7 and 30. A later review covers missed earlier dates. The Retained milestone requires independent work at least seven days after the first independent solution. These are app milestones, not a claim about learning outcomes.
+
+### Move progress from the separate Android preview
+
+The original [five-mission preview](https://github.com/IbemCabahug/konek/releases/tag/v1.4.0-preview.1) uses separate Android storage. To move saved milestones, first update that app in place to the signed Explorer preview 2 build. Open **New to networks? Explore → On this device → Move saved progress → Copy my progress**. In integrated KONEK, open the same section, paste the code and choose **Import missing missions**. The import skips existing attempts. It does not move projects or course records. Copying the code manually also works if the system clipboard action is unavailable.
+
+Keep both installations and their data until you have checked your records. Anyone with access to this device or code can see these milestones. Guest sessions have no transfer option.
 
 ### Building a pilot APK
 
@@ -29,13 +40,13 @@ Push-Location android
 try { .\gradlew.bat assembleDebug } finally { Pop-Location }
 ```
 
-The test package is `android/app/build/outputs/apk/debug/app-debug.apk`. Explorer is off by default. To return to the regular build, set both variables to `'0'` and repeat the build, sync and assembly steps. Changing the flags leaves stored progress intact. Use a compatible signing key for in-place upgrades. Uninstalling or clearing app data can remove offline projects.
+The test package is `android/app/build/outputs/apk/debug/app-debug.apk`. Explorer is on by default. Set `VITE_EXPLORER_PILOT=0` to omit facilitator forms or also set `VITE_EXPLORER=0` to hide Explorer. Repeat the build, sync and assembly steps after flag changes. Changing the flags leaves stored progress intact. Use a compatible signing key for in-place upgrades. Uninstalling or clearing app data can remove offline projects.
 
 See the [facilitator sheet](docs/KONEK-EXPLORER-PILOT.md) and [verification report](docs/TEST_REPORT.md). The pilot has not been evaluated with children yet.
 
 ### Building the standalone Explorer preview
 
-Set `VITE_EXPLORER=1` and `VITE_EXPLORER_PILOT=0`, then run the web build and Capacitor sync above. In `android/`, run `.\gradlew.bat -PexplorerPreview=true assembleRelease`. The Gradle property selects `io.konek.app.explorer` and its launcher label. It does not enable JavaScript features. Sign the unsigned APK with the dedicated Explorer key using Android SDK `apksigner` and verify it before distributing. The regular KONEK signing configuration is skipped for this variant. Rebuild and sync with both flags off before packaging stable KONEK.
+Set `VITE_EXPLORER=1` and `VITE_EXPLORER_PILOT=0`, then run the web build and Capacitor sync above. In `android/`, run `.\gradlew.bat -PexplorerPreview=true assembleRelease`. The Gradle property selects `io.konek.app.explorer` and its launcher label. It does not enable JavaScript features. Sign the unsigned APK with the dedicated Explorer key using Android SDK `apksigner` and verify it before distributing. The regular KONEK signing configuration is skipped for this variant. For integrated KONEK, omit the Gradle property and leave facilitator forms off.
 
 ## Core Capabilities
 

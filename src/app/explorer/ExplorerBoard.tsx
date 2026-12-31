@@ -47,9 +47,11 @@ export function ExplorerBoard({
   scene,
   editable,
   onEdit,
+  highlight = [],
 }: {
   scene: Scene;
   editable: boolean;
+  highlight?: string[];
   onEdit: (edit: CableEdit) => void;
 }) {
   const ids = Object.keys(scene.names);
@@ -137,7 +139,7 @@ export function ExplorerBoard({
             <button
               key={id}
               style={style}
-              className="ex-node"
+              className={'ex-node' + (highlight.includes(id) ? ' ex-focus-node' : '')}
               aria-pressed={picked.includes(id)}
               onClick={() => choose(id)}
             >
@@ -181,7 +183,7 @@ export function ExplorerBoard({
           )}
           <button
             disabled={!b}
-            className={linked ? '' : 'ex-main'}
+            className={(linked ? '' : 'ex-main') + (simple && highlight.length ? ' ex-focus-node' : '')}
             onClick={() => {
               onEdit({ type: linked ? 'disconnect' : 'connect', a, b });
               setPicked([]);

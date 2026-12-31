@@ -14,8 +14,8 @@ android {
         applicationId explorerPreview ? "io.konek.app.explorer" : "io.konek.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode explorerPreview ? 7 : 6
-        versionName explorerPreview ? "1.4.0-preview.1" : "1.3.1"
+        versionCode 8
+        versionName explorerPreview ? "1.4.0-preview.2" : "1.4.0-rc.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

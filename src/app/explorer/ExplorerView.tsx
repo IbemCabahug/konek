@@ -1,3 +1,11 @@
+import { SchoolActivity } from './SchoolActivity';
+import { JourneyActivity } from './JourneyActivity';
+import { AddressActivity } from './AddressActivity';
+import { schoolMissions } from '../../discovery/school';
+import { addressMissions } from '../../discovery/addressWorld';
+import { journeyMissions } from '../../discovery/journeyWorld';
+import { ProgressTransfer } from './ProgressTransfer';
+import { ALL_LABS } from '../../labs/catalog';
 import { useEffect, useRef, useState } from 'react';
 import { advance, begin, canEdit, type Attempt, type LessonAction } from '../../discovery/lesson';
 import { nextCase, recordAttempt, type SkillRecord } from '../../discovery/progress';
@@ -9,6 +17,9 @@ import { explainTrip } from '../../discovery/feedback';
 import { missionFor } from '../../discovery/missions';
 import { probe } from '../../discovery/probe';
 import {
+  isCableMission,
+  missionIds,
+  cable,
   buildScene,
   editScene,
   evaluateGoal,
@@ -21,15 +32,20 @@ import { address, ExplorerBoard } from './ExplorerBoard';
 import { TripPlayer } from './TripPlayer';
 import './explorer.css';
 
-export interface ExplorerProps {
-  onHome: () => void;
-  onStartB01: () => void;
+function belongs<T extends string>(id: string, world: Record<T, unknown>): id is T {
+  return Object.hasOwn(world, id);
 }
 
-export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
+export interface ExplorerProps {
+  onHome: () => void;
+  onLab: (lab: string) => void;
+}
+
+export function ExplorerView({ onHome, onLab }: ExplorerProps) {
   const [mode, setMode] = useState<'guest' | 'device' | 'temporary' | 'loading'>();
   const [records, setRecords] = useState<SkillRecord[]>([]);
   const [form, setForm] = useState<Form>();
+  const [sessionKey, setSessionKey] = useState(0);
   const [current, setCurrent] = useState<Attempt>();
   const [busy, setBusy] = useState(false);
   const [fallback, setFallback] = useState(false);
@@ -45,6 +61,7 @@ export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
   };
   const start = (id: MissionId, variant: CaseId) => {
     const r = records.find((item) => item.missionId === id);
+    setSessionKey((k) => k + 1);
     setCurrent(begin(id, variant, r?.variation));
   };
   const save = async (s: Attempt) => {
@@ -89,10 +106,11 @@ export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
   if (current)
     return (
       <MissionView
-        key={current.id + current.variant + current.variation}
+        key={current.id + current.variant + current.variation + ':' + sessionKey}
         initial={current}
         onHome={onHome}
-        onStartB01={onStartB01}
+        onLab={onLab}
+        onNext={(id) => start(id, 'guided')}
         onMap={() => {
           setCurrent(undefined);
           setFallback(false);
@@ -116,10 +134,13 @@ export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
         </header>
         <section className="ex-card">
           <small>Network discovery</small>
-          <h1>Start with a cable</h1>
+          <h1>{mode ? 'Your missions' : 'Start with a cable'}</h1>
           {!mode ? (
             <>
-              <p>Help two computers talk. Make a guess, try it and see what happens.</p>
+              <p>
+                Start with two computers. Follow a message across a school in 20 short missions. Make a guess,
+                try it and see what happens.
+              </p>
               <button className="ex-main" onClick={enter}>
                 On this device
               </button>
@@ -142,6 +163,7 @@ export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
                 start={start}
                 onForm={mode === 'guest' && import.meta.env.VITE_EXPLORER_PILOT === '1' ? setForm : undefined}
               />
+              {mode === 'device' && <ProgressTransfer records={records} onChange={setRecords} />}
             </>
           )}
         </section>
@@ -153,8 +175,9 @@ export function ExplorerView({ onHome, onStartB01 }: ExplorerProps) {
 export function MissionView({
   initial,
   onHome,
-  onStartB01,
+  onLab,
   onPractice,
+  onNext,
   onRecord,
   guest,
   busy,
@@ -164,6 +187,7 @@ export function MissionView({
 }: ExplorerProps & {
   initial: Attempt;
   onPractice: () => void;
+  onNext: (id: MissionId) => void;
   onRecord: (s: Attempt) => Promise<void>;
   guest: boolean;
   busy: boolean;
@@ -172,16 +196,19 @@ export function MissionView({
   banner: React.ReactNode;
 }) {
   const [s, setState] = useState(initial);
-  const [scene, setScene] = useState(() => buildScene(s.id, s.variant, s.variation));
+  const [scene, setScene] = useState(() =>
+    isCableMission(s.id) ? buildScene(s.id, s.variant, s.variation) : undefined,
+  );
   const [notice, setNotice] = useState('');
   const mission = missionFor(s.id);
-  const [from, to] = scene.goals[0];
   const guided = s.variant === 'guided';
   const comparing = s.id === 'D03' || s.id === 'D05';
-  const beforeCut = s.baseline && s.revision === 0 && scene.breakPair;
+  const beforeCut = s.baseline && s.revision === 0 && scene?.breakPair;
+  const nextId = missionIds[missionIds.indexOf(s.id) + 1];
+  const lab = ALL_LABS.find((l) => l.id === mission.lab)!;
   const heading = useRef<HTMLHeadingElement>(null);
   const question = useRef<HTMLHeadingElement>(null);
-  const feedback = s.trip && explainTrip(scene, s.trip);
+  const feedback = scene && s.trip && explainTrip(scene, s.trip);
   const answer = mission.answers.find((a) => a.id === s.answer);
   const predicting = s.stage === 'predict';
   const testing = s.stage === 'experiment' || s.stage === 'observe';
@@ -193,10 +220,12 @@ export function MissionView({
   const send = async (action: LessonAction) => {
     if (busy) return;
     const next = advance(s, action);
-    if (next.attempt !== s.attempt) setScene(buildScene(next.id, next.variant, next.variation));
+    if (next.attempt !== s.attempt && isCableMission(next.id))
+      setScene(buildScene(next.id, next.variant, next.variation));
     if (
       next !== s &&
       (next.hints > s.hints ||
+        (next.firstCorrect === false && s.firstCorrect === undefined) ||
         (next.stage === 'explain' && (guided || next.firstCorrect === false)) ||
         next.stage === 'complete')
     )
@@ -205,13 +234,21 @@ export function MissionView({
     setState(next);
   };
   const edit = (action: CableEdit) => {
+    if (!scene) return;
     if (!editScene(scene, action)) {
-      setNotice('That connection is unavailable. Unplug a cable first.');
+      setNotice(
+        s.id === 'D05'
+          ? 'Choose the router and a room. Leave the computers plugged in.'
+          : s.id === 'D01'
+            ? 'A computer has only one socket. Unplug the old cable first.'
+            : 'Pick one computer and the switch.',
+      );
       return;
     }
     send({ type: 'edit', revision: scene.revision });
   };
-  const test = (pairs: Pair[] = scene.goals) => {
+  const test = (pairs: Pair[] = scene?.goals ?? []) => {
+    if (!scene) return;
     const trips = pairs.map(([a, b]) => probe(scene, a, b));
     if (trips.some((t) => t.interrupted)) return setNotice('The test stopped. Try again.');
     send({
@@ -223,8 +260,23 @@ export function MissionView({
       seq: s.seq + 1,
     });
   };
-  const goal = scene.goals.map(([, dest]) => scene.names[dest]).join(' and ');
-  const task = 'Help ' + scene.names[from] + ' get a reply from ' + goal + '.';
+  const [from, to] = scene?.goals[0] ?? ['', ''];
+  const task = scene
+    ? 'Help ' +
+      scene.names[from] +
+      ' get a reply from ' +
+      scene.goals.map(([, dest]) => scene.names[dest]).join(' and ') +
+      '.'
+    : mission.story;
+  const missing = scene?.allowed.find(([a, b]) => !cable(scene, a, b));
+  const highlight = guided && s.misses >= 3 && scene && missing ? missing : [];
+  const activityProps = {
+    variant: s.variant,
+    variation: s.variation,
+    busy,
+    onSolved: () => void send({ type: 'solved' }),
+    onAssist: () => send({ type: 'hint' }),
+  };
   const reduced =
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return (
@@ -233,7 +285,9 @@ export function MissionView({
         <header>
           <button onClick={onHome}>‹ Home</button>
           <strong>Explorer</strong>
-          <button onClick={() => send({ type: 'retry' })}>Retry</button>
+          <button disabled={busy} onClick={() => send({ type: 'retry' })}>
+            Retry
+          </button>
         </header>
         {banner}
         <fieldset disabled={busy} className="ex-card">
@@ -243,36 +297,59 @@ export function MissionView({
           <h1 tabIndex={-1} ref={heading}>
             {mission.title}
           </h1>
-          <p>{guided ? mission.story : task}</p>
-          {guided && !predicting && s.id !== 'D01' && <p>{task}</p>}
-          <ExplorerBoard
-            key={s.attempt}
-            scene={scene}
-            editable={testing && canEdit(s) && !beforeCut}
-            onEdit={edit}
-          />
-          <div role="status">
-            {notice && <p>{notice}</p>}
-            {s.trips.length > 1 ? (
-              <ul className="ex-scores">
-                {s.trips.map((t) => (
-                  <li key={t.to}>
-                    {scene.names[t.from]} → {scene.names[t.to]} · {t.result.ok ? 'Reply' : 'No reply'}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              feedback && (
-                <p className="ex-feedback">
-                  <strong>{feedback.observation}</strong>{' '}
-                  {s.id === 'D02' && s.trip?.to !== to
-                    ? 'That message reached the wrong person. Try another address.'
-                    : feedback.next}
-                </p>
-              )
-            )}
-            {answer && <p className="ex-feedback">{answer.feedback}</p>}
-          </div>
+          {s.stage !== 'complete' && <p>{guided ? mission.story : task}</p>}
+          {scene && s.stage !== 'complete' && (
+            <>
+              {guided && !predicting && s.id !== 'D01' && <p>{task}</p>}
+              <ExplorerBoard
+                key={s.attempt}
+                scene={scene}
+                editable={testing && canEdit(s) && !beforeCut}
+                onEdit={edit}
+                highlight={highlight}
+              />
+              <div role="status">
+                {notice && <p>{notice}</p>}
+                {s.trips.length > 1 ? (
+                  <ul className="ex-scores">
+                    {s.trips.map((t) => (
+                      <li key={t.to}>
+                        {scene.names[t.from]} → {scene.names[t.to]} · {t.result.ok ? 'Reply' : 'No reply'}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  feedback && (
+                    <p className="ex-feedback">
+                      <strong>{feedback.observation}</strong>{' '}
+                      {s.id === 'D02' && s.trip?.to !== to
+                        ? 'That message reached the wrong person. Try another address.'
+                        : feedback.next}
+                    </p>
+                  )
+                )}
+                {testing && s.revision > 0 && !s.trip && (
+                  <p>The cables changed. Test again to see what works.</p>
+                )}
+                {testing && s.id !== 'D02' && s.misses > 0 && (
+                  <p key={s.seq} className="ex-feedback">
+                    Test {s.seq} ·{' '}
+                    {s.misses === 1
+                      ? s.trips.length > 1
+                        ? 'Look for a trip with no reply. Which connection could you change?'
+                        : 'What could you change before testing again?'
+                      : !guided
+                        ? 'The setup is still the same. Try a different connection or ask for a hint.'
+                        : highlight.length
+                          ? 'Connect ' +
+                            highlight.map((id) => scene.names[id]).join(' and ') +
+                            '. Then test again.'
+                          : mission.clues[Math.min(s.misses - 1, 2)]}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
           {predicting && (
             <>
               <h2>{mission.prediction}</h2>
@@ -286,7 +363,14 @@ export function MissionView({
               <p className="ex-note">Make a guess. You can’t lose points.</p>
             </>
           )}
-          {testing && (
+          {testing && !scene && (
+            <div key={s.attempt}>
+              {belongs(s.id, schoolMissions) && <SchoolActivity {...activityProps} id={s.id} />}
+              {belongs(s.id, addressMissions) && <AddressActivity {...activityProps} id={s.id} />}
+              {belongs(s.id, journeyMissions) && <JourneyActivity {...activityProps} id={s.id} />}
+            </div>
+          )}
+          {scene && testing && (
             <>
               {s.id === 'D02' ? (
                 <>
@@ -295,8 +379,9 @@ export function MissionView({
                     {['H2', 'H3']
                       .sort((a, b) => address(scene, a).localeCompare(address(scene, b)))
                       .map((id) => (
-                        <button key={id} onClick={() => test([['H1', id]])}>
+                        <button key={id} disabled={s.trip?.to === id} onClick={() => test([['H1', id]])}>
                           {address(scene, id)}
+                          {s.trip?.to === id && ' · Already tried'}
                         </button>
                       ))}
                   </div>
@@ -325,8 +410,13 @@ export function MissionView({
               )}
             </>
           )}
-          {s.trip && s.stage !== 'complete' && (
+          {scene && s.trip && s.stage !== 'complete' && (
             <TripPlayer key={s.seq} names={scene.names} trip={s.trip} reducedMotion={reduced} />
+          )}
+          {answer && (
+            <p role="status" className="ex-feedback">
+              {answer.feedback}
+            </p>
           )}
           {s.stage === 'explain' && (
             <>
@@ -335,8 +425,13 @@ export function MissionView({
               </h2>
               <div className="ex-answers">
                 {mission.answers.map((a) => (
-                  <button key={a.id} onClick={() => send({ type: 'explain', choice: a.id })}>
+                  <button
+                    key={a.id}
+                    disabled={s.rejected.includes(a.id)}
+                    onClick={() => send({ type: 'explain', choice: a.id })}
+                  >
                     {a.text}
+                    {s.rejected.includes(a.id) && ' · Already tried'}
                   </button>
                 ))}
               </div>
@@ -349,26 +444,39 @@ export function MissionView({
                 {milestone(record)} ·{' '}
                 {guided
                   ? 'Try a different setup.'
-                  : s.hints ||
-                      !s.firstCorrect ||
-                      record?.blocked.includes(s.variant) ||
-                      record?.variation !== s.variation
-                    ? 'Try a fresh challenge without clues.'
-                    : 'You solved a new case.'}
+                  : s.variant === 'review' &&
+                      record?.reviewDay &&
+                      record.last === 'review' &&
+                      s.firstCorrect &&
+                      !s.hints
+                    ? 'Review complete. You solved this on your own.'
+                    : s.hints ||
+                        !s.firstCorrect ||
+                        record?.blocked.includes(s.variant) ||
+                        record?.variation !== s.variation
+                      ? 'Try a fresh challenge without clues.'
+                      : 'You solved a new case.'}
               </p>
-              {guided ? (
+              <div className="ex-answers">
                 <button className="ex-main" onClick={onPractice}>
-                  Try it on your own
+                  {guided ? 'Try it on your own' : 'New challenge'} · {s.id}
                 </button>
-              ) : (
-                <>
-                  <p>{mission.bridge}</p>
-                  {guest && <p>Leaving Guest practice opens a regular lab that saves on this device.</p>}
-                  <button className="ex-main" onClick={onStartB01}>
-                    Try B01
+                {nextId && (
+                  <button onClick={() => onNext(nextId)}>
+                    Next · {nextId} · {missionFor(nextId).title}
                   </button>
-                </>
+                )}
+                <button onClick={() => send({ type: 'retry' })}>Redo this activity</button>
+              </div>
+              <p>{mission.bridge}</p>
+              {guest && (
+                <p className="ex-note">
+                  Opening a course lab ends Guest practice. The course saves on this device.
+                </p>
               )}
+              <button className="ex-map-back" onClick={() => onLab(mission.lab)}>
+                Practice in {mission.lab} · {lab.title}
+              </button>
             </>
           )}
         </fieldset>
